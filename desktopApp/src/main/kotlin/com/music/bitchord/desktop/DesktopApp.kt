@@ -66,6 +66,7 @@ import com.music.bitchord.ui.player.RepeatModes
 import com.music.bitchord.ui.player.rememberMixPulse
 import androidx.compose.runtime.SideEffect
 import com.music.bitchord.data.model.QueueTier
+import com.music.bitchord.data.model.PlaylistVideoOrder
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
@@ -3428,6 +3429,33 @@ internal fun BitChordDesktopApp(
         }
     }
 
+    /** Changes the playlist's server-side order, then reloads the collection from YouTube Music. */
+    fun setOpenPlaylistVideoOrder(order: PlaylistVideoOrder) {
+        val collection = openedCollection ?: return
+        if (collection.type != BrowseType.PLAYLIST || collection.owned != true) return
+        scope.launch {
+            DesktopSearchClient.setPlaylistVideoOrder(collection.playlistId, order)
+                .onSuccess {
+                    val current = openedCollection
+                    if (current?.browseId == collection.browseId) {
+                        collectionLoadingMore = false
+                        openedCollection = current.copy(
+                            songs = emptyList(),
+                            continuation = null,
+                            loading = true,
+                        )
+                        collectionReloads++
+                    }
+                }
+                .onFailure { failure ->
+                    DesktopTrackLog.log(
+                        "playlist: could not change sort order for ${collection.browseId}: ${failure.message}",
+                    )
+                    DesktopPlayerHost.showMessage(failure.message ?: "Could not change playlist order")
+                }
+        }
+    }
+
     fun renameOpenPlaylist(title: String) {
         val collection = openedCollection ?: return
         playlistBusy = true
@@ -5530,6 +5558,7 @@ internal fun BitChordDesktopApp(
                                     continuation = null,
                                 )
                             },
+                            onSetPlaylistVideoOrder = ::setOpenPlaylistVideoOrder,
                             likedIds = likedIds,
                             onPlaySongs = { songs, index ->
                                 playSpotifyOrYoutubeSongs(songs, index, openedCollection?.let { collectionSource(it) })
@@ -8884,6 +8913,7 @@ private fun DesktopCollectionPage(
     onShare: (() -> Unit)?,
     onRemoveFromPlaylist: ((Song) -> Unit)?,
     onPlaylistReordered: (List<Song>) -> Unit,
+    onSetPlaylistVideoOrder: (PlaylistVideoOrder) -> Unit,
     likedIds: Set<String>,
     onPlaySongs: (List<Song>, Int) -> Unit,
     onShuffle: (List<Song>) -> Unit,
@@ -9362,13 +9392,40 @@ private fun DesktopCollectionPage(
                                             expanded = sortMenuOpen,
                                             onDismissRequest = { sortMenuOpen = false },
                                         ) {
-                                            DropdownMenuItem(
-                                                text = { Text("Default order") },
-                                                onClick = {
-                                                    sortMode = "default"
-                                                    sortMenuOpen = false
-                                                },
-                                            )
+                                            if (collection.owned == true) {
+                                                DropdownMenuItem(
+                                                    text = { Text("Manual playlist order") },
+                                                    onClick = {
+                                                        sortMode = "default"
+                                                        sortMenuOpen = false
+                                                        onSetPlaylistVideoOrder(PlaylistVideoOrder.MANUAL)
+                                                    },
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("Added: newest first") },
+                                                    onClick = {
+                                                        sortMode = "default"
+                                                        sortMenuOpen = false
+                                                        onSetPlaylistVideoOrder(PlaylistVideoOrder.NEWEST_FIRST)
+                                                    },
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("Added: oldest first") },
+                                                    onClick = {
+                                                        sortMode = "default"
+                                                        sortMenuOpen = false
+                                                        onSetPlaylistVideoOrder(PlaylistVideoOrder.NEWEST_LAST)
+                                                    },
+                                                )
+                                            } else {
+                                                DropdownMenuItem(
+                                                    text = { Text("Default order") },
+                                                    onClick = {
+                                                        sortMode = "default"
+                                                        sortMenuOpen = false
+                                                    },
+                                                )
+                                            }
                                             DropdownMenuItem(
                                                 text = { Text("Title (A–Z)") },
                                                 onClick = {
