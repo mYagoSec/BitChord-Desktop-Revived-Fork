@@ -2525,10 +2525,12 @@ internal fun BitChordDesktopApp(
 
     /** The "…" a song row hangs off, built the same way on every page that offers one. */
     @Composable
-    fun songMenu(song: Song) = DesktopSongMenuAnchor(
+    fun songMenu(song: Song, onRemoveFromPlaylist: (() -> Unit)? = null) = DesktopSongMenuAnchor(
         song = song,
         liked = song.videoId in likedIds,
-        actions = songActionsFor(song),
+        actions = songActionsFor(song).copy(
+            onRemoveFromPlaylist = onRemoveFromPlaylist?.let { remove -> { _: Song -> remove() } },
+        ),
         onToggleLike = { toggleLike(song) },
         onRevertToOriginal = null,
         onUpgradeQuality = null,
@@ -5547,7 +5549,12 @@ internal fun BitChordDesktopApp(
                             onQueueSongs = ::enqueueSongs,
                             songMenu = { track, index ->
                                 if (track.unresolvedSpotifyTrack() == null) {
-                                    songMenu(track)
+                                    songMenu(
+                                        track,
+                                        onRemoveFromPlaylist = if (openedCollection?.owned == true && track.setVideoId != null) {
+                                            { removeFromOpenPlaylist(track) }
+                                        } else null,
+                                    )
                                 } else {
                                     DesktopSpotifyPendingSongMenu {
                                         openedCollection?.let { collection ->
