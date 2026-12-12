@@ -449,9 +449,7 @@ val buildSmtcNative by tasks.registering {
         val cmake = findOnPath("cmake")
             ?: error("CMake disappeared while building the Windows media-controls bridge")
         val javaHome = System.getProperty("java.home")
-        providers.exec {
-            standardOutput = System.out
-            errorOutput = System.err
+        exec {
             commandLine(
                 cmake.absolutePath,
                 "-S", cmakeSource.absolutePath,
@@ -459,13 +457,15 @@ val buildSmtcNative by tasks.registering {
                 "-DCMAKE_BUILD_TYPE=Release",
             )
             environment("JAVA_HOME", javaHome)
-        }.result.get().assertNormalExitValue()
-        providers.exec {
             standardOutput = System.out
             errorOutput = System.err
+        }.assertNormalExitValue()
+        exec {
             commandLine(cmake.absolutePath, "--build", outputDir.absolutePath, "--config", "Release", "--verbose", "-j", "4")
             environment("JAVA_HOME", javaHome)
-        }.result.get().assertNormalExitValue()
+            standardOutput = System.out
+            errorOutput = System.err
+        }.assertNormalExitValue()
     }
 }
 
