@@ -14,7 +14,7 @@ internal object DesktopUpdateDiagnostics {
         val configured = environment[if (windows) "LOCALAPPDATA" else "XDG_STATE_HOME"]
             ?.takeIf { it.isNotBlank() }?.let { runCatching { Path.of(it) }.getOrNull() }?.takeIf { it.isAbsolute }
         return (configured ?: if (windows) Path.of(home, "AppData", "Local") else Path.of(home, ".local", "state"))
-            .let { base -> if (windows) base.resolve("BitChordUpdater").resolve("operations") else base.resolve("bitchord").resolve("updater") }
+            .let { base -> if (windows) base.resolve("BitChordCustomUpdater").resolve("operations") else base.resolve(DesktopAppIdentity.STATE_DIRECTORY).resolve("updater") }
     }
 
     /** A case-insensitive MSI installation root must never contain a live updater log. */
