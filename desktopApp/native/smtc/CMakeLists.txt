@@ -14,6 +14,13 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
+# Visual Studio generators otherwise place DLLs under a configuration-specific Release folder.
+# Gradle packages the bridge from this directory, so keep all configurations at its root.
+foreach(suffix "" _DEBUG _RELEASE _RELWITHDEBINFO _MINSIZEREL)
+    set(CMAKE_LIBRARY_OUTPUT_DIRECTORY${suffix} ${CMAKE_BINARY_DIR})
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY${suffix} ${CMAKE_BINARY_DIR})
+endforeach()
+
 add_library(bitchord_smtc SHARED smtc_jni.cpp)
 set_target_properties(bitchord_smtc PROPERTIES PREFIX "")
 
