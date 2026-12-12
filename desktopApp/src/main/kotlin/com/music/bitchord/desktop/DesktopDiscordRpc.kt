@@ -229,11 +229,17 @@ internal object DesktopDiscordRpc {
     }
 
     fun clear() {
-        lastKey = null
-        lastSentAtMs = 0L
-        runCatching { ipc?.setActivity(null) }
-        rpc?.closeRPC()
-        rpc = null
+        // A pause/disable can arrive while a publish is still in flight. Serialize the clear
+        // behind that publish so it cannot be overwritten by a late SET_ACTIVITY.
+        scope.launch {
+            publishMutex.withLock {
+                lastKey = null
+                lastSentAtMs = 0L
+                runCatching { ipc?.setActivity(null) }
+                rpc?.closeRPC()
+                rpc = null
+            }
+        }
     }
 
     /**
