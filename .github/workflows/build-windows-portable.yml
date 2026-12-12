@@ -170,7 +170,7 @@ jobs:
       - name: Upload portable ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: BitChord-Portable-${{ inputs.version }}
+          name: BitChord-Custom-Portable-${{ inputs.version }}
           path: dist/*-portable.zip
           if-no-files-found: error
           retention-days: 7
