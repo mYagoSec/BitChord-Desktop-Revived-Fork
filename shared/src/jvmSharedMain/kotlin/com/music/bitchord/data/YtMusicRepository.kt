@@ -976,7 +976,9 @@ object YtMusicRepository {
             val shelf = InnertubeParser.parsePlaylistShelf(response) ?: break
             shelf.songs.forEach { song ->
                 val setVideoId = song.setVideoId ?: error("playlist entry without an id")
-                out.putIfAbsent(setVideoId, song)
+                if (out.putIfAbsent(setVideoId, song) != null) {
+                    error("duplicate playlist entry id; refusing to reorder an ambiguous listing")
+                }
             }
             val token = shelf.continuation ?: break
             // Same cap as [songsPaged] — a playlist past it can't be listed
