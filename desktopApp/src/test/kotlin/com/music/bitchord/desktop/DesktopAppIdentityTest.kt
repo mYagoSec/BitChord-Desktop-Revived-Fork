@@ -21,34 +21,41 @@ class DesktopAppIdentityTest {
 
     @Test
     fun fileStorageUsesDedicatedCustomDirectories() {
+        // Derive absolute paths with the host filesystem provider so this test is portable to
+        // both Windows drive-letter paths and POSIX paths.
+        val home = Path.of(System.getProperty("user.home"), "bitchord-identity-test").toAbsolutePath()
+        val localAppData = home.resolve("LocalAppData")
+        val cache = home.resolve("cache")
+        val state = home.resolve("state")
+
         assertEquals(
-            Path.of("/test/local-appdata", DesktopAppIdentity.CACHE_DIRECTORY),
+            localAppData.resolve(DesktopAppIdentity.CACHE_DIRECTORY),
             DesktopAppIdentity.cacheDirectory(
-                environment = mapOf("LOCALAPPDATA" to "/test/local-appdata"),
-                home = "/test/home",
+                environment = mapOf("LOCALAPPDATA" to localAppData.toString()),
+                home = home.toString(),
                 windows = true,
             ),
         )
         assertEquals(
-            Path.of("/test/cache", DesktopAppIdentity.CACHE_DIRECTORY),
+            cache.resolve(DesktopAppIdentity.CACHE_DIRECTORY),
             DesktopAppIdentity.cacheDirectory(
-                environment = mapOf("XDG_CACHE_HOME" to "/test/cache"),
-                home = "/test/home",
+                environment = mapOf("XDG_CACHE_HOME" to cache.toString()),
+                home = home.toString(),
                 windows = false,
             ),
         )
         assertEquals(
-            Path.of("/test/state", DesktopAppIdentity.STATE_DIRECTORY),
+            state.resolve(DesktopAppIdentity.STATE_DIRECTORY),
             DesktopAppIdentity.stateDirectory(
-                environment = mapOf("XDG_STATE_HOME" to "/test/state"),
-                home = "/test/home",
+                environment = mapOf("XDG_STATE_HOME" to state.toString()),
+                home = home.toString(),
                 windows = false,
             ),
         )
-        assertEquals(Path.of("/test/home", "Music", "BitChord Custom"), DesktopAppIdentity.downloadsDirectory("/test/home"))
+        assertEquals(Path.of(home.toString(), "Music", "BitChord Custom"), DesktopAppIdentity.downloadsDirectory(home.toString()))
         assertEquals(
-            Path.of("/test/home", ".bitchord-custom", "connect-secrets"),
-            DesktopAppIdentity.connectSecretsDirectory("/test/home"),
+            Path.of(home.toString(), ".bitchord-custom", "connect-secrets"),
+            DesktopAppIdentity.connectSecretsDirectory(home.toString()),
         )
     }
 
