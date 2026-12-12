@@ -1502,7 +1502,6 @@ internal fun BitChordDesktopApp(
                     collectionLoadingMore = loaded.type == BrowseType.PLAYLIST && loaded.continuation != null
                     openedCollection = loaded
                 }
-                notePlaylistDownloadState(loaded)
             },
             onFailure = {
                 val record = DesktopPlaylistDownloads.recordOf(pending.browseId)
@@ -1521,11 +1520,14 @@ internal fun BitChordDesktopApp(
         // YouTube Music sends playlists in pages of roughly 100 tracks. Keep the first page
         // responsive, then collect the remaining pages sequentially in the background. The
         // same ten-page ceiling used by YtMusicRepository.allSongs keeps this bounded (~1,000).
-        val initial = firstPage?.takeIf {
-            it.type == BrowseType.PLAYLIST && !it.browseId.startsWith("spotify:playlist:")
-        } ?: return@LaunchedEffect
+        val initial = firstPage ?: return@LaunchedEffect
+        if (initial.type != BrowseType.PLAYLIST || initial.browseId.startsWith("spotify:playlist:")) {
+            notePlaylistDownloadState(initial)
+            return@LaunchedEffect
+        }
         var continuation = initial.continuation
         var pageCount = 1
+        var allPagesLoaded = continuation == null
         val seenTokens = HashSet<String>()
         try {
             while (continuation != null && pageCount < 10) {
@@ -1556,10 +1558,16 @@ internal fun BitChordDesktopApp(
                     continuation = next,
                 )
                 continuation = next
+                if (next == null) allPagesLoaded = true
                 pageCount++
             }
         } finally {
             collectionLoadingMore = false
+            if (allPagesLoaded) {
+                openedCollection
+                    ?.takeIf { it.browseId == pending.browseId }
+                    ?.let { notePlaylistDownloadState(it) }
+            }
         }
     }
 
@@ -3455,10 +3463,12 @@ internal fun BitChordDesktopApp(
                 .onSuccess { (songs, next) ->
                     val current = openedCollection
                     if (current != null && current.browseId == collection.browseId) {
-                        openedCollection = current.copy(
+                        val updated = current.copy(
                             songs = (current.songs + songs).distinctBy { it.setVideoId ?: it.videoId },
                             continuation = next,
                         )
+                        openedCollection = updated
+                        if (next == null) notePlaylistDownloadState(updated)
                     }
                 }
                 .onFailure {
