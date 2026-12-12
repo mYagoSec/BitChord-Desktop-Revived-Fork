@@ -9230,30 +9230,32 @@ private fun DesktopCollectionPage(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             val buttonSize = if (compactCollectionHeader) 36.dp else 50.dp
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(if (compactCollectionHeader) 8.dp else 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                DesktopCircleButton(
-                                    BitChordIcons.Shuffle,
-                                    DesktopStrings["shuffle", "Shuffle"],
-                                    onClick = { onShuffle(songs) },
-                                    size = buttonSize,
-                                )
-                                DesktopPlayPill(
-                                    label = DesktopStrings["play", "Play"],
-                                    onClick = { if (songs.isNotEmpty()) onPlaySongs(songs, 0) },
-                                    iconOnly = !compactCollectionHeader,
-                                    size = buttonSize,
-                                    compact = compactCollectionHeader,
-                                )
-                                if (playableSongs.isNotEmpty()) {
+                            if (!reorderMode) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(if (compactCollectionHeader) 8.dp else 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
                                     DesktopCircleButton(
-                                        BitChordIcons.Download,
-                                        DesktopStrings["download", "Download"],
-                                        onClick = { onDownloadAll(playableSongs) },
+                                        BitChordIcons.Shuffle,
+                                        DesktopStrings["shuffle", "Shuffle"],
+                                        onClick = { onShuffle(songs) },
                                         size = buttonSize,
                                     )
+                                    DesktopPlayPill(
+                                        label = DesktopStrings["play", "Play"],
+                                        onClick = { if (songs.isNotEmpty()) onPlaySongs(songs, 0) },
+                                        iconOnly = !compactCollectionHeader,
+                                        size = buttonSize,
+                                        compact = compactCollectionHeader,
+                                    )
+                                    if (playableSongs.isNotEmpty()) {
+                                        DesktopCircleButton(
+                                            BitChordIcons.Download,
+                                            DesktopStrings["download", "Download"],
+                                            onClick = { onDownloadAll(playableSongs) },
+                                            size = buttonSize,
+                                        )
+                                    }
                                 }
                             }
                             Spacer(Modifier.weight(1f))
