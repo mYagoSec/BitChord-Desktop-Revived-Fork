@@ -86,5 +86,6 @@ internal class DesktopAudioCache(
         private fun sha(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
         val shared by lazy {
             DesktopAudioCache(DesktopAppIdentity.cacheDirectory().resolve("audio-ranges-v1"))
+        }
     }
 }
