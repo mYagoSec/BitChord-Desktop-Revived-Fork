@@ -146,6 +146,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -8895,12 +8896,19 @@ private fun DesktopCollectionPage(
     // The phone's "search this list": a filter over the rows already loaded.
     var searching by remember(collection.browseId) { mutableStateOf(false) }
     var listQuery by remember(collection.browseId) { mutableStateOf("") }
-    val shownSongs = remember(songs, listQuery) {
+    var sortMenuOpen by remember(collection.browseId) { mutableStateOf(false) }
+    var sortMode by remember(collection.browseId) { mutableStateOf("default") }
+    val shownSongs = remember(songs, listQuery, sortMode) {
         val needle = listQuery.trim()
-        songs.withIndex().filter { (_, song) ->
+        val filtered = songs.withIndex().filter { (_, song) ->
             needle.isBlank() || song.title.contains(needle, ignoreCase = true) ||
                 song.artist.contains(needle, ignoreCase = true) ||
                 song.albumName.orEmpty().contains(needle, ignoreCase = true)
+        }
+        when (sortMode) {
+            "title-asc" -> filtered.sortedBy { (_, song) -> song.title.lowercase() }
+            "title-desc" -> filtered.sortedByDescending { (_, song) -> song.title.lowercase() }
+            else -> filtered
         }
     }
     var moreOpen by remember(collection.browseId) { mutableStateOf(false) }
@@ -9166,6 +9174,50 @@ private fun DesktopCollectionPage(
                                 horizontalArrangement = Arrangement.spacedBy(if (compactCollectionHeader) 8.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                if (collection.type == BrowseType.PLAYLIST && songs.isNotEmpty()) {
+                                    Box {
+                                        TextButton(
+                                            onClick = { sortMenuOpen = true },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        ) {
+                                            Text(
+                                                when (sortMode) {
+                                                    "title-asc" -> "A–Z"
+                                                    "title-desc" -> "Z–A"
+                                                    else -> "Sort"
+                                                },
+                                                color = DesktopSecondary,
+                                                style = MaterialTheme.typography.labelMedium,
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = sortMenuOpen,
+                                            onDismissRequest = { sortMenuOpen = false },
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("Default order") },
+                                                onClick = {
+                                                    sortMode = "default"
+                                                    sortMenuOpen = false
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Title (A–Z)") },
+                                                onClick = {
+                                                    sortMode = "title-asc"
+                                                    sortMenuOpen = false
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Title (Z–A)") },
+                                                onClick = {
+                                                    sortMode = "title-desc"
+                                                    sortMenuOpen = false
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
                                 DesktopCircleButton(
                                     if (searching) DesktopIcons.Actions.Close else BitChordIcons.Search,
                                     if (searching) DesktopStrings["close_search", "Close search"] else DesktopStrings["search_this_list", "Search this list"],
@@ -9315,7 +9367,7 @@ private fun DesktopCollectionPage(
                     onAddToPlaylist = onAddToPlaylist.takeUnless { song.unresolvedSpotifyTrack() != null },
                     downloaded = song.videoId in downloadedIds,
                     downloadInProgress = song.videoId in downloadInProgress,
-                    number = index + 1,
+                    number = if (sortMode == "default") index + 1 else position + 1,
                     onRemove = onRemoveFromPlaylist?.takeIf { song.setVideoId != null },
                     menu = { songMenu(song, index) },
                 )
