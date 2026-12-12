@@ -8,6 +8,7 @@ import com.music.bitchord.ui.components.ShelfRowChrome
 import com.music.bitchord.ui.components.ShelfRow
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.pointer.isBackPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.runtime.snapshotFlow
@@ -8960,6 +8961,51 @@ private fun DesktopCollectionPage(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(end = 12.dp)
+                    .pointerInput(collectionListState) {
+                        coroutineScope {
+                            var autoScrollSpeed = 0f
+                            val autoScrollJob = launch {
+                                while (isActive) {
+                                    val speed = autoScrollSpeed
+                                    if (speed != 0f) collectionListState.scrollBy(speed)
+                                    delay(16L)
+                                }
+                            }
+                            try {
+                                awaitPointerEventScope {
+                                    var middleButtonDown = false
+                                    var anchorY = 0f
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        val change = event.changes.firstOrNull() ?: continue
+                                        val middlePressed = event.buttons.isTertiaryPressed
+                                        when {
+                                            event.type == PointerEventType.Press && middlePressed -> {
+                                                middleButtonDown = true
+                                                anchorY = change.position.y
+                                                autoScrollSpeed = 0f
+                                                change.consume()
+                                            }
+                                            middleButtonDown && middlePressed && event.type == PointerEventType.Move -> {
+                                                // Move the cursor away from the middle-click anchor to set
+                                                // direction and speed; scrolling continues while held.
+                                                autoScrollSpeed = ((change.position.y - anchorY) * 0.06f)
+                                                    .coerceIn(-32f, 32f)
+                                                change.consume()
+                                            }
+                                            !middlePressed -> {
+                                                middleButtonDown = false
+                                                autoScrollSpeed = 0f
+                                            }
+                                        }
+                                    }
+                                }
+                            } finally {
+                                autoScrollSpeed = 0f
+                                autoScrollJob.cancel()
+                            }
+                        }
+                    }
                     .desktopTopScrollFade(collectionListState),
                 contentPadding = pagePadding(
                     start = DesktopPageGutter,
