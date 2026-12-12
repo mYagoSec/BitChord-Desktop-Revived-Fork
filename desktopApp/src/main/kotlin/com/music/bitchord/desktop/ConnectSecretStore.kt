@@ -152,9 +152,6 @@ internal class ConnectSecretStore(
 
         val shared: ConnectSecretStore by lazy { ConnectSecretStore() }
 
-        private fun defaultSecretsDir(): Path {
-            val home = System.getProperty("user.home").orEmpty().ifBlank { "." }
-            return Path.of(home, ".bitchord", "connect-secrets")
-        }
+        private fun defaultSecretsDir(): Path = DesktopAppIdentity.connectSecretsDirectory()
     }
 }
