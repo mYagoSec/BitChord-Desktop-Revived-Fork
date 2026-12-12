@@ -18,10 +18,8 @@ internal object DesktopMediaCache {
 
     /** Where the files live, created on first use. */
     val directory: Path by lazy {
-        val state = System.getenv("XDG_CACHE_HOME")?.takeIf(String::isNotBlank)
-            ?: "${System.getProperty("user.home")}/.cache"
-        Path.of(state, "bitchord", "media").also { runCatching { Files.createDirectories(it) } }
-    }
+        DesktopAppIdentity.cacheDirectory().resolve("media")
+            .also { runCatching { Files.createDirectories(it) } }
 
      /** The cached file for [url], or null when nothing has been kept for it. */
     fun existing(url: String, extension: String): Path? {
