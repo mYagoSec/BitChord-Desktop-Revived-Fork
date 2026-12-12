@@ -9515,7 +9515,7 @@ private fun DesktopCollectionPage(
                     song = song,
                     collectionType = collection.type,
                     liked = song.videoId in likedIds,
-                    onClick = { _ -> onPlaySongs(songs, index) },
+                    onClick = { _ -> onPlaySongs(shownSongs.map { it.value }, position) },
                     // Spotify placeholder ids cannot be liked, added or downloaded through
                     // YouTube Music. Those actions appear once a track has been matched.
                     onToggleLike = onToggleLike.takeUnless { reorderMode || song.unresolvedSpotifyTrack() != null },
