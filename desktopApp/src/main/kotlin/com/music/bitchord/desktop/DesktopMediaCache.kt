@@ -20,8 +20,9 @@ internal object DesktopMediaCache {
     val directory: Path by lazy {
         DesktopAppIdentity.cacheDirectory().resolve("media")
             .also { runCatching { Files.createDirectories(it) } }
+    }
 
-     /** The cached file for [url], or null when nothing has been kept for it. */
+    /** The cached file for [url], or null when nothing has been kept for it. */
     fun existing(url: String, extension: String): Path? {
         val target = pathFor(url, extension)
         return target.takeIf { Files.isReadable(it) && runCatching { Files.size(it) > 0 }.getOrDefault(false) }
