@@ -51,8 +51,8 @@ internal class DesktopDriveTokenStore(private val backend: Backend?) {
 
     companion object {
         private const val LEGACY_PREFIX = "drive_refresh_token_fallback_"
-        private const val LEGACY_NODE = "com.music.bitchord.desktop/drive-auth"
-        private const val SERVICE = "bitchord-drive-v2"
+        private const val LEGACY_NODE = DesktopAppIdentity.DRIVE_PREFERENCES_NODE
+        private const val SERVICE = DesktopAppIdentity.DRIVE_SECRET_SERVICE
 
         fun platform(): DesktopDriveTokenStore {
             val os = System.getProperty("os.name").orEmpty().lowercase(Locale.ROOT)
@@ -91,7 +91,7 @@ internal class DesktopDriveTokenStore(private val backend: Backend?) {
             override fun put(key: String, token: String): Boolean {
                 val bytes = token.toByteArray(StandardCharsets.UTF_8)
                 try {
-                    if (!DesktopSecretStore.store("BitChord Google Drive", attrs(key), bytes)) return false
+                    if (!DesktopSecretStore.store("BitChord Custom Google Drive", attrs(key), bytes)) return false
                     // CreateItem may return a pending unlock prompt rather than a stored item.
                     return get(key) == token
                 } finally {
