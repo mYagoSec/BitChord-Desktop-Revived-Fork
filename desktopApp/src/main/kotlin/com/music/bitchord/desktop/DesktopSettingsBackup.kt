@@ -9,9 +9,9 @@ import java.util.prefs.Preferences
  */
 internal object DesktopSettingsBackup {
 
-    internal const val MAIN_NODE = "com.music.bitchord.desktop"
-    internal const val PIP_NODE = "com.music.bitchord.desktop/pip-v2"
-    internal const val WINDOW_NODE = "com.music.bitchord.desktop/window"
+    internal const val MAIN_NODE = DesktopAppIdentity.PREFERENCES_NODE
+    internal const val PIP_NODE = DesktopAppIdentity.PIP_PREFERENCES_NODE
+    internal const val WINDOW_NODE = DesktopAppIdentity.WINDOW_PREFERENCES_NODE
 
     private const val PIP_PREFIX = "desktop_pip/"
     private const val WINDOW_PREFIX = "desktop_window/"
