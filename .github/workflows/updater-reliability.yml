@@ -26,4 +26,4 @@ jobs:
     uses: ./.github/workflows/build-windows-portable.yml
     with:
       version: '1.8.4'
-      installers: true
+      installers: false
