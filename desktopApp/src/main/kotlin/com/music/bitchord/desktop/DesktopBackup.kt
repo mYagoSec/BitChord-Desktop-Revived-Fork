@@ -86,7 +86,7 @@ internal object DesktopBackup {
         val at: String,
     )
 
-    private const val APP_TAG = "bitchord"
+    private const val APP_TAG = DesktopAppIdentity.BACKUP_APP_TAG
     private const val SCHEMA_VERSION = 1
 
     @Serializable
