@@ -3407,7 +3407,7 @@ internal fun BitChordDesktopApp(
                     val current = openedCollection
                     if (current != null && current.browseId == collection.browseId) {
                         openedCollection = current.copy(
-                            songs = (current.songs + songs).distinctBy(Song::videoId),
+                            songs = (current.songs + songs).distinctBy { it.setVideoId ?: it.videoId },
                             continuation = next,
                         )
                     }
