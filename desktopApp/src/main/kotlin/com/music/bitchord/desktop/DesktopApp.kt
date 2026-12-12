@@ -8,6 +8,7 @@ import com.music.bitchord.ui.components.ShelfRowChrome
 import com.music.bitchord.ui.components.ShelfRow
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.pointer.isBackPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.runtime.snapshotFlow
@@ -84,6 +85,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.VerticalScrollbar
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -9217,17 +9220,66 @@ private fun DesktopCollectionPage(
     }.joinToString(" · ")
     val collectionListState = remember(collection.browseId) { LazyListState() }
     DesktopPageScaffold(contentPadding) {
-        LazyColumn(
-            state = collectionListState,
-            modifier = Modifier.fillMaxSize().desktopTopScrollFade(collectionListState),
-            contentPadding = pagePadding(
-                start = DesktopPageGutter,
-                top = DesktopPageGutter,
-                end = DesktopPageGutter,
-                bottom = 32.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(0.dp),
-        ) {
+        Box(Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = collectionListState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(end = 12.dp)
+                    .pointerInput(collectionListState) {
+                        coroutineScope {
+                            var autoScrollSpeed = 0f
+                            val autoScrollJob = launch {
+                                while (isActive) {
+                                    val speed = autoScrollSpeed
+                                    if (speed != 0f) collectionListState.scrollBy(speed)
+                                    delay(16L)
+                                }
+                            }
+                            try {
+                                awaitPointerEventScope {
+                                    var middleButtonDown = false
+                                    var anchorY = 0f
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        val change = event.changes.firstOrNull() ?: continue
+                                        val middlePressed = event.buttons.isTertiaryPressed
+                                        when {
+                                            event.type == PointerEventType.Press && middlePressed -> {
+                                                middleButtonDown = true
+                                                anchorY = change.position.y
+                                                autoScrollSpeed = 0f
+                                                change.consume()
+                                            }
+                                            middleButtonDown && middlePressed && event.type == PointerEventType.Move -> {
+                                                // Move the cursor away from the middle-click anchor to set
+                                                // direction and speed; scrolling continues while held.
+                                                autoScrollSpeed = ((change.position.y - anchorY) * 0.06f)
+                                                    .coerceIn(-32f, 32f)
+                                                change.consume()
+                                            }
+                                            !middlePressed -> {
+                                                middleButtonDown = false
+                                                autoScrollSpeed = 0f
+                                            }
+                                        }
+                                    }
+                                }
+                            } finally {
+                                autoScrollSpeed = 0f
+                                autoScrollJob.cancel()
+                            }
+                        }
+                    }
+                    .desktopTopScrollFade(collectionListState),
+                contentPadding = pagePadding(
+                    start = DesktopPageGutter,
+                    top = DesktopPageGutter,
+                    end = DesktopPageGutter,
+                    bottom = 32.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
+            ) {
             item {
                 // A compact web-player-scale detail header for BOTH albums and playlists.
                 // Preserve the app's font family, theme, artwork renderer and menu behavior.
@@ -9777,6 +9829,13 @@ private fun DesktopCollectionPage(
                     }
                 }
             }
+            VerticalScrollbar(
+                adapter = rememberScrollbarAdapter(collectionListState),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .padding(vertical = 8.dp),
+            )
         }
     }
 }
