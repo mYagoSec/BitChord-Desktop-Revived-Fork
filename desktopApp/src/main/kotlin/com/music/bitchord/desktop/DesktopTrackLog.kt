@@ -16,6 +16,7 @@ internal object DesktopTrackLog {
         runCatching {
             DesktopAppIdentity.stateDirectory().also(Files::createDirectories).resolve("desktop.log")
         }.getOrNull()
+    }
 
     fun log(line: String) {
         val stamped = "${LocalTime.now().format(clock)}  $line"
