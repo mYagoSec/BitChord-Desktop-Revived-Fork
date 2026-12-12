@@ -621,7 +621,9 @@ object InnertubeParser {
         val songs = playlistScope?.let { playlist ->
             collectRenderers(playlist, "musicResponsiveListItemRenderer")
                 .mapNotNull { parseResponsiveListItem(it, pageCredit) }
-                .distinctBy { it.videoId }
+                // A track can be present more than once in one playlist. Its playlist entry
+                // id (setVideoId), not the video id, distinguishes those rows.
+                .distinctBy { it.setVideoId ?: it.videoId }
         }.orEmpty()
         val knownSongs = songs.mapTo(HashSet()) { it.videoId }
         val suggested = suggestionShelves
