@@ -79,6 +79,10 @@ internal fun DesktopBackgroundPlaybackHost(
 
     // Preserve the player's clock, metadata and lyrics while the main UI is hidden.
     LaunchedEffect(service) {
+        var lastTimelineTrack: String? = null
+        var lastTimelineSecond = Long.MIN_VALUE
+        var lastTimelineSeek = Int.MIN_VALUE
+        var lastTimelineDuration = Long.MIN_VALUE
         service.engine.state.collect { state ->
             service.pipPlayback.value = state
             if (!PhoneConnectController.remote.value.active) {
@@ -89,6 +93,19 @@ internal fun DesktopBackgroundPlaybackHost(
                     seekIdentity = state.seeks,
                     advancing = !state.awaitingAudio,
                 )
+            }
+            val trackId = state.song?.videoId
+            val positionSecond = state.positionMs.coerceAtLeast(0L) / 1_000L
+            if (trackId != lastTimelineTrack ||
+                positionSecond != lastTimelineSecond ||
+                state.seeks != lastTimelineSeek ||
+                state.durationMs != lastTimelineDuration
+            ) {
+                DesktopWindowsMedia.publishPosition(state)
+                lastTimelineTrack = trackId
+                lastTimelineSecond = positionSecond
+                lastTimelineSeek = state.seeks
+                lastTimelineDuration = state.durationMs
             }
             DesktopPlayerHost.videoClock.value = state
         }
@@ -224,6 +241,7 @@ internal fun DesktopBackgroundPlaybackHost(
                 onNext = service::next,
                 onPrevious = service::previous,
                 onStop = service::pause,
+                onSeek = service::seek,
             ),
         )
         DesktopWindowsTaskbarControls.start(
