@@ -9263,7 +9263,10 @@ private fun DesktopCollectionPage(
                                     )
                                     DesktopPlayPill(
                                         label = DesktopStrings["play", "Play"],
-                                        onClick = { if (songs.isNotEmpty()) onPlaySongs(songs, 0) },
+                                        onClick = {
+                                            val visibleSongs = shownSongs.map { it.value }
+                                            if (visibleSongs.isNotEmpty()) onPlaySongs(visibleSongs, 0)
+                                        },
                                         iconOnly = !compactCollectionHeader,
                                         size = buttonSize,
                                         compact = compactCollectionHeader,
