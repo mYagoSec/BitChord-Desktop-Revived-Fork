@@ -24,6 +24,7 @@
 #include <winrt/Windows.Media.h>
 #include <winrt/Windows.Storage.Streams.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <mutex>
