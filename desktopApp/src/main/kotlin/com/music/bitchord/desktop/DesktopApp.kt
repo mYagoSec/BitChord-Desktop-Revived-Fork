@@ -8869,6 +8869,7 @@ private fun DesktopCollectionPage(
     /** Copies the release's own YouTube Music link; null for anything with no link to share. */
     onShare: (() -> Unit)?,
     onRemoveFromPlaylist: ((Song) -> Unit)?,
+    onPlaylistReordered: (List<Song>) -> Unit,
     likedIds: Set<String>,
     onPlaySongs: (List<Song>, Int) -> Unit,
     onShuffle: (List<Song>) -> Unit,
@@ -8892,20 +8893,26 @@ private fun DesktopCollectionPage(
     onRemovePlaylistDownload: (() -> Unit)? = null,
     contentPadding: PaddingValues,
 ) {
-    val songs = collection.songs
+    var reorderMode by remember(collection.browseId) { mutableStateOf(false) }
+    var reorderLoading by remember(collection.browseId) { mutableStateOf(false) }
+    var reorderSaving by remember(collection.browseId) { mutableStateOf(false) }
+    var reorderSongs by remember(collection.browseId) { mutableStateOf<List<Song>?>(null) }
+    var originalReorderIds by remember(collection.browseId) { mutableStateOf<List<String>?>(null) }
+    var reorderError by remember(collection.browseId) { mutableStateOf<String?>(null) }
+    val songs = reorderSongs ?: collection.songs
     // The phone's "search this list": a filter over the rows already loaded.
     var searching by remember(collection.browseId) { mutableStateOf(false) }
     var listQuery by remember(collection.browseId) { mutableStateOf("") }
     var sortMenuOpen by remember(collection.browseId) { mutableStateOf(false) }
     var sortMode by remember(collection.browseId) { mutableStateOf("default") }
-    val shownSongs = remember(songs, listQuery, sortMode) {
+    val shownSongs = remember(songs, listQuery, sortMode, reorderMode) {
         val needle = listQuery.trim()
         val filtered = songs.withIndex().filter { (_, song) ->
-            needle.isBlank() || song.title.contains(needle, ignoreCase = true) ||
+            reorderMode || needle.isBlank() || song.title.contains(needle, ignoreCase = true) ||
                 song.artist.contains(needle, ignoreCase = true) ||
                 song.albumName.orEmpty().contains(needle, ignoreCase = true)
         }
-        when (sortMode) {
+        if (reorderMode) filtered else when (sortMode) {
             "title-asc" -> filtered.sortedBy { (_, song) -> song.title.lowercase() }
             "title-desc" -> filtered.sortedByDescending { (_, song) -> song.title.lowercase() }
             else -> filtered
@@ -8913,6 +8920,79 @@ private fun DesktopCollectionPage(
     }
     var moreOpen by remember(collection.browseId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    fun movePlaylistSong(from: Int, to: Int) {
+        val current = reorderSongs ?: return
+        if (from !in current.indices || to !in current.indices || from == to) return
+        reorderSongs = current.toMutableList().apply {
+            val moved = removeAt(from)
+            add(to, moved)
+        }
+    }
+
+    fun beginPlaylistReorder() {
+        if (reorderLoading || reorderSaving || reorderMode) return
+        reorderLoading = true
+        reorderError = null
+        scope.launch {
+            DesktopSearchClient.playlistEntries(collection.browseId)
+                .onSuccess { entries ->
+                    val ids = entries.mapNotNull(Song::setVideoId)
+                    if (entries.isEmpty() || ids.size != entries.size || ids.distinct().size != ids.size) {
+                        reorderError = "This playlist does not expose stable entry IDs for every track."
+                    } else {
+                        reorderSongs = entries
+                        originalReorderIds = ids
+                        sortMode = "default"
+                        sortMenuOpen = false
+                        searching = false
+                        listQuery = ""
+                        reorderMode = true
+                    }
+                }
+                .onFailure { failure ->
+                    reorderError = failure.message ?: "Could not load the complete playlist order."
+                }
+            reorderLoading = false
+        }
+    }
+
+    fun cancelPlaylistReorder() {
+        reorderMode = false
+        reorderSongs = null
+        originalReorderIds = null
+        reorderError = null
+    }
+
+    fun savePlaylistReorder() {
+        val before = originalReorderIds ?: return
+        val orderedSongs = reorderSongs ?: return
+        val target = orderedSongs.mapNotNull(Song::setVideoId)
+        if (target.size != orderedSongs.size || target.size != before.size ||
+            target.toSet() != before.toSet() || target.distinct().size != target.size
+        ) {
+            reorderError = "The playlist changed while it was being reordered. Reload it before saving."
+            return
+        }
+        if (target == before) {
+            onPlaylistReordered(orderedSongs)
+            cancelPlaylistReorder()
+            return
+        }
+        reorderSaving = true
+        reorderError = null
+        scope.launch {
+            DesktopSearchClient.reorderPlaylist(collection.playlistId, before, target)
+                .onSuccess {
+                    onPlaylistReordered(orderedSongs)
+                    cancelPlaylistReorder()
+                }
+                .onFailure { failure ->
+                    reorderError = failure.message ?: "Could not save the new playlist order."
+                }
+            reorderSaving = false
+        }
+    }
     val pinnedIds by DesktopAppUiHost.pinnedPlaylists.collectAsState()
     val playableSongs = remember(songs) { songs.filter { it.unresolvedSpotifyTrack() == null } }
     // A saved YouTube playlist/album can be toggled from its overflow. Spotify playlists
