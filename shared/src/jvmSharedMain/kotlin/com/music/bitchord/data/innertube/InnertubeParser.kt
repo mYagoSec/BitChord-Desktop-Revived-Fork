@@ -766,7 +766,7 @@ object InnertubeParser {
             // Only playlist rows carry one; on an album or a search hit this
             // is simply absent, which is what makes "remove from playlist"
             // offer itself exactly where it means something.
-            setVideoId = renderer.o("playlistItemData").s("playlistSetVideoId"),
+            setVideoId = renderer.o("playlistItemData").s("playlistSetVideoId")?.takeIf { it.isNotBlank() },
             // The row type word is the clean signal when present ("All" tab);
             // otherwise a music-video upload gives itself away with widescreen
             // art where a catalogue track has square album cover art.
