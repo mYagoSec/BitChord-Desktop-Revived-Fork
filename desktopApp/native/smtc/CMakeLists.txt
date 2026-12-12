@@ -10,7 +10,8 @@ if(NOT WIN32 OR NOT MSVC)
     message(FATAL_ERROR "bitchord_smtc must be built with MSVC on Windows")
 endif()
 
-set(CMAKE_CXX_STANDARD 17)
+# C++/WinRT needs C++20 for the standard <coroutine> header on current MSVC.
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
