@@ -5561,8 +5561,7 @@ internal fun BitChordDesktopApp(
                                 )
                             },
                             onSetPlaylistVideoOrder = ::setOpenPlaylistVideoOrder,
-                            serverSortMode = playlistServerSortModes[openedCollection!!.browseId]
-                                ?: PlaylistVideoOrder.MANUAL,
+                            serverSortMode = playlistServerSortModes[openedCollection!!.browseId],
                             likedIds = likedIds,
                             onPlaySongs = { songs, index ->
                                 playSpotifyOrYoutubeSongs(songs, index, openedCollection?.let { collectionSource(it) })
@@ -8918,7 +8917,7 @@ private fun DesktopCollectionPage(
     onRemoveFromPlaylist: ((Song) -> Unit)?,
     onPlaylistReordered: (List<Song>) -> Unit,
     onSetPlaylistVideoOrder: (PlaylistVideoOrder) -> Unit,
-    serverSortMode: PlaylistVideoOrder,
+    serverSortMode: PlaylistVideoOrder?,
     likedIds: Set<String>,
     onPlaySongs: (List<Song>, Int) -> Unit,
     onShuffle: (List<Song>) -> Unit,
