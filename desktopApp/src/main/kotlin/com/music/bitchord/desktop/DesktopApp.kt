@@ -995,6 +995,11 @@ internal fun BitChordDesktopApp(
     }
     var openedCollection by remember { mutableStateOf<DesktopCollection?>(null) }
     var playlistServerSortModes by remember { mutableStateOf<Map<String, PlaylistVideoOrder>>(emptyMap()) }
+    LaunchedEffect(activeAccountId, activeProfileId) {
+        // The sort mode belongs to the live YouTube playlist session, not a cached assumption
+        // that can survive switching Google accounts or brand profiles.
+        playlistServerSortModes = emptyMap()
+    }
     var collectionLoadingMore by remember { mutableStateOf(false) }
     var collectionError by remember { mutableStateOf<String?>(null) }
     var collectionReloads by remember { mutableStateOf(0) }
@@ -1390,6 +1395,10 @@ internal fun BitChordDesktopApp(
      * over it, which is how an album opened from an artist once went nowhere.
      */
     fun showCollection(collection: DesktopCollection) {
+        // We cannot read the server's current sort mode from a browse page. Forget any old
+        // in-memory choice when opening a collection again; drag reorder must be explicitly
+        // unlocked by selecting Manual playlist order for this visit.
+        playlistServerSortModes = emptyMap()
         openedArtist = null
         openedBrowse = null
         overlays.replay = false
