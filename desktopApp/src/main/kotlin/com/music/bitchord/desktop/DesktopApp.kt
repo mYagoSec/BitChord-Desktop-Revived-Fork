@@ -1496,6 +1496,7 @@ internal fun BitChordDesktopApp(
             }
             return@LaunchedEffect
         }
+        var firstPage: DesktopCollection? = null
         DesktopSearchClient.browse(
             browseId = pending.browseId,
             fallback = BrowseItem(
@@ -1507,8 +1508,13 @@ internal fun BitChordDesktopApp(
             ),
         ).fold(
             onSuccess = { loaded ->
-                if (openedCollection?.browseId == pending.browseId) openedCollection = loaded
-                notePlaylistDownloadState(loaded)
+                firstPage = loaded
+                if (openedCollection?.browseId == pending.browseId) {
+                    // Reserve the paging slot before Compose can render the trailing row.
+                    // The first page is already visible; subsequent pages arrive in the background.
+                    collectionLoadingMore = loaded.type == BrowseType.PLAYLIST && loaded.continuation != null
+                    openedCollection = loaded
+                }
             },
             onFailure = {
                 val record = DesktopPlaylistDownloads.recordOf(pending.browseId)
@@ -1523,6 +1529,59 @@ internal fun BitChordDesktopApp(
                 }
             },
         )
+        
+        // YouTube Music sends playlists in pages of roughly 100 tracks. Keep the first page
+        // responsive, then collect the remaining pages sequentially in the background. The
+        // same ten-page ceiling used by YtMusicRepository.allSongs keeps this bounded (~1,000).
+        val initial = firstPage ?: return@LaunchedEffect
+        if (initial.type != BrowseType.PLAYLIST || initial.browseId.startsWith("spotify:playlist:")) {
+            notePlaylistDownloadState(initial)
+            return@LaunchedEffect
+        }
+        var continuation = initial.continuation
+        var pageCount = 1
+        var allPagesLoaded = continuation == null
+        val seenTokens = HashSet<String>()
+        try {
+            while (continuation != null && pageCount < 10) {
+                val token = continuation
+                if (!seenTokens.add(token)) {
+                    DesktopTrackLog.log("collection: repeated continuation token for ${pending.browseId}; stopping auto-load")
+                    val current = openedCollection
+                    if (current?.browseId == pending.browseId) {
+                        openedCollection = current.copy(continuation = null)
+                    }
+                    break
+                }
+                delay(200L)
+                val current = openedCollection?.takeIf { it.browseId == pending.browseId } ?: break
+                val page = DesktopSearchClient.moreCollectionSongs(token, current.songs.firstOrNull()?.artist)
+                val nextPage = page.getOrElse { failure ->
+                    DesktopTrackLog.log("collection: auto-load stopped for ${pending.browseId}: ${failure.message}")
+                    val latest = openedCollection
+                    if (latest?.browseId == pending.browseId) {
+                        latest.let { openedCollection = it.copy(continuation = null) }
+                    }
+                    null
+                } ?: break
+                val (songs, next) = nextPage
+                val latest = openedCollection?.takeIf { it.browseId == pending.browseId } ?: break
+                openedCollection = latest.copy(
+                    songs = (latest.songs + songs).distinctBy { it.setVideoId ?: it.videoId },
+                    continuation = next,
+                )
+                continuation = next
+                if (next == null) allPagesLoaded = true
+                pageCount++
+            }
+        } finally {
+            collectionLoadingMore = false
+            if (allPagesLoaded) {
+                openedCollection
+                    ?.takeIf { it.browseId == pending.browseId }
+                    ?.let { notePlaylistDownloadState(it) }
+            }
+        }
     }
 
     fun openAlbum(browseId: String) = openCollection(browseId)
@@ -3435,10 +3494,12 @@ internal fun BitChordDesktopApp(
                 .onSuccess { (songs, next) ->
                     val current = openedCollection
                     if (current != null && current.browseId == collection.browseId) {
-                        openedCollection = current.copy(
+                        val updated = current.copy(
                             songs = (current.songs + songs).distinctBy { it.setVideoId ?: it.videoId },
                             continuation = next,
                         )
+                        openedCollection = updated
+                        if (next == null) notePlaylistDownloadState(updated)
                     }
                 }
                 .onFailure {
