@@ -12,7 +12,7 @@ import java.util.prefs.Preferences
 
 /** Small OS-backed store for desktop state; no Android Context is required. */
 class DesktopPersistence internal constructor(internal val preferences: Preferences) {
-    constructor() : this(Preferences.userRoot().node("com.music.bitchord.desktop"))
+    constructor() : this(Preferences.userRoot().node(DesktopAppIdentity.PREFERENCES_NODE))
     private val sourceJson = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
