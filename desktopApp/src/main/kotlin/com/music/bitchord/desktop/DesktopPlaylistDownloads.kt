@@ -42,7 +42,7 @@ data class DesktopPlaylistDownload(
  */
 object DesktopPlaylistDownloads {
 
-    private val preferences = Preferences.userRoot().node("com.music.bitchord.desktop")
+    private val preferences = Preferences.userRoot().node(DesktopAppIdentity.PREFERENCES_NODE)
     private val lock = Any()
 
     /** Everything the store keeps, in the order it was asked for. */
