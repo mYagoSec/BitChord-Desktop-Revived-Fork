@@ -8945,7 +8945,7 @@ private fun DesktopCollectionPage(
             DesktopSearchClient.playlistEntries(collection.browseId)
                 .onSuccess { entries ->
                     val ids = entries.mapNotNull(Song::setVideoId)
-                    if (entries.isEmpty() || ids.size != entries.size || ids.distinct().size != ids.size) {
+                    if (entries.isEmpty() || ids.size != entries.size || ids.any(String::isBlank) || ids.distinct().size != ids.size) {
                         reorderError = "This playlist does not expose stable entry IDs for every track."
                     } else {
                         reorderSongs = entries
@@ -9523,7 +9523,7 @@ private fun DesktopCollectionPage(
                     onAddToPlaylist = onAddToPlaylist.takeUnless { reorderMode || song.unresolvedSpotifyTrack() != null },
                     downloaded = song.videoId in downloadedIds,
                     downloadInProgress = song.videoId in downloadInProgress,
-                    number = position + 1,
+                    number = if (sortMode == "default") index + 1 else position + 1,
                     reorderable = reorderMode,
                     reorderIndex = position,
                     reorderItemCount = songs.size,
