@@ -1560,11 +1560,10 @@ internal fun BitChordDesktopApp(
                 val current = openedCollection?.takeIf { it.browseId == pending.browseId } ?: break
                 val page = DesktopSearchClient.moreCollectionSongs(token, current.songs.firstOrNull()?.artist)
                 val nextPage = page.getOrElse { failure ->
+                    // Keep the current continuation token. The footer becomes a retry button after
+                    // this background attempt stops, so a temporary network error cannot strand
+                    // the rest of a large playlist.
                     DesktopTrackLog.log("collection: auto-load stopped for ${pending.browseId}: ${failure.message}")
-                    val latest = openedCollection
-                    if (latest?.browseId == pending.browseId) {
-                        latest.let { openedCollection = it.copy(continuation = null) }
-                    }
                     null
                 } ?: break
                 val (songs, next) = nextPage
@@ -3506,14 +3505,9 @@ internal fun BitChordDesktopApp(
                     }
                 }
                 .onFailure {
-                    DesktopTrackLog.log("collection: no more rows for ${collection.browseId}: ${it.message}")
-                    val current = openedCollection
-                    if (current != null && current.browseId == collection.browseId) {
-                        // Dropped rather than retried on scroll for ever: the trailing row is what
-                        // asks, and leaving the token in place would have it ask again on every
-                        // frame.
-                        openedCollection = current.copy(continuation = null)
-                    }
+                    // Leave the token available. The collection footer offers an explicit retry
+                    // after this attempt finishes.
+                    DesktopTrackLog.log("collection: could not load the next page for ${collection.browseId}: ${it.message}")
                 }
             collectionLoadingMore = false
         }
@@ -9825,6 +9819,10 @@ private fun DesktopCollectionPage(
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(22.dp),
                             )
+                        } else {
+                            TextButton(onClick = onLoadMore) {
+                                Text("Load more tracks")
+                            }
                         }
                     }
                 }
