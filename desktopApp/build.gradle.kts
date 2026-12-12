@@ -473,6 +473,11 @@ tasks.named<ProcessResources>("processResources") {
     dependsOn(buildAnalysisNative, buildWindowNative, buildSmtcNative)
     from(analysisNativeDir) {
         include("*.so", "*.dll", "*.dylib")
+        // On a native Windows host the dedicated MSVC task below produces the C++/WinRT
+        // bridge. Do not also package the optional MinGW ABI bridge at the same resource path.
+        if (targetOs == "windows" && hostIsWindows) {
+            exclude("bitchord_smtc.dll")
+        }
         into("native")
     }
     from(windowNativeDir) {
