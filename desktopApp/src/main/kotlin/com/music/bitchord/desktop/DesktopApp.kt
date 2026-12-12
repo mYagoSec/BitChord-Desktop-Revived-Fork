@@ -2393,10 +2393,26 @@ internal fun BitChordDesktopApp(
         }
     }
     fun playerSongWithLinks(song: Song): Song = song.withDesktopPlayerMetadata(trackLinks)
-    // Keyed on the same things, plus the rate: Discord counts the bar down on
-    // its own clock, so only a change to what it was told is worth another push.
-    LaunchedEffect(playback.song?.videoId, playback.isPlaying, playback.durationMs, playbackSpeed) {
-        DesktopDiscordRpc.onPlaybackStateChanged(playbackEngine.state.value, playbackSpeed)
+    val discordRpcEnabled by DesktopDiscordRpc.enabled.collectAsState()
+    // Re-publish when the setting is enabled and periodically while a track plays.
+    // This sends the current track immediately after toggling on, retries transient failures,
+    // and lets DesktopDiscordRpc notice a dead local socket and reconnect when Discord returns.
+    LaunchedEffect(
+        playback.song?.videoId,
+        playback.isPlaying,
+        playback.durationMs,
+        playbackSpeed,
+        discordRpcEnabled,
+    ) {
+        if (!playback.isPlaying || !discordRpcEnabled) {
+            DesktopDiscordRpc.onPlaybackStateChanged(playbackEngine.state.value, playbackSpeed)
+            return@LaunchedEffect
+        }
+        while (currentCoroutineContext().isActive) {
+            DesktopDiscordRpc.refreshLocalClient()
+            DesktopDiscordRpc.onPlaybackStateChanged(playbackEngine.state.value, playbackSpeed)
+            delay(5_000L)
+        }
     }
     // The account's own history on YouTube Music, which is what the home feed is built out of.
     DisposableEffect(playback.song?.videoId) {
