@@ -14,6 +14,7 @@ import kotlin.test.assertEquals
 class DesktopWindowsMediaTest {
 
     private val pressed = mutableListOf<String>()
+    private val seekPositions = mutableListOf<Long>()
 
     private fun install() {
         DesktopWindowsMedia.start(
@@ -23,6 +24,7 @@ class DesktopWindowsMediaTest {
                 onNext = { pressed += "next" },
                 onPrevious = { pressed += "previous" },
                 onStop = { pressed += "stop" },
+                onSeek = { seekPositions += it },
             ),
         )
     }
@@ -35,6 +37,14 @@ class DesktopWindowsMediaTest {
         install()
         (0..4).forEach(DesktopWindowsMedia::onButton)
         assertEquals(listOf("play", "pause", "next", "previous", "stop"), pressed)
+    }
+
+    @Test
+    fun seekRequestPassesTheAbsolutePositionToThePlayer() {
+        install()
+        DesktopWindowsMedia.onSeek(42_500L)
+        DesktopWindowsMedia.onSeek(-10L)
+        assertEquals(listOf(42_500L, 0L), seekPositions)
     }
 
     @Test
