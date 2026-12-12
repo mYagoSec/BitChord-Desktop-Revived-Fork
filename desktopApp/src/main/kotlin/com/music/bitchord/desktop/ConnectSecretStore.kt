@@ -17,7 +17,7 @@ import javax.crypto.spec.SecretKeySpec
  *
  * - On Windows: encrypts values with the current user's DPAPI via [DesktopWindowsCrypto].
  * - On macOS/Linux: stores values encrypted with a user-only (`0600`) AES-256-GCM master key
- *   inside a `0700` directory under the user's home folder (`~/.bitchord/connect-secrets`).
+ *   inside a `0700` directory under the user's home folder (`~/.bitchord-custom/connect-secrets`).
  *
  * Also supports one-time migration from legacy plaintext [Preferences] keys, removing the
  * plaintext entry once persisted securely.
