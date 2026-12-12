@@ -9276,7 +9276,7 @@ private fun DesktopCollectionPage(
                                 horizontalArrangement = Arrangement.spacedBy(if (compactCollectionHeader) 8.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                if (collection.type == BrowseType.PLAYLIST && onRename != null && songs.isNotEmpty()) {
+                                if (collection.type == BrowseType.PLAYLIST && onRename != null && !collection.browseId.startsWith("spotify:playlist:") && songs.isNotEmpty()) {
                                     if (reorderMode) {
                                         TextButton(
                                             onClick = ::cancelPlaylistReorder,
