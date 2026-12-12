@@ -17,6 +17,13 @@ class PlaylistOrderTest {
     }
 
     @Test
+    fun playlistVideoOrderUsesTheDocumentedInnerTubeValues() {
+        assertEquals(0, PlaylistVideoOrder.MANUAL.innertubeValue)
+        assertEquals(1, PlaylistVideoOrder.NEWEST_FIRST.innertubeValue)
+        assertEquals(2, PlaylistVideoOrder.NEWEST_LAST.innertubeValue)
+    }
+
+    @Test
     fun unchangedOrderSendsNothing() {
         assertTrue(playlistMoves(listOf("a", "b", "c"), listOf("a", "b", "c")).isEmpty())
     }

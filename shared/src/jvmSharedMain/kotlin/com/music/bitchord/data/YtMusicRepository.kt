@@ -18,6 +18,7 @@ import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.MoodGenreSection
 import com.music.bitchord.data.model.playlistMoves
 import com.music.bitchord.data.model.PlaylistPrivacy
+import com.music.bitchord.data.model.PlaylistVideoOrder
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.ShelfItem
@@ -1003,6 +1004,10 @@ object YtMusicRepository {
             Innertube.movePlaylistItems(playlistId, batch)
         }
     }
+
+    /** Updates the server-side sort preference for an owned YouTube Music playlist. */
+    suspend fun setPlaylistVideoOrder(playlistId: String, order: PlaylistVideoOrder): Result<Unit> =
+        call("playlist:sort") { Innertube.setPlaylistVideoOrder(playlistId, order) }
 
     private const val MOVE_BATCH = 50
 

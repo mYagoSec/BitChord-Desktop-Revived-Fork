@@ -12,6 +12,7 @@ import com.music.bitchord.data.model.LibraryPage
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.MoodGenreSection
 import com.music.bitchord.data.model.PlaylistPrivacy
+import com.music.bitchord.data.model.PlaylistVideoOrder
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.Song
@@ -139,6 +140,11 @@ object DesktopSearchClient {
         current: List<String>,
         target: List<String>,
     ): Result<Unit> = YtMusicRepository.reorderPlaylist(playlistId, current, target)
+
+    suspend fun setPlaylistVideoOrder(
+        playlistId: String,
+        order: PlaylistVideoOrder,
+    ): Result<Unit> = YtMusicRepository.setPlaylistVideoOrder(playlistId, order)
 
     suspend fun searchTypeahead(input: String): Result<List<SearchResult>> =
         YtMusicRepository.searchTypeahead(input).map { it.rows }

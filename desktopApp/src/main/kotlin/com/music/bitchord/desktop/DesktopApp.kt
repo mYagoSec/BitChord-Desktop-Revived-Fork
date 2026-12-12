@@ -66,6 +66,7 @@ import com.music.bitchord.ui.player.RepeatModes
 import com.music.bitchord.ui.player.rememberMixPulse
 import androidx.compose.runtime.SideEffect
 import com.music.bitchord.data.model.QueueTier
+import com.music.bitchord.data.model.PlaylistVideoOrder
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
@@ -993,6 +994,12 @@ internal fun BitChordDesktopApp(
         DesktopSleepTimer.remainingMs()
     }
     var openedCollection by remember { mutableStateOf<DesktopCollection?>(null) }
+    var playlistServerSortModes by remember { mutableStateOf<Map<String, PlaylistVideoOrder>>(emptyMap()) }
+    LaunchedEffect(activeAccountId, activeProfileId) {
+        // The sort mode belongs to the live YouTube playlist session, not a cached assumption
+        // that can survive switching Google accounts or brand profiles.
+        playlistServerSortModes = emptyMap()
+    }
     var collectionLoadingMore by remember { mutableStateOf(false) }
     var collectionError by remember { mutableStateOf<String?>(null) }
     var collectionReloads by remember { mutableStateOf(0) }
@@ -1388,6 +1395,10 @@ internal fun BitChordDesktopApp(
      * over it, which is how an album opened from an artist once went nowhere.
      */
     fun showCollection(collection: DesktopCollection) {
+        // We cannot read the server's current sort mode from a browse page. Forget any old
+        // in-memory choice when opening a collection again; drag reorder must be explicitly
+        // unlocked by selecting Manual playlist order for this visit.
+        playlistServerSortModes = emptyMap()
         openedArtist = null
         openedBrowse = null
         overlays.replay = false
@@ -3425,6 +3436,34 @@ internal fun BitChordDesktopApp(
                     }
                 }
             collectionLoadingMore = false
+        }
+    }
+
+    /** Changes the playlist's server-side order, then reloads the collection from YouTube Music. */
+    fun setOpenPlaylistVideoOrder(order: PlaylistVideoOrder) {
+        val collection = openedCollection ?: return
+        if (collection.type != BrowseType.PLAYLIST || collection.owned != true) return
+        scope.launch {
+            DesktopSearchClient.setPlaylistVideoOrder(collection.playlistId, order)
+                .onSuccess {
+                    val current = openedCollection
+                    if (current?.browseId == collection.browseId) {
+                        playlistServerSortModes = playlistServerSortModes + (collection.browseId to order)
+                        collectionLoadingMore = false
+                        openedCollection = current.copy(
+                            songs = emptyList(),
+                            continuation = null,
+                            loading = true,
+                        )
+                        collectionReloads++
+                    }
+                }
+                .onFailure { failure ->
+                    DesktopTrackLog.log(
+                        "playlist: could not change sort order for ${collection.browseId}: ${failure.message}",
+                    )
+                    DesktopPlayerHost.showMessage(failure.message ?: "Could not change playlist order")
+                }
         }
     }
 
@@ -5530,6 +5569,8 @@ internal fun BitChordDesktopApp(
                                     continuation = null,
                                 )
                             },
+                            onSetPlaylistVideoOrder = ::setOpenPlaylistVideoOrder,
+                            serverSortMode = playlistServerSortModes[openedCollection!!.browseId],
                             likedIds = likedIds,
                             onPlaySongs = { songs, index ->
                                 playSpotifyOrYoutubeSongs(songs, index, openedCollection?.let { collectionSource(it) })
@@ -8884,6 +8925,8 @@ private fun DesktopCollectionPage(
     onShare: (() -> Unit)?,
     onRemoveFromPlaylist: ((Song) -> Unit)?,
     onPlaylistReordered: (List<Song>) -> Unit,
+    onSetPlaylistVideoOrder: (PlaylistVideoOrder) -> Unit,
+    serverSortMode: PlaylistVideoOrder?,
     likedIds: Set<String>,
     onPlaySongs: (List<Song>, Int) -> Unit,
     onShuffle: (List<Song>) -> Unit,
@@ -8946,6 +8989,10 @@ private fun DesktopCollectionPage(
 
     fun beginPlaylistReorder() {
         if (reorderLoading || reorderSaving || reorderMode) return
+        if (serverSortMode != PlaylistVideoOrder.MANUAL) {
+            reorderError = "Choose Manual playlist order before moving tracks."
+            return
+        }
         reorderLoading = true
         reorderError = null
         scope.launch {
@@ -9332,11 +9379,15 @@ private fun DesktopCollectionPage(
                                     } else {
                                         TextButton(
                                             onClick = ::beginPlaylistReorder,
-                                            enabled = !reorderLoading,
+                                            enabled = !reorderLoading && serverSortMode == PlaylistVideoOrder.MANUAL,
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                         ) {
                                             Text(
-                                                if (reorderLoading) "Loading…" else "Reorder",
+                                                when {
+                                                    reorderLoading -> "Loading…"
+                                                    serverSortMode != PlaylistVideoOrder.MANUAL -> "Choose manual order first"
+                                                    else -> "Reorder"
+                                                },
                                                 color = DesktopSecondary,
                                             )
                                         }
@@ -9349,9 +9400,12 @@ private fun DesktopCollectionPage(
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                         ) {
                                             Text(
-                                                when (sortMode) {
-                                                    "title-asc" -> "A–Z"
-                                                    "title-desc" -> "Z–A"
+                                                when {
+                                                    sortMode == "title-asc" -> "A–Z"
+                                                    sortMode == "title-desc" -> "Z–A"
+                                                    serverSortMode == PlaylistVideoOrder.NEWEST_FIRST -> "Newest"
+                                                    serverSortMode == PlaylistVideoOrder.NEWEST_LAST -> "Oldest"
+                                                    serverSortMode == PlaylistVideoOrder.MANUAL -> "Manual"
                                                     else -> "Sort"
                                                 },
                                                 color = DesktopSecondary,
@@ -9362,13 +9416,40 @@ private fun DesktopCollectionPage(
                                             expanded = sortMenuOpen,
                                             onDismissRequest = { sortMenuOpen = false },
                                         ) {
-                                            DropdownMenuItem(
-                                                text = { Text("Default order") },
-                                                onClick = {
-                                                    sortMode = "default"
-                                                    sortMenuOpen = false
-                                                },
-                                            )
+                                            if (collection.owned == true) {
+                                                DropdownMenuItem(
+                                                    text = { Text("Manual playlist order") },
+                                                    onClick = {
+                                                        sortMode = "default"
+                                                        sortMenuOpen = false
+                                                        onSetPlaylistVideoOrder(PlaylistVideoOrder.MANUAL)
+                                                    },
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("Added: newest first") },
+                                                    onClick = {
+                                                        sortMode = "default"
+                                                        sortMenuOpen = false
+                                                        onSetPlaylistVideoOrder(PlaylistVideoOrder.NEWEST_FIRST)
+                                                    },
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("Added: oldest first") },
+                                                    onClick = {
+                                                        sortMode = "default"
+                                                        sortMenuOpen = false
+                                                        onSetPlaylistVideoOrder(PlaylistVideoOrder.NEWEST_LAST)
+                                                    },
+                                                )
+                                            } else {
+                                                DropdownMenuItem(
+                                                    text = { Text("Default order") },
+                                                    onClick = {
+                                                        sortMode = "default"
+                                                        sortMenuOpen = false
+                                                    },
+                                                )
+                                            }
                                             DropdownMenuItem(
                                                 text = { Text("Title (A–Z)") },
                                                 onClick = {
