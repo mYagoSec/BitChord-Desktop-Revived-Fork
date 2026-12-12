@@ -30,6 +30,7 @@ target_link_libraries(bitchord_smtc PRIVATE
     windowsapp
     runtimeobject
     ole32
+    uuid
     user32
 )
 
