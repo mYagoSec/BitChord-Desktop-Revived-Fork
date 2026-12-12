@@ -8989,13 +8989,26 @@ private fun DesktopCollectionPage(
         reorderSaving = true
         reorderError = null
         scope.launch {
-            DesktopSearchClient.reorderPlaylist(collection.playlistId, before, target)
-                .onSuccess {
-                    onPlaylistReordered(orderedSongs)
-                    cancelPlaylistReorder()
+            // Check that another device has not changed the playlist since we loaded the drag list.
+            // Never submit positions calculated from a stale snapshot.
+            DesktopSearchClient.playlistEntries(collection.browseId)
+                .onSuccess { latestEntries ->
+                    val latestIds = latestEntries.mapNotNull(Song::setVideoId)
+                    if (latestIds != before) {
+                        reorderError = "This playlist changed elsewhere. Cancel and reopen Reorder to load its latest order."
+                    } else {
+                        DesktopSearchClient.reorderPlaylist(collection.playlistId, latestIds, target)
+                            .onSuccess {
+                                onPlaylistReordered(orderedSongs)
+                                cancelPlaylistReorder()
+                            }
+                            .onFailure { failure ->
+                                reorderError = failure.message ?: "Could not save the new playlist order."
+                            }
+                    }
                 }
                 .onFailure { failure ->
-                    reorderError = failure.message ?: "Could not save the new playlist order."
+                    reorderError = failure.message ?: "Could not verify the playlist before saving."
                 }
             reorderSaving = false
         }
