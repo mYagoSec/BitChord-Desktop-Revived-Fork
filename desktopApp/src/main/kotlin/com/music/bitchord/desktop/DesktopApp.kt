@@ -1552,7 +1552,7 @@ internal fun BitChordDesktopApp(
                 val (songs, next) = nextPage
                 val latest = openedCollection?.takeIf { it.browseId == pending.browseId } ?: break
                 openedCollection = latest.copy(
-                    songs = (latest.songs + songs).distinctBy(Song::videoId),
+                    songs = (latest.songs + songs).distinctBy { it.setVideoId ?: it.videoId },
                     continuation = next,
                 )
                 continuation = next
@@ -3456,7 +3456,7 @@ internal fun BitChordDesktopApp(
                     val current = openedCollection
                     if (current != null && current.browseId == collection.browseId) {
                         openedCollection = current.copy(
-                            songs = (current.songs + songs).distinctBy(Song::videoId),
+                            songs = (current.songs + songs).distinctBy { it.setVideoId ?: it.videoId },
                             continuation = next,
                         )
                     }
