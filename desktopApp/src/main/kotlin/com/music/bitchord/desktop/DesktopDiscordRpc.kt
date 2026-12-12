@@ -49,12 +49,13 @@ internal object DesktopDiscordRpc {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var rpc: KizzyRPC? = null
-    private var ipc: DesktopDiscordIpc? = null
-    private var lastKey: String? = null
-    private var lastSentAtMs: Long = 0L
+    @Volatile private var ipc: DesktopDiscordIpc? = null
+    @Volatile private var lastKey: String? = null
+    @Volatile private var lastSentAtMs: Long = 0L
     private var lastLocalRefreshAtMs: Long = 0L
 
     private val publishMutex = Mutex()
+    private val reconnectMutex = Mutex()
 
     private val _localClient = MutableStateFlow(false)
 
@@ -64,20 +65,25 @@ internal object DesktopDiscordRpc {
     /** Looks for a local Discord. Cheap, and the answer changes when one starts. */
     fun refreshLocalClient() {
         scope.launch {
-            publishMutex.withLock {
+            reconnectMutex.withLock {
                 // Avoid repeatedly opening the named pipe while the client is unavailable.
                 if (ipc != null) return@withLock
                 val now = System.currentTimeMillis()
                 if (now - lastLocalRefreshAtMs < LOCAL_CLIENT_RETRY_INTERVAL_MS) return@withLock
                 lastLocalRefreshAtMs = now
+                // Connecting performs a blocking handshake. Keep it outside the publish lock so
+                // an unresponsive Discord client cannot hold up playback-state cleanup or sends.
                 val found = DesktopDiscordIpc.connect(APPLICATION_ID)
-                if (found != null) {
-                    ipc = found
-                    lastKey = null
-                    lastSentAtMs = 0L
-                    _localClient.value = true
-                } else {
-                    _localClient.value = false
+                publishMutex.withLock {
+                    if (found != null && ipc == null) {
+                        ipc = found
+                        lastKey = null
+                        lastSentAtMs = 0L
+                        _localClient.value = true
+                    } else {
+                        found?.close()
+                        if (ipc == null) _localClient.value = false
+                    }
                 }
             }
         }
