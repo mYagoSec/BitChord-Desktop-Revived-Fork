@@ -77,7 +77,7 @@ internal object DesktopSettingsReset {
 
     /**
      * Clears all desktop preferences nodes (including accounts, library metadata, and listening
-     * stats) as well as media, audio, and artwork caches. Downloaded files in ~/Music/BitChord
+     * stats) as well as media, audio, and artwork caches. Downloaded files in ~/Music/BitChord Custom
      * are not deleted.
      */
     fun resetAllAppData(
