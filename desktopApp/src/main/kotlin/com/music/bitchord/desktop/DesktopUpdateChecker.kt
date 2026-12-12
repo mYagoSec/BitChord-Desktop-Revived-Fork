@@ -10,7 +10,7 @@ import io.ktor.http.isSuccess
 import kotlinx.serialization.json.*
 import kotlinx.coroutines.delay
 
-/** Official release discovery shared by startup, Settings and downloads. */
+/** Custom-fork release discovery shared by startup, Settings and downloads. */
 internal object DesktopUpdateChecker {
     val currentVersion: String = System.getProperty("bitchord.version") ?: "1.8-beta1"
     private val json = Json { ignoreUnknownKeys = true }
