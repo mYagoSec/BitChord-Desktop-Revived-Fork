@@ -92,6 +92,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.scrollBy
@@ -9479,9 +9480,13 @@ private fun DesktopCollectionPage(
                     onAddToPlaylist = onAddToPlaylist.takeUnless { song.unresolvedSpotifyTrack() != null },
                     downloaded = song.videoId in downloadedIds,
                     downloadInProgress = song.videoId in downloadInProgress,
-                    number = if (sortMode == "default") index + 1 else position + 1,
-                    onRemove = onRemoveFromPlaylist?.takeIf { song.setVideoId != null },
-                    menu = { songMenu(song, index) },
+                    number = if (sortMode == "default") position + 1 else position + 1,
+                    reorderable = reorderMode,
+                    reorderIndex = position,
+                    reorderItemCount = songs.size,
+                    onMove = ::movePlaylistSong,
+                    onRemove = onRemoveFromPlaylist?.takeIf { !reorderMode && song.setVideoId != null },
+                    menu = if (reorderMode) null else ({ songMenu(song, index) }),
                 )
             }
             if (collection.type == BrowseType.ALBUM && (songs.isNotEmpty() || appleAlbumInfo != null)) {
@@ -9558,6 +9563,10 @@ private fun DesktopCollectionSongRow(
     downloaded: Boolean,
     downloadInProgress: Boolean,
     number: Int,
+    reorderable: Boolean = false,
+    reorderIndex: Int = number - 1,
+    reorderItemCount: Int = 0,
+    onMove: (Int, Int) -> Unit = { _, _ -> },
     /** Every other row is shaded, so a wide row can be followed across to its buttons. */
     striped: Boolean,
     /** Takes this row out of the playlist being read. */
@@ -9566,13 +9575,17 @@ private fun DesktopCollectionSongRow(
 ) {
     val rowHoverInteraction = remember { MutableInteractionSource() }
     val rowHovered by rowHoverInteraction.collectIsHoveredAsState()
+    val moveUpdated by rememberUpdatedState(onMove)
+    val reorderIndexUpdated by rememberUpdatedState(reorderIndex)
+    val reorderCountUpdated by rememberUpdatedState(reorderItemCount)
+    val reorderStepPx = with(LocalDensity.current) { 56.dp.toPx() }
     Row(
         Modifier
             .fillMaxWidth()
             .hoverable(rowHoverInteraction)
             .clip(RoundedCornerShape(6.dp))
             .background(if (striped) DesktopForeground.copy(alpha = 0.04f) else Color.Transparent)
-            .desktopNoHoverClickable { onClick(song) }
+            .then(if (reorderable) Modifier else Modifier.desktopNoHoverClickable { onClick(song) })
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -9584,7 +9597,41 @@ private fun DesktopCollectionSongRow(
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.labelSmall,
         )
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(if (reorderable) 6.dp else 12.dp))
+        if (reorderable) {
+            Icon(
+                DesktopIcons.Actions.DragHandle,
+                "Drag to reorder",
+                tint = DesktopSecondary,
+                modifier = Modifier
+                    .size(24.dp)
+                    .pointerInput(song.setVideoId) {
+                        var currentPosition = reorderIndexUpdated
+                        var accumulatedY = 0f
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { accumulatedY = 0f },
+                            onDragEnd = {},
+                            onDragCancel = {},
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                accumulatedY += dragAmount.y
+                                val threshold = reorderStepPx / 2f
+                                while (accumulatedY >= threshold && currentPosition < reorderCountUpdated - 1) {
+                                    moveUpdated(currentPosition, currentPosition + 1)
+                                    currentPosition++
+                                    accumulatedY -= reorderStepPx
+                                }
+                                while (accumulatedY <= -threshold && currentPosition > 0) {
+                                    moveUpdated(currentPosition, currentPosition - 1)
+                                    currentPosition--
+                                    accumulatedY += reorderStepPx
+                                }
+                            },
+                        )
+                    },
+            )
+            Spacer(Modifier.width(6.dp))
+        }
         // No sleeve on an album's rows.
         if (collectionType != BrowseType.ALBUM) {
             DesktopArtwork(
@@ -9629,7 +9676,7 @@ private fun DesktopCollectionSongRow(
             style = MaterialTheme.typography.bodySmall,
         )
         Row(
-            Modifier.width(collectionActionsWidth(onRemove != null)),
+            Modifier.width(if (reorderable) 34.dp else collectionActionsWidth(onRemove != null)),
             horizontalArrangement = Arrangement.End,
         ) {
             onRemove?.let { remove ->
