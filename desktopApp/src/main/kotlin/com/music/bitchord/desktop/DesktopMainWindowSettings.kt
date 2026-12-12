@@ -8,7 +8,7 @@ import java.util.prefs.Preferences
 
 /** One conflated snapshot on one lazy IO writer, also drained on normal process exit. */
 internal object DesktopMainWindowSettings {
-    private val preferences by lazy { Preferences.userRoot().node("com.music.bitchord.desktop/window") }
+    private val preferences by lazy { Preferences.userRoot().node(DesktopAppIdentity.WINDOW_PREFERENCES_NODE) }
     private val _bounds = MutableStateFlow(read())
     val bounds: StateFlow<DesktopMainWindowBounds?> = _bounds
     private val lock = Any()
