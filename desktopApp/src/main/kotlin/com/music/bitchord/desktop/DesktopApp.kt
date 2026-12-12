@@ -9004,14 +9004,40 @@ private fun DesktopCollectionPage(
                     if (latestIds != before) {
                         reorderError = "This playlist changed elsewhere. Cancel and reopen Reorder to load its latest order."
                     } else {
-                        DesktopSearchClient.reorderPlaylist(collection.playlistId, latestIds, target)
-                            .onSuccess {
-                                onPlaylistReordered(orderedSongs)
-                                cancelPlaylistReorder()
-                            }
-                            .onFailure { failure ->
-                                reorderError = failure.message ?: "Could not save the new playlist order."
-                            }
+                        val moveResult = DesktopSearchClient.reorderPlaylist(
+                            collection.playlistId,
+                            latestIds,
+                            target,
+                        )
+                        if (moveResult.isSuccess) {
+                            onPlaylistReordered(orderedSongs)
+                            cancelPlaylistReorder()
+                        } else {
+                            // A large reorder can be sent in batches. If a later batch fails,
+                            // earlier moves may already have reached YouTube. Re-read the real
+                            // order before offering a retry, so the next Save starts from reality.
+                            val moveFailure = moveResult.exceptionOrNull()
+                            DesktopSearchClient.playlistEntries(collection.browseId)
+                                .onSuccess { actualEntries ->
+                                    val actualIds = actualEntries.mapNotNull(Song::setVideoId)
+                                    val sameEntries = actualIds.size == target.size &&
+                                        actualIds.distinct().size == actualIds.size &&
+                                        actualIds.toSet() == target.toSet()
+                                    if (!sameEntries) {
+                                        reorderError = "The playlist changed while saving. Cancel and reopen Reorder to reload it."
+                                    } else if (actualIds == target) {
+                                        onPlaylistReordered(actualEntries)
+                                        cancelPlaylistReorder()
+                                    } else {
+                                        originalReorderIds = actualIds
+                                        reorderError = "Some moves were saved before the connection failed. Press Save order again to finish."
+                                    }
+                                }
+                                .onFailure { refreshFailure ->
+                                    reorderError = "The save could not be confirmed. Cancel and reopen Reorder before trying again. " +
+                                        (moveFailure?.message ?: refreshFailure.message.orEmpty())
+                                }
+                        }
                     }
                 }
                 .onFailure { failure ->
