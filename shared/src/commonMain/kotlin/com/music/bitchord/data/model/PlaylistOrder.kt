@@ -8,6 +8,16 @@ package com.music.bitchord.data.model
  * shape YouTube's `ACTION_MOVE_VIDEO_BEFORE` takes, and because a position
  * means nothing once the first move has shifted everything after it.
  */
+/**
+ * Server-side ordering preference supported by YouTube Music's playlist editor.
+ * The numeric values are the InnerTube PlaylistVideoOrder enum values.
+ */
+enum class PlaylistVideoOrder(val innertubeValue: Int) {
+    MANUAL(0),
+    NEWEST_FIRST(1),
+    NEWEST_LAST(2),
+}
+
 data class PlaylistMove(val setVideoId: String, val before: String?)
 
 /**
