@@ -9254,7 +9254,37 @@ private fun DesktopCollectionPage(
                                 horizontalArrangement = Arrangement.spacedBy(if (compactCollectionHeader) 8.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                if (collection.type == BrowseType.PLAYLIST && songs.isNotEmpty()) {
+                                if (collection.type == BrowseType.PLAYLIST && onRename != null && songs.isNotEmpty()) {
+                                    if (reorderMode) {
+                                        TextButton(
+                                            onClick = ::cancelPlaylistReorder,
+                                            enabled = !reorderSaving,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        ) { Text("Cancel", color = DesktopSecondary) }
+                                        TextButton(
+                                            onClick = ::savePlaylistReorder,
+                                            enabled = !reorderSaving && !reorderLoading,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        ) {
+                                            Text(
+                                                if (reorderSaving) "Saving…" else "Save order",
+                                                color = if (reorderSaving) DesktopSecondary else DesktopAccent,
+                                            )
+                                        }
+                                    } else {
+                                        TextButton(
+                                            onClick = ::beginPlaylistReorder,
+                                            enabled = !reorderLoading,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        ) {
+                                            Text(
+                                                if (reorderLoading) "Loading…" else "Reorder",
+                                                color = DesktopSecondary,
+                                            )
+                                        }
+                                    }
+                                }
+                                if (!reorderMode && collection.type == BrowseType.PLAYLIST && songs.isNotEmpty()) {
                                     Box {
                                         TextButton(
                                             onClick = { sortMenuOpen = true },
@@ -9298,16 +9328,18 @@ private fun DesktopCollectionPage(
                                         }
                                     }
                                 }
-                                DesktopCircleButton(
-                                    if (searching) DesktopIcons.Actions.Close else BitChordIcons.Search,
-                                    if (searching) DesktopStrings["close_search", "Close search"] else DesktopStrings["search_this_list", "Search this list"],
-                                    onClick = {
-                                        searching = !searching
-                                        if (!searching) listQuery = ""
-                                    },
-                                    size = buttonSize,
-                                )
-                                Box {
+                                if (!reorderMode) {
+                                    DesktopCircleButton(
+                                        if (searching) DesktopIcons.Actions.Close else BitChordIcons.Search,
+                                        if (searching) DesktopStrings["close_search", "Close search"] else DesktopStrings["search_this_list", "Search this list"],
+                                        onClick = {
+                                            searching = !searching
+                                            if (!searching) listQuery = ""
+                                        },
+                                        size = buttonSize,
+                                    )
+                                }
+                                if (!reorderMode) Box {
                                     DesktopCircleButton(
                                         DesktopIcons.Actions.More,
                                         DesktopStrings["more", "More"],
