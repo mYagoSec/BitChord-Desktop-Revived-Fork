@@ -9377,6 +9377,7 @@ private fun DesktopCollectionPage(
                     }
                 }
             }
+            }
             VerticalScrollbar(
                 adapter = rememberScrollbarAdapter(collectionListState),
                 modifier = Modifier
