@@ -22,6 +22,7 @@ import io.ktor.serialization.kotlinx.json.json
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.PlaylistMove
 import com.music.bitchord.data.model.PlaylistPrivacy
+import com.music.bitchord.data.model.PlaylistVideoOrder
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -1115,6 +1116,19 @@ object Innertube {
                     put("setVideoId", move.setVideoId)
                     move.before?.let { put("movedSetVideoIdSuccessor", it) }
                 }
+            }
+        }
+    }
+
+    /**
+     * Changes how YouTube Music returns entries in an owned playlist.
+     * This changes the playlist's server-side sort preference, not track metadata.
+     */
+    suspend fun setPlaylistVideoOrder(playlistId: String, order: PlaylistVideoOrder) {
+        editPlaylist(playlistId) {
+            addJsonObject {
+                put("action", "ACTION_SET_PLAYLIST_VIDEO_ORDER")
+                put("playlistVideoOrder", order.innertubeValue)
             }
         }
     }
