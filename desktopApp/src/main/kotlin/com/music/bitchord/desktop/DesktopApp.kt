@@ -9400,9 +9400,12 @@ private fun DesktopCollectionPage(
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                         ) {
                                             Text(
-                                                when (sortMode) {
-                                                    "title-asc" -> "A–Z"
-                                                    "title-desc" -> "Z–A"
+                                                when {
+                                                    sortMode == "title-asc" -> "A–Z"
+                                                    sortMode == "title-desc" -> "Z–A"
+                                                    serverSortMode == PlaylistVideoOrder.NEWEST_FIRST -> "Newest"
+                                                    serverSortMode == PlaylistVideoOrder.NEWEST_LAST -> "Oldest"
+                                                    serverSortMode == PlaylistVideoOrder.MANUAL -> "Manual"
                                                     else -> "Sort"
                                                 },
                                                 color = DesktopSecondary,
