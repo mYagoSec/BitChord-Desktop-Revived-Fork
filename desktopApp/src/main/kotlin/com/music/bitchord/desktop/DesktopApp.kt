@@ -9503,12 +9503,12 @@ private fun DesktopCollectionPage(
                     onClick = { _ -> onPlaySongs(songs, index) },
                     // Spotify placeholder ids cannot be liked, added or downloaded through
                     // YouTube Music. Those actions appear once a track has been matched.
-                    onToggleLike = onToggleLike.takeUnless { song.unresolvedSpotifyTrack() != null },
-                    onDownload = onDownload.takeUnless { song.unresolvedSpotifyTrack() != null },
-                    onAddToPlaylist = onAddToPlaylist.takeUnless { song.unresolvedSpotifyTrack() != null },
+                    onToggleLike = onToggleLike.takeUnless { reorderMode || song.unresolvedSpotifyTrack() != null },
+                    onDownload = onDownload.takeUnless { reorderMode || song.unresolvedSpotifyTrack() != null },
+                    onAddToPlaylist = onAddToPlaylist.takeUnless { reorderMode || song.unresolvedSpotifyTrack() != null },
                     downloaded = song.videoId in downloadedIds,
                     downloadInProgress = song.videoId in downloadInProgress,
-                    number = if (sortMode == "default") position + 1 else position + 1,
+                    number = position + 1,
                     reorderable = reorderMode,
                     reorderIndex = position,
                     reorderItemCount = songs.size,
@@ -9637,7 +9637,10 @@ private fun DesktopCollectionSongRow(
                         var currentPosition = reorderIndexUpdated
                         var accumulatedY = 0f
                         detectDragGesturesAfterLongPress(
-                            onDragStart = { accumulatedY = 0f },
+                            onDragStart = {
+                                accumulatedY = 0f
+                                currentPosition = reorderIndexUpdated
+                            },
                             onDragEnd = {},
                             onDragCancel = {},
                             onDrag = { change, dragAmount ->
