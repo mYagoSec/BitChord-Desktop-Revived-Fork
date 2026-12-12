@@ -83,6 +83,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.VerticalScrollbar
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -8952,17 +8954,21 @@ private fun DesktopCollectionPage(
     }.joinToString(" · ")
     val collectionListState = remember(collection.browseId) { LazyListState() }
     DesktopPageScaffold(contentPadding) {
-        LazyColumn(
-            state = collectionListState,
-            modifier = Modifier.fillMaxSize().desktopTopScrollFade(collectionListState),
-            contentPadding = pagePadding(
-                start = DesktopPageGutter,
-                top = DesktopPageGutter,
-                end = DesktopPageGutter,
-                bottom = 32.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(0.dp),
-        ) {
+        Box(Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = collectionListState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(end = 12.dp)
+                    .desktopTopScrollFade(collectionListState),
+                contentPadding = pagePadding(
+                    start = DesktopPageGutter,
+                    top = DesktopPageGutter,
+                    end = DesktopPageGutter,
+                    bottom = 32.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
+            ) {
             item {
                 // A compact web-player-scale detail header for BOTH albums and playlists.
                 // Preserve the app's font family, theme, artwork renderer and menu behavior.
@@ -9371,6 +9377,13 @@ private fun DesktopCollectionPage(
                     }
                 }
             }
+            VerticalScrollbar(
+                adapter = rememberScrollbarAdapter(collectionListState),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .padding(vertical = 8.dp),
+            )
         }
     }
 }
