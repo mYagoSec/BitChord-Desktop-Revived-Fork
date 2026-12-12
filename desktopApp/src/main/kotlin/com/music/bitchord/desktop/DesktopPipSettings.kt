@@ -15,7 +15,7 @@ internal data class DesktopPipPreferences(
 
 /** One conflated snapshot on one lazy IO writer, also drained on normal process exit. */
 internal object DesktopPipSettings {
-    private val preferences by lazy { Preferences.userRoot().node("com.music.bitchord.desktop/pip-v2") }
+    private val preferences by lazy { Preferences.userRoot().node(DesktopAppIdentity.PIP_PREFERENCES_NODE) }
     private val _state = MutableStateFlow(read())
     val state: StateFlow<DesktopPipPreferences> = _state
     private val lock = Any()
