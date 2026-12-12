@@ -11,10 +11,10 @@ internal object DesktopTrackLog {
 
     private val clock = DateTimeFormatter.ofPattern("HH:mm:ss")
 
-    /** `$XDG_STATE_HOME/bitchord/desktop.log`, or the usual default under $HOME. */
+    /** `$XDG_STATE_HOME/bitchord-custom/desktop.log`, or the usual default under $HOME. */
     private val file: Path? by lazy {
         runCatching {
-            DesktopAppIdentity.stateDirectory().also(Files::createDirectories).resolve("desktop.log")
+            DesktopAppIdentity.stateDirectory().also { Files.createDirectories(it) }.resolve("desktop.log")
         }.getOrNull()
     }
 
