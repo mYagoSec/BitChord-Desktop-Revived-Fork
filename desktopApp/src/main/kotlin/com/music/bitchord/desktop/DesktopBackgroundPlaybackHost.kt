@@ -244,6 +244,9 @@ internal fun DesktopBackgroundPlaybackHost(
                 onSeek = service::seek,
             ),
         )
+        // The first composition's state collector can run before SMTC starts; seed the shell
+        // with the current track and timeline once the native session is ready.
+        DesktopWindowsMedia.publish(service.engine.state.value)
         DesktopWindowsTaskbarControls.start(
             DesktopWindowsTaskbarControls.Controller(
                 onPrevious = service::previous,
