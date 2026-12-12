@@ -59,6 +59,11 @@ class PlaylistOrderTest {
     }
 
     @Test
+    fun duplicateEntryIdsAreRejected() {
+        assertTrue(playlistMoves(listOf("a", "a", "b"), listOf("a", "b", "a")).isEmpty())
+    }
+
+    @Test
     fun listsThatNoLongerMatchAreLeftAlone() {
         assertTrue(playlistMoves(listOf("a", "b"), listOf("b", "a", "c")).isEmpty())
         assertTrue(playlistMoves(listOf("a", "b"), listOf("b", "c")).isEmpty())
