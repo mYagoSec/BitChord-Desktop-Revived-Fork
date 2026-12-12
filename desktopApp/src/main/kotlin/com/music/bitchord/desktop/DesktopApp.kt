@@ -994,6 +994,7 @@ internal fun BitChordDesktopApp(
         DesktopSleepTimer.remainingMs()
     }
     var openedCollection by remember { mutableStateOf<DesktopCollection?>(null) }
+    var playlistServerSortModes by remember { mutableStateOf<Map<String, PlaylistVideoOrder>>(emptyMap()) }
     var collectionLoadingMore by remember { mutableStateOf(false) }
     var collectionError by remember { mutableStateOf<String?>(null) }
     var collectionReloads by remember { mutableStateOf(0) }
@@ -3438,6 +3439,7 @@ internal fun BitChordDesktopApp(
                 .onSuccess {
                     val current = openedCollection
                     if (current?.browseId == collection.browseId) {
+                        playlistServerSortModes = playlistServerSortModes + (collection.browseId to order)
                         collectionLoadingMore = false
                         openedCollection = current.copy(
                             songs = emptyList(),
@@ -5559,6 +5561,8 @@ internal fun BitChordDesktopApp(
                                 )
                             },
                             onSetPlaylistVideoOrder = ::setOpenPlaylistVideoOrder,
+                            serverSortMode = playlistServerSortModes[openedCollection!!.browseId]
+                                ?: PlaylistVideoOrder.MANUAL,
                             likedIds = likedIds,
                             onPlaySongs = { songs, index ->
                                 playSpotifyOrYoutubeSongs(songs, index, openedCollection?.let { collectionSource(it) })
@@ -8914,6 +8918,7 @@ private fun DesktopCollectionPage(
     onRemoveFromPlaylist: ((Song) -> Unit)?,
     onPlaylistReordered: (List<Song>) -> Unit,
     onSetPlaylistVideoOrder: (PlaylistVideoOrder) -> Unit,
+    serverSortMode: PlaylistVideoOrder,
     likedIds: Set<String>,
     onPlaySongs: (List<Song>, Int) -> Unit,
     onShuffle: (List<Song>) -> Unit,
@@ -8976,6 +8981,10 @@ private fun DesktopCollectionPage(
 
     fun beginPlaylistReorder() {
         if (reorderLoading || reorderSaving || reorderMode) return
+        if (serverSortMode != PlaylistVideoOrder.MANUAL) {
+            reorderError = "Choose Manual playlist order before moving tracks."
+            return
+        }
         reorderLoading = true
         reorderError = null
         scope.launch {
@@ -9362,11 +9371,15 @@ private fun DesktopCollectionPage(
                                     } else {
                                         TextButton(
                                             onClick = ::beginPlaylistReorder,
-                                            enabled = !reorderLoading,
+                                            enabled = !reorderLoading && serverSortMode == PlaylistVideoOrder.MANUAL,
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                         ) {
                                             Text(
-                                                if (reorderLoading) "Loading…" else "Reorder",
+                                                when {
+                                                    reorderLoading -> "Loading…"
+                                                    serverSortMode != PlaylistVideoOrder.MANUAL -> "Choose manual order first"
+                                                    else -> "Reorder"
+                                                },
                                                 color = DesktopSecondary,
                                             )
                                         }
