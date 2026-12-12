@@ -25,6 +25,7 @@
 #include <windows.media.h>
 #include <windows.storage.streams.h>
 
+#include <algorithm>
 #include <atomic>
 #include <mutex>
 #include <string>
@@ -43,10 +44,18 @@ std::atomic<bool> g_finished{false};
 HWND g_window = nullptr;
 ISystemMediaTransportControls* g_controls = nullptr;
 EventRegistrationToken g_button_token{};
+EventRegistrationToken g_position_token{};
+bool g_position_registered = false;
 std::mutex g_mutex;
 
 constexpr UINT WM_BITCHORD_UPDATE = WM_APP + 1;
 constexpr UINT WM_BITCHORD_QUIT = WM_APP + 2;
+constexpr UINT WM_BITCHORD_POSITION = WM_APP + 3;
+
+struct TimelineUpdate {
+    long long position_ms;
+    long long duration_ms;
+};
 
 struct Update {
     std::wstring title;
@@ -120,6 +129,24 @@ void notify(jint button) {
     if (attached) g_vm->DetachCurrentThread();
 }
 
+void notifySeek(jlong positionMs) {
+    if (g_vm == nullptr) return;
+    JNIEnv* env = nullptr;
+    bool attached = false;
+    if (g_vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
+        if (g_vm->AttachCurrentThreadAsDaemon(reinterpret_cast<void**>(&env), nullptr) != JNI_OK) return;
+        attached = true;
+    }
+    jclass type = env->FindClass("com/music/bitchord/desktop/DesktopWindowsMedia");
+    if (type != nullptr) {
+        jmethodID method = env->GetStaticMethodID(type, "onSeek", "(J)V");
+        if (method != nullptr) env->CallStaticVoidMethod(type, method, positionMs);
+        env->DeleteLocalRef(type);
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (attached) g_vm->DetachCurrentThread();
+}
+
 using ButtonHandler = ITypedEventHandler<SystemMediaTransportControls*, SystemMediaTransportControlsButtonPressedEventArgs*>;
 
 /** The ButtonPressed delegate. Lives as long as the library; its count only guards misuse. */
@@ -160,6 +187,40 @@ private:
 
 ButtonPressed g_button_handler;
 
+using PositionChangeHandler = ITypedEventHandler<SystemMediaTransportControls*, PlaybackPositionChangeRequestedEventArgs*>;
+
+/** The seek delegate. Its event is owned by ISystemMediaTransportControls2. */
+class PlaybackPositionChanged final : public PositionChangeHandler {
+public:
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** out) override {
+        if (out == nullptr) return E_POINTER;
+        if (id == __uuidof(IUnknown) || id == __uuidof(IAgileObject) || id == __uuidof(PositionChangeHandler)) {
+            *out = static_cast<PositionChangeHandler*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *out = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++count_; }
+    ULONG STDMETHODCALLTYPE Release() override { return --count_; }
+
+    HRESULT STDMETHODCALLTYPE Invoke(
+        ISystemMediaTransportControls*, IPlaybackPositionChangeRequestedEventArgs* args) override {
+        if (args == nullptr) return S_OK;
+        TimeSpan requested{};
+        if (FAILED(args->get_RequestedPlaybackPosition(&requested))) return S_OK;
+        const auto positionMs = std::max<long long>(0, requested.Duration / 10'000);
+        notifySeek(static_cast<jlong>(positionMs));
+        return S_OK;
+    }
+
+private:
+    std::atomic<ULONG> count_{1};
+};
+
+PlaybackPositionChanged g_position_handler;
+
 /** WinRT TimeSpan is in 100 ns ticks. */
 TimeSpan ticks(long long ms) { return TimeSpan{ms * 10'000}; }
 
@@ -191,7 +252,7 @@ void apply_thumbnail(ISystemMediaTransportControlsDisplayUpdater* updater, const
     release(uris);
 }
 
-void apply_timeline(const Update& update) {
+void apply_timeline(long long position_ms, long long duration_ms) {
     ISystemMediaTransportControls2* controls2 = nullptr;
     if (FAILED(g_controls->QueryInterface(__uuidof(ISystemMediaTransportControls2), reinterpret_cast<void**>(&controls2)))) {
         return;
@@ -204,14 +265,20 @@ void apply_timeline(const Update& update) {
             __uuidof(ISystemMediaTransportControlsTimelineProperties), reinterpret_cast<void**>(&timeline)))) {
         timeline->put_StartTime(ticks(0));
         timeline->put_MinSeekTime(ticks(0));
-        timeline->put_Position(ticks(update.position_ms));
-        timeline->put_MaxSeekTime(ticks(update.duration_ms));
-        timeline->put_EndTime(ticks(update.duration_ms));
+        timeline->put_Position(ticks(position_ms));
+        timeline->put_MaxSeekTime(ticks(duration_ms));
+        timeline->put_EndTime(ticks(duration_ms));
         controls2->UpdateTimelineProperties(timeline);
     }
     release(timeline);
     release(instance);
     release(controls2);
+}
+
+void apply(const TimelineUpdate& update) {
+    std::lock_guard<std::mutex> guard(g_mutex);
+    if (g_controls == nullptr) return;
+    apply_timeline(update.position_ms, update.duration_ms);
 }
 
 void apply(const Update& update) {
@@ -242,12 +309,18 @@ void apply(const Update& update) {
         release(updater);
     }
 
-    apply_timeline(update);
+    apply_timeline(update.position_ms, update.duration_ms);
 }
 
 LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     if (message == WM_BITCHORD_UPDATE) {
         auto* update = reinterpret_cast<Update*>(lparam);
+        apply(*update);
+        delete update;
+        return 0;
+    }
+    if (message == WM_BITCHORD_POSITION) {
+        auto* update = reinterpret_cast<TimelineUpdate*>(lparam);
         apply(*update);
         delete update;
         return 0;
@@ -278,6 +351,13 @@ bool create_controls() {
     g_controls->put_IsPreviousEnabled(true);
     g_controls->put_IsStopEnabled(true);
     g_controls->add_ButtonPressed(&g_button_handler, &g_button_token);
+    ISystemMediaTransportControls2* controls2 = nullptr;
+    if (SUCCEEDED(g_controls->QueryInterface(
+            __uuidof(ISystemMediaTransportControls2), reinterpret_cast<void**>(&controls2)))) {
+        g_position_registered = SUCCEEDED(
+            controls2->add_PlaybackPositionChangeRequested(&g_position_handler, &g_position_token));
+        release(controls2);
+    }
     return true;
 }
 
@@ -313,6 +393,15 @@ void pump() {
         std::lock_guard<std::mutex> guard(g_mutex);
         if (g_controls != nullptr) {
             g_controls->remove_ButtonPressed(g_button_token);
+            if (g_position_registered) {
+                ISystemMediaTransportControls2* controls2 = nullptr;
+                if (SUCCEEDED(g_controls->QueryInterface(
+                        __uuidof(ISystemMediaTransportControls2), reinterpret_cast<void**>(&controls2)))) {
+                    controls2->remove_PlaybackPositionChangeRequested(g_position_token);
+                    release(controls2);
+                }
+                g_position_registered = false;
+            }
             g_controls->put_IsEnabled(false);
             release(g_controls);
         }
@@ -355,6 +444,19 @@ Java_com_music_bitchord_desktop_DesktopWindowsMedia_nativeUpdate(
         playing == JNI_TRUE, position_ms, duration_ms,
     };
     if (!PostMessageW(g_window, WM_BITCHORD_UPDATE, 0, reinterpret_cast<LPARAM>(update))) {
+        delete update;
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_music_bitchord_desktop_DesktopWindowsMedia_nativeUpdatePosition(
+    JNIEnv*, jobject, jlong position_ms, jlong duration_ms) {
+    if (!g_running) return;
+    auto* update = new TimelineUpdate{
+        std::max<jlong>(0, position_ms),
+        std::max<jlong>(0, duration_ms),
+    };
+    if (!PostMessageW(g_window, WM_BITCHORD_POSITION, 0, reinterpret_cast<LPARAM>(update))) {
         delete update;
     }
 }
