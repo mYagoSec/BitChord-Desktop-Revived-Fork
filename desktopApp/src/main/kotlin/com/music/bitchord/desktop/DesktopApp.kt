@@ -5522,6 +5522,12 @@ internal fun BitChordDesktopApp(
                             onDelete = { overlays.delete = true }.takeIf { openedCollection?.owned == true },
                             onRemoveFromPlaylist = ::removeFromOpenPlaylist
                                 .takeIf { openedCollection?.owned == true },
+                            onPlaylistReordered = { orderedSongs ->
+                                openedCollection = openedCollection?.copy(
+                                    songs = orderedSongs,
+                                    continuation = null,
+                                )
+                            },
                             likedIds = likedIds,
                             onPlaySongs = { songs, index ->
                                 playSpotifyOrYoutubeSongs(songs, index, openedCollection?.let { collectionSource(it) })
@@ -9453,7 +9459,7 @@ private fun DesktopCollectionPage(
                     }
                 }
             }
-            if (searching) {
+            if (searching && !reorderMode) {
                 item(key = "collection-search") {
                     DesktopSearchField(
                         query = listQuery,
@@ -9464,7 +9470,29 @@ private fun DesktopCollectionPage(
                     )
                 }
             }
-            itemsIndexed(shownSongs, key = { _, (index, song) -> "${song.videoId}-$index" }) { position, (index, song) ->
+            if (reorderMode) {
+                item(key = "playlist-reorder-instruction") {
+                    Text(
+                        "Hold and drag a track by its handle to change the playlist order.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DesktopSecondary,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    )
+                }
+            }
+            reorderError?.let { message ->
+                item(key = "playlist-reorder-error") {
+                    Text(
+                        message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DesktopSecondary,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    )
+                }
+            }
+            itemsIndexed(shownSongs, key = { _, (index, song) ->
+                song.setVideoId?.let { "playlist-entry-$it" } ?: "${song.videoId}-$index"
+            }) { position, (index, song) ->
                 DesktopCollectionSongRow(
                     // Striped by place on screen, not track number, so a filtered list still
                     // alternates.
@@ -9522,7 +9550,7 @@ private fun DesktopCollectionPage(
                     }
                 }
             }
-            if (collection.continuation != null) {
+            if (collection.continuation != null && !reorderMode) {
                 // Reaching this row is what asks for the next page, the way the home feed pages.
                 item(key = "collection-more") {
                     LaunchedEffect(songs.size) { onLoadMore() }
