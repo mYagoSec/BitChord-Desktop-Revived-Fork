@@ -51,6 +51,8 @@ internal object DesktopDiscordRpc {
     private var rpc: KizzyRPC? = null
     private var ipc: DesktopDiscordIpc? = null
     private var lastKey: String? = null
+    private var lastSentAtMs: Long = 0L
+    private var lastLocalRefreshAtMs: Long = 0L
 
     private val publishMutex = Mutex()
 
@@ -62,13 +64,21 @@ internal object DesktopDiscordRpc {
     /** Looks for a local Discord. Cheap, and the answer changes when one starts. */
     fun refreshLocalClient() {
         scope.launch {
-            val found = DesktopDiscordIpc.connect(APPLICATION_ID)
-            if (found != null) {
-                ipc?.close()
-                ipc = found
-                _localClient.value = true
-            } else {
-                _localClient.value = ipc != null
+            publishMutex.withLock {
+                // Avoid repeatedly opening the named pipe while the client is unavailable.
+                if (ipc != null) return@withLock
+                val now = System.currentTimeMillis()
+                if (now - lastLocalRefreshAtMs < LOCAL_CLIENT_RETRY_INTERVAL_MS) return@withLock
+                lastLocalRefreshAtMs = now
+                val found = DesktopDiscordIpc.connect(APPLICATION_ID)
+                if (found != null) {
+                    ipc = found
+                    lastKey = null
+                    lastSentAtMs = 0L
+                    _localClient.value = true
+                } else {
+                    _localClient.value = false
+                }
             }
         }
     }
@@ -128,15 +138,15 @@ internal object DesktopDiscordRpc {
             return
         }
         val key = "${song.videoId}|${state.durationMs}|$speed"
-        if (key == lastKey) return
+        if (key == lastKey && System.currentTimeMillis() - lastSentAtMs < PRESENCE_REFRESH_INTERVAL_MS) return
         val position = state.positionMs
         val duration = state.durationMs.takeIf { it > 0 } ?: 0L
         scope.launch {
             // Serialize publishes and only remember a key after Discord accepts it.
             // A failed IPC/gateway request must remain eligible for the next retry.
             publishMutex.withLock {
-                if (key == lastKey) return@withLock
                 val now = System.currentTimeMillis()
+                if (key == lastKey && now - lastSentAtMs < PRESENCE_REFRESH_INTERVAL_MS) return@withLock
                 val elapsed = (position / speed).toLong()
                 val remaining = ((duration - position).coerceAtLeast(0L) / speed).toLong()
                 val title = if (speed != 1.0f) {
@@ -153,6 +163,7 @@ internal object DesktopDiscordRpc {
                     }.isSuccess
                     if (sent) {
                         lastKey = key
+                        lastSentAtMs = System.currentTimeMillis()
                         return@withLock
                     }
                     // A client that has quit takes its socket with it.
@@ -203,13 +214,17 @@ internal object DesktopDiscordRpc {
                         status = DesktopDiscordSettings.status.value,
                     )
                 }.isSuccess
-                if (sent) lastKey = key
+                if (sent) {
+                    lastKey = key
+                    lastSentAtMs = System.currentTimeMillis()
+                }
             }
         }
     }
 
     fun clear() {
         lastKey = null
+        lastSentAtMs = 0L
         runCatching { ipc?.setActivity(null) }
         rpc?.closeRPC()
         rpc = null
@@ -306,6 +321,8 @@ internal object DesktopDiscordRpc {
     private const val FALLBACK_ART_URL =
         "https://raw.githubusercontent.com/kushagrasinghx/BitChord/main/app/src/main/ic_launcher-playstore.png"
     private const val CLIENT_VERSION = "0.0.83"
+    private const val PRESENCE_REFRESH_INTERVAL_MS = 30_000L
+    private const val LOCAL_CLIENT_RETRY_INTERVAL_MS = 15_000L
     private const val CLIENT_BUILD = "352675"
     private const val USER_AGENT =
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) discord/0.0.83 Chrome/120.0.0.0 Electron/28.2.10 Safari/537.36"
