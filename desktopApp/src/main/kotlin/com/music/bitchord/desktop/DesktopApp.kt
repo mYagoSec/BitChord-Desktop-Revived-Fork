@@ -4784,8 +4784,10 @@ internal fun BitChordDesktopApp(
                                     )
                                 }
                             }
-                            DesktopSidePanel.LYRICS -> LyricsSidePanel(
-                                song = current,
+                            DesktopSidePanel.LYRICS -> {
+                                val song = checkNotNull(current)
+                                LyricsSidePanel(
+                                song = song,
                                 isPlaying = playback.isPlaying,
                                 position = playerPosition,
                                 lyrics = sharedLyrics,
@@ -4795,7 +4797,8 @@ internal fun BitChordDesktopApp(
                                 lyricsUnavailable = sharedLyricsUnavailable,
                                 onSeek = ::seekPlayer,
                                 modifier = Modifier.fillMaxSize(),
-                            )
+                                )
+                            }
                             DesktopSidePanel.QUEUE -> QueueSidePanel(
                                 queue = liveQueue.songs,
                                 queueIndex = liveQueue.index,
@@ -4807,16 +4810,18 @@ internal fun BitChordDesktopApp(
                                 modifier = Modifier.fillMaxSize(),
                                 showTitle = false,
                             )
-                            DesktopSidePanel.DETAILS -> DesktopNowPlayingDetailsPanel(
-                                song = current,
+                            DesktopSidePanel.DETAILS -> {
+                                val song = checkNotNull(current)
+                                DesktopNowPlayingDetailsPanel(
+                                song = song,
                                 isPlaying = playback.isPlaying,
                                 signedIn = youtubeSignedIn,
-                                likeStatus = when (current.videoId) {
+                                likeStatus = when (song.videoId) {
                                     in likedIds -> LikeStatus.LIKE
                                     in dislikedIds -> LikeStatus.DISLIKE
                                     else -> LikeStatus.INDIFFERENT
                                 },
-                                onToggleLike = { toggleLike(current) },
+                                onToggleLike = { toggleLike(song) },
                                 lyrics = sharedLyrics,
                                 lyricsLoading = lyricsLoading,
                                 position = playerPosition,
@@ -4837,7 +4842,8 @@ internal fun BitChordDesktopApp(
                                     }
                                 },
                                 modifier = Modifier.fillMaxSize(),
-                            )
+                                )
+                            }
                         }
                     }
                 },
