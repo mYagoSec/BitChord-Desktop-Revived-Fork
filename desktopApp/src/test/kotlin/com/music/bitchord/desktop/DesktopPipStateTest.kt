@@ -58,7 +58,7 @@ class DesktopPipStateTest {
         try {
             DesktopPipSettings.update { it.copy(lyrics=false, bounds=DesktopPipBounds(-500,20,437,283)) }
             DesktopPipSettings.flush()
-            val prefs = java.util.prefs.Preferences.userRoot().node("com.music.bitchord.desktop/pip-v2")
+            val prefs = java.util.prefs.Preferences.userRoot().node(DesktopAppIdentity.PIP_PREFERENCES_NODE)
             assertFalse(prefs.getBoolean("lyrics",true))
             assertEquals(DesktopPipBounds(-500,20,437,283), DesktopPipSettings.decodeBounds(prefs.get("bounds","")))
         } finally { DesktopPipSettings.update { before }; DesktopPipSettings.flush() }

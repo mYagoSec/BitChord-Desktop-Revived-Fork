@@ -162,7 +162,7 @@ internal object DesktopPlaylistExport {
         title: String,
         songs: List<Song>,
     ) {
-        target.parent?.let(Files::createDirectories)
+        target.parent?.let { Files.createDirectories(it) }
         val content = when (format) {
             Format.JSON -> encodeJson(playlistId, title, songs)
             Format.CSV -> encodeCsv(songs)
