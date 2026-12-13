@@ -2,6 +2,11 @@ package com.music.bitchord.desktop
 
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.geometry.getDistance
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.composed
 import androidx.compose.ui.draganddrop.DragAndDropEvent
 import androidx.compose.ui.draganddrop.DragAndDropTarget
@@ -11,10 +16,6 @@ import androidx.compose.ui.draganddrop.DragAndDropTransferable
 import androidx.compose.ui.draganddrop.awtTransferable
 import androidx.compose.foundation.draganddrop.dragAndDropSource
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.onClick
-import androidx.compose.ui.input.pointer.isCtrlPressed
-import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.semantics.onClick as semanticsOnClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.getValue
@@ -129,7 +130,6 @@ internal fun Modifier.desktopSongDropTarget(
 
 
 /** Row clicks select with Ctrl/Shift and play normally without modifiers. */
-@OptIn(ExperimentalFoundationApi::class)
 internal fun Modifier.desktopSongSelectionClick(
     onPlay: () -> Unit,
     onSelect: (control: Boolean, shift: Boolean) -> Unit,
@@ -140,7 +140,31 @@ internal fun Modifier.desktopSongSelectionClick(
             true
         }
     }
-    .onClick(keyboardModifiers = { !it.isCtrlPressed && !it.isShiftPressed }, onClick = onPlay)
-    .onClick(keyboardModifiers = { it.isCtrlPressed && it.isShiftPressed }) { onSelect(true, true) }
-    .onClick(keyboardModifiers = { it.isCtrlPressed && !it.isShiftPressed }) { onSelect(true, false) }
-    .onClick(keyboardModifiers = { it.isShiftPressed && !it.isCtrlPressed }) { onSelect(false, true) }
+    .pointerInput(onSelect) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val down = event.changes.firstOrNull { it.changedToDownIgnoreConsumed() } ?: continue
+                val keyboard = event.keyboardModifiers
+                val control = keyboard.isCtrlPressed
+                val shift = keyboard.isShiftPressed
+                if (!control && !shift) continue
+
+                // Leave the down event untouched so ordinary drag-and-drop remains available.
+                val start = down.position
+                while (true) {
+                    val update = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = update.changes.firstOrNull { it.id == down.id } ?: continue
+                    if (!change.pressed) {
+                        if ((change.position - start).getDistance() <= viewConfiguration.touchSlop) {
+                            change.consume()
+                            onSelect(control, shift)
+                        }
+                        break
+                    }
+                    if ((change.position - start).getDistance() > viewConfiguration.touchSlop) break
+                }
+            }
+        }
+    }
+    .clickable(onClick = onPlay)

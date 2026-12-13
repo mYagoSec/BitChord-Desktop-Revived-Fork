@@ -7,9 +7,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.onClick
-import androidx.compose.ui.input.pointer.isCtrlPressed
-import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.runtime.Composable
@@ -22,6 +19,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.getDistance
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -136,19 +137,38 @@ fun Modifier.longPressMenuClickable(
         .onPlaced { capture.coordinates = it }
         .then(
             onModifiedClick?.let { handler ->
-                Modifier
-                    .onClick(
-                        keyboardModifiers = { it.isCtrlPressed && it.isShiftPressed },
-                        onClick = { handler(true, true) },
-                    )
-                    .onClick(
-                        keyboardModifiers = { it.isCtrlPressed && !it.isShiftPressed },
-                        onClick = { handler(true, false) },
-                    )
-                    .onClick(
-                        keyboardModifiers = { it.isShiftPressed && !it.isCtrlPressed },
-                        onClick = { handler(false, true) },
-                    )
+                Modifier.pointerInput(handler) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val down = event.changes.firstOrNull { it.changedToDownIgnoreConsumed() }
+                                ?: continue
+                            val keyboard = event.keyboardModifiers
+                            val control = keyboard.isCtrlPressed
+                            val shift = keyboard.isShiftPressed
+                            if (!control && !shift) continue
+
+                            // Do not consume the down event: a real drag must still reach
+                            // the desktop drag source. A short modified click consumes only
+                            // its release so combinedClickable cannot also play the row.
+                            val start = down.position
+                            while (true) {
+                                val update = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = update.changes.firstOrNull { it.id == down.id } ?: continue
+                                if (!change.pressed) {
+                                    if ((change.position - start).getDistance() <= viewConfiguration.touchSlop) {
+                                        change.consume()
+                                        handler(control, shift)
+                                    }
+                                    break
+                                }
+                                if ((change.position - start).getDistance() > viewConfiguration.touchSlop) {
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
             } ?: Modifier,
         )
         .combinedClickable(

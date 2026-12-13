@@ -8339,6 +8339,8 @@ private fun DesktopArtistTopSongs(
                                 thumbnailUrl = song.thumbnailUrl,
                                 onClick = { onPlaySong(index) },
                                 onLongPress = { onOpenMenu(song) },
+                                song = song,
+                                selectionCandidates = songs,
                                 isCurrent = isCurrent,
                                 isPlaying = isCurrent && isPlaying,
                                 showDivider = rowIdx < column.lastIndex,

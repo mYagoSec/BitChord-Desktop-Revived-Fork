@@ -7,6 +7,8 @@ import com.music.bitchord.data.settings.LibraryViewType
 import com.music.bitchord.ui.components.trackArtSize
 import com.music.bitchord.ui.components.VideoThumbnails
 import com.music.bitchord.ui.components.contextClick
+import com.music.bitchord.ui.components.LocalDesktopSongDragModifier
+import com.music.bitchord.ui.components.LocalDesktopSongSelectionHooks
 import com.music.bitchord.ui.AppUi
 import com.music.bitchord.sharedui.resources.*
 import org.jetbrains.compose.resources.painterResource
@@ -20,6 +22,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -618,18 +621,46 @@ fun CompactTrackRow(
     /** A music video: its thumbnail at 16:9 rather than squared off. */
     isVideo: Boolean = false,
     showDivider: Boolean = false,
+    /** A real Song enables desktop drag and multi-selection without changing shelf-only rows. */
+    song: Song? = null,
+    selectionCandidates: List<Song> = emptyList(),
 ) {
     val desktop = LocalDesktopCompactHeadings.current
     val artSize = if (desktop) 42.dp else 48.dp
     val artCorner = if (desktop) 6.dp else 7.dp
     val rowHoverInteraction = remember { MutableInteractionSource() }
     val rowHovered by rowHoverInteraction.collectIsHoveredAsState()
+    val selectionHooks = if (song == null) null else LocalDesktopSongSelectionHooks.current
+    val selected = song?.let { selectionHooks?.isSelected?.invoke(it) } == true
+    val modifiedClick = song?.let { track ->
+        selectionHooks?.let { hooks ->
+            { control: Boolean, shift: Boolean ->
+                hooks.onSelect(track, selectionCandidates.ifEmpty { listOf(track) }, control, shift)
+            }
+        }
+    }
+    val selectionToggle = song?.let { track ->
+        selectionHooks?.let { hooks ->
+            { hooks.onSelect(track, selectionCandidates.ifEmpty { listOf(track) }, true, false) }
+        }
+    }
+    val dragModifier = song?.let { LocalDesktopSongDragModifier.current(it) } ?: Modifier
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(dragModifier)
                 .hoverable(rowHoverInteraction)
-                .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
+                .background(
+                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)
+                    else Color.Transparent,
+                    RoundedCornerShape(7.dp),
+                )
+                .longPressMenuClickable(
+                    onClick = onClick,
+                    onLongClick = onLongPress,
+                    onModifiedClick = modifiedClick,
+                )
                 .contextClick(onLongPress)
                 .padding(vertical = if (desktop) 3.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -665,7 +696,29 @@ fun CompactTrackRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (onLongPress != null) {
+            if (selectionToggle != null && (rowHovered || selected)) {
+                Box(
+                    Modifier.size(34.dp).clip(CircleShape).clickable(onClick = selectionToggle),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (selected) {
+                        Icon(
+                            SfStyleIcons.CheckCircle,
+                            "Selected",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    } else {
+                        Box(
+                            Modifier.size(16.dp).border(
+                                width = 1.4.dp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                shape = CircleShape,
+                            ),
+                        )
+                    }
+                }
+            } else if (onLongPress != null) {
                 // Compact rows are packed into 12dp-spaced columns on Home (and into
                 // multi-column lists on New). The button's 36dp hit/hover area
                 // must stay inside its own column instead of hanging 14dp into the next one.
