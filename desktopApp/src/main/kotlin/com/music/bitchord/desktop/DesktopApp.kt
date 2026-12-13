@@ -44,6 +44,7 @@ import com.music.bitchord.ui.screens.LocalDesktopCompactHeadings
 import com.music.bitchord.ui.screens.LocalDesktopIntegratedTitleBar
 import com.music.bitchord.ui.screens.desktopTopScrollFade
 import com.music.bitchord.ui.screens.CompactTrackRow
+import com.music.bitchord.ui.screens.LocalDesktopPlaylistDropModifier
 import com.music.bitchord.ui.screens.LibraryGridPage
 import com.music.bitchord.ui.screens.LibraryLink
 import com.music.bitchord.ui.screens.LibraryScreen
@@ -6078,8 +6079,18 @@ internal fun BitChordDesktopApp(
                                 Modifier.fillMaxWidth().padding(top = 8.dp, end = 12.dp),
                                 horizontalArrangement = Arrangement.End,
                             ) { DesktopLibrarySortMenu() }
-                            LibraryGridPage(
-                                shelf = libraryShowAll!!,
+                            CompositionLocalProvider(
+                                LocalDesktopPlaylistDropModifier provides { item ->
+                                    val target = sidebarAccountPlaylists.firstOrNull { it.browseId == item.browseId }
+                                    if (target != null) {
+                                        Modifier.desktopPlaylistCardDropTarget { dropped ->
+                                            addSongsToAccountPlaylist(target, dropped)
+                                        }
+                                    } else Modifier
+                                },
+                            ) {
+                                LibraryGridPage(
+                                    shelf = libraryShowAll!!,
                                 gridState = libraryGridState,
                                 onItemClick = ::openLibraryItem,
                                 onItemLongPress = { item -> if (item.videoId != null) openMenu(item.toSong()) },
@@ -6087,11 +6098,22 @@ internal fun BitChordDesktopApp(
                                 modifier = Modifier.weight(1f),
                                 onNewPlaylist = { overlays.playlistDialog = true }
                                     .takeIf { libraryShowAll?.title == PLAYLISTS_SHELF },
-                                onImportSpotifyPlaylist = { overlays.spotifyImport = true }
-                                    .takeIf { libraryShowAll?.title == PLAYLISTS_SHELF },
-                            )
+                                    onImportSpotifyPlaylist = { overlays.spotifyImport = true }
+                                        .takeIf { libraryShowAll?.title == PLAYLISTS_SHELF },
+                                )
+                            }
                         }
-                        destination == DesktopDestination.LIBRARY -> LibraryScreen(
+                        destination == DesktopDestination.LIBRARY -> CompositionLocalProvider(
+                            LocalDesktopPlaylistDropModifier provides { item ->
+                                val target = sidebarAccountPlaylists.firstOrNull { it.browseId == item.browseId }
+                                if (target != null) {
+                                    Modifier.desktopPlaylistCardDropTarget { dropped ->
+                                        addSongsToAccountPlaylist(target, dropped)
+                                    }
+                                } else Modifier
+                            },
+                        ) {
+                            LibraryScreen(
                             signedIn = youtubeSignedIn,
                             state = libraryState,
                             listState = libraryListState,
@@ -6135,8 +6157,9 @@ internal fun BitChordDesktopApp(
                             links = libraryLinks,
                             deviceItems = libraryDeviceItems,
                             showTitle = true,
-                            animateHover = !DesktopAppearanceSettings.reduceAnimation.value,
-                        )
+                                animateHover = !DesktopAppearanceSettings.reduceAnimation.value,
+                            )
+                        }
                         destination == DesktopDestination.HISTORY -> DesktopHistoryPage(
                             // The account's history when there is one, and what
                             // this computer played when there is not.

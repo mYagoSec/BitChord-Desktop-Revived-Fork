@@ -1279,6 +1279,7 @@ internal fun NewShelfCard(
     )
     Column(
         modifier = modifier
+            .then(LocalDesktopPlaylistDropModifier.current(item))
             .hoverable(cardHoverInteraction)
             .then(if (desktop) Modifier else Modifier.background(cardHoverBackground, cardShape))
             .clickable(interactionSource = cardHoverInteraction, indication = null, onClick = onClick),

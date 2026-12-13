@@ -16,6 +16,11 @@ import androidx.compose.ui.draganddrop.DragAndDropTransferData
 import androidx.compose.ui.draganddrop.DragAndDropTransferable
 import androidx.compose.ui.draganddrop.awtTransferable
 import androidx.compose.foundation.draganddrop.dragAndDropSource
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.ui.semantics.onClick as semanticsOnClick
 import androidx.compose.ui.semantics.semantics
@@ -169,3 +174,27 @@ internal fun Modifier.desktopSongSelectionClick(
         }
     }
     .clickable(onClick = onPlay)
+
+
+/** Playlist-card variant: paints a restrained highlight while a song payload is hovering. */
+internal fun Modifier.desktopPlaylistCardDropTarget(
+    onDrop: (List<Song>) -> Unit,
+): Modifier = composed {
+    var hovered by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
+    val accent = DesktopTheme.palette.navAccent
+    this
+        .desktopSongDropTarget(
+            onDrop = onDrop,
+            onHoverChanged = { hovered = it },
+        )
+        .background(
+            if (hovered) accent.copy(alpha = 0.12f) else Color.Transparent,
+            shape,
+        )
+        .border(
+            width = if (hovered) 1.dp else 0.dp,
+            color = if (hovered) accent else Color.Transparent,
+            shape = shape,
+        )
+}
