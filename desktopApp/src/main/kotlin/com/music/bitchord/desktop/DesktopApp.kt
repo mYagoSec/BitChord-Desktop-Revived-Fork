@@ -5033,6 +5033,9 @@ internal fun BitChordDesktopApp(
                         }
                     }
                     val globallySelectedSongs = DesktopSongSelection.selectedSongs
+                    LaunchedEffect(globallySelectedSongs.isEmpty()) {
+                        if (globallySelectedSongs.isEmpty()) selectionContextMenuOpen = false
+                    }
                     val canRemoveSelectedFromPlaylist = openedCollection
                         ?.takeIf { it.type == BrowseType.PLAYLIST && it.owned == true }
                         ?.let { collection ->
@@ -6270,6 +6273,7 @@ internal fun BitChordDesktopApp(
                             downloadedIds = downloads.map(Song::videoId).toSet(),
                             downloadInProgress = downloadInProgress,
                             contentPadding = contentPadding,
+                            onContextMenu = ::openMenu,
                             menu = { song -> songMenu(song) },
                         )
                         destination == DesktopDestination.DOWNLOADS -> Box(Modifier.fillMaxSize()) {
@@ -6285,6 +6289,7 @@ internal fun BitChordDesktopApp(
                                 onRemovePlaylist = ::removePlaylistDownload,
                                 onSongClick = { playSong(it, source = DesktopQueueSource(DesktopStrings["downloads", "Downloads"], PlaybackSourceType.BROWSE)) },
                                 contentPadding = contentPadding,
+                                onContextMenu = ::openMenu,
                                 menu = { song -> songMenu(song) },
                             )
                             // Only while there is a queue to look at.
@@ -6307,6 +6312,7 @@ internal fun BitChordDesktopApp(
                             loading = localMusicLoading,
                             onSongClick = { playSong(it, source = DesktopQueueSource(DesktopStrings["local_music", "Local Music"], PlaybackSourceType.BROWSE)) },
                             contentPadding = contentPadding,
+                            onContextMenu = ::openMenu,
                             menu = { song -> songMenu(song) },
                         )
                     }
@@ -8560,6 +8566,7 @@ private fun DesktopHistoryPage(
     downloadInProgress: Set<String>,
     contentPadding: PaddingValues,
     menu: (@Composable (Song) -> Unit)? = null,
+    onContextMenu: ((Song) -> Unit)? = null,
 ) {
     val historyListState = rememberLazyListState()
     DesktopPageScaffold(contentPadding) {
@@ -8590,6 +8597,7 @@ private fun DesktopHistoryPage(
                     downloadInProgress = it.videoId in downloadInProgress,
                     menu = menu,
                     selectionCandidates = history,
+                    onContextMenu = onContextMenu,
                 )
             }
         }
@@ -8610,6 +8618,7 @@ internal fun DesktopDownloadsPage(
     onRemovePlaylist: (DesktopPlaylistDownload) -> Unit,
     contentPadding: PaddingValues,
     menu: (@Composable (Song) -> Unit)? = null,
+    onContextMenu: ((Song) -> Unit)? = null,
 ) {
     DesktopLocalMusicPage(
         persistence = persistence,
@@ -8617,6 +8626,7 @@ internal fun DesktopDownloadsPage(
         onSongClick = onSongClick,
         contentPadding = contentPadding,
         menu = menu,
+        onContextMenu = onContextMenu,
         title = DesktopStrings["downloads", "Downloads"],
         subtitle = DesktopStrings["d_available_offline", "Available offline"],
         emptyIcon = BitChordIcons.Download,
@@ -8907,6 +8917,7 @@ private fun DesktopLocalMusicPage(
     emptyDescription: String = "Put audio files in your Music folder and reopen this page.",
     persistenceKey: String = "local",
     menu: (@Composable (Song) -> Unit)? = null,
+    onContextMenu: ((Song) -> Unit)? = null,
     /** A Playlists tab between Songs and Artists — the Downloads page's downloaded collections. */
     playlistsTab: (@Composable (DesktopLibraryView) -> Unit)? = null,
     /** Copy for the songs list's own empty state, for a page that has a playlists tab to show instead. */
@@ -9089,13 +9100,14 @@ private fun DesktopLocalMusicPage(
                     Text(drillDown!!.first, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 }
                 Spacer(Modifier.height(6.dp))
-                DesktopLibrarySongContent(drillDown!!.second, view, onSongClick, menu)
+                DesktopLibrarySongContent(drillDown!!.second, view, onSongClick, menu, onContextMenu = onContextMenu)
             } else when (tabs[selectedTab]) {
                 DownloadsTab.SONGS -> DesktopLibrarySongContent(
                     filteredSongs,
                     view,
                     onSongClick,
                     menu,
+                    onContextMenu = onContextMenu,
                     emptyTitle = songsEmptyTitle,
                     emptyDescription = songsEmptyDescription,
                 )
@@ -9122,6 +9134,7 @@ private fun DesktopLibrarySongContent(
     view: DesktopLibraryView,
     onSongClick: (Song) -> Unit,
     menu: (@Composable (Song) -> Unit)? = null,
+    onContextMenu: ((Song) -> Unit)? = null,
     emptyTitle: String = "No matching music",
     emptyDescription: String = "Try a different search.",
 ) {
@@ -9163,7 +9176,8 @@ private fun DesktopLibrarySongContent(
                             .hoverable(artworkHoverInteraction)
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (selected) DesktopTheme.palette.navSelectedSurface else Color.Transparent)
-                            .then(rowClick),
+                            .then(rowClick)
+                            .contextClick(onContextMenu?.let { handler -> { handler(song) } }),
                     ) {
                         Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp))) {
                             DesktopArtwork(
@@ -9214,6 +9228,7 @@ private fun DesktopLibrarySongContent(
                     downloaded = song.localPath != null,
                     menu = menu,
                     selectionCandidates = songs,
+                    onContextMenu = onContextMenu,
                 )
             }
         }
@@ -10914,6 +10929,7 @@ private fun DesktopSongRow(
     /** The row's own "…", when the page has a menu to give it. */
     menu: (@Composable (Song) -> Unit)? = null,
     selectionCandidates: List<Song> = listOf(song),
+    onContextMenu: ((Song) -> Unit)? = null,
 ) {
     val rowHoverInteraction = remember { MutableInteractionSource() }
     val rowHovered by rowHoverInteraction.collectIsHoveredAsState()
@@ -10944,6 +10960,7 @@ private fun DesktopSongRow(
                 else DesktopTheme.palette.cardInsetFill,
             )
             .then(selectionClick)
+            .contextClick(onContextMenu?.let { handler -> { handler(song) } })
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
