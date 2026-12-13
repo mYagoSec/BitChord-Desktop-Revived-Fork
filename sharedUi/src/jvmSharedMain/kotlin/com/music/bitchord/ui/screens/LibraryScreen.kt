@@ -222,6 +222,7 @@ fun LibraryScreen(
                         onItemLongPress = onShelfItemLongPress,
                         onNewPlaylist = onNewPlaylist,
                         onImportSpotifyPlaylist = onImportSpotifyPlaylist,
+                        onImportPlaylistJson = onImportPlaylistJson,
                         onShowAll = { onShowAll(emptyPlaylists) },
                     )
                 }
@@ -254,6 +255,7 @@ fun LibraryScreen(
                                 onItemLongPress = onShelfItemLongPress,
                                 onNewPlaylist = onNewPlaylist,
                                 onImportSpotifyPlaylist = onImportSpotifyPlaylist,
+                                onImportPlaylistJson = onImportPlaylistJson,
                                 onShowAll = { onShowAll(emptyPlaylists) },
                             )
                         }
@@ -268,6 +270,7 @@ fun LibraryScreen(
                                     onItemLongPress = onShelfItemLongPress,
                                     onNewPlaylist = onNewPlaylist,
                                     onImportSpotifyPlaylist = onImportSpotifyPlaylist,
+                                    onImportPlaylistJson = onImportPlaylistJson,
                                     onShowAll = { onShowAll(pinnedFirst) },
                                     pinnedPlaylists = pinnedPlaylists,
                                 )
