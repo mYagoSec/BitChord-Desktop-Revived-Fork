@@ -60,6 +60,7 @@ import com.music.bitchord.ui.icons.BitChordIcons
 @Composable
 internal fun DesktopPlaylistDialog(
     song: Song?,
+    selectedSongs: List<Song> = emptyList(),
     accountPlaylists: List<UserPlaylist>,
     localPlaylists: List<DesktopPlaylist>,
     signedIn: Boolean,
@@ -72,7 +73,8 @@ internal fun DesktopPlaylistDialog(
     onCreate: (String, PlaylistPrivacy) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var creating by remember { mutableStateOf(song == null) }
+    val hasSelection = song != null || selectedSongs.isNotEmpty()
+    var creating by remember { mutableStateOf(!hasSelection) }
     val playlistListState = rememberLazyListState()
 
     DesktopDialogFrame(onDismiss = onDismiss) {
@@ -80,7 +82,7 @@ internal fun DesktopPlaylistDialog(
             NewPlaylistForm(
                 // Nowhere to go back to when the dialog opened onto the form; its own dismiss is
                 // the way out.
-                onBack = if (song == null) null else ({ creating = false }),
+                onBack = if (!hasSelection) null else ({ creating = false }),
                 signedIn = signedIn && canUseAccount,
                 busy = busy,
                 error = error,
@@ -89,7 +91,15 @@ internal fun DesktopPlaylistDialog(
             return@DesktopDialogFrame
         }
 
-        DesktopDialogHeading("Add to playlist", song?.let { "${it.title} — ${it.artist}" }.orEmpty())
+        DesktopDialogHeading(
+            "Add to playlist",
+            when {
+                selectedSongs.size > 1 -> "${selectedSongs.size} selected songs"
+                selectedSongs.size == 1 -> "${selectedSongs.first().title} — ${selectedSongs.first().artist}"
+                song != null -> "${song.title} — ${song.artist}"
+                else -> "",
+            },
+        )
         error?.let { DesktopDialogError(it) }
         DialogAction(BitChordIcons.Plus, "New playlist", enabled = !busy) { creating = true }
 
