@@ -59,4 +59,86 @@ class DesktopPlaylistHistoryTest {
         assertTrue(store.entries("playlist-one").isEmpty())
         assertEquals(1, store.entries("playlist-two").size)
     }
+
+    @Test
+    fun addHistoryKeepsRepeatedTrackOccurrencesAsSeparateEntries() {
+        val tracks = listOf(
+            DesktopPlaylistHistoryTrack("entry-one", "same-video", "Song", "Artist"),
+            DesktopPlaylistHistoryTrack("entry-two", "same-video", "Song", "Artist"),
+        )
+        store.recordAdded(
+            playlistId = "playlist-one",
+            playlistTitle = "Mix",
+            tracks = tracks,
+            beforeOrder = listOf("existing"),
+            afterOrder = listOf("existing", "entry-one", "entry-two"),
+        ).getOrThrow()
+
+        val entry = DesktopPlaylistHistoryStore(file).entries("playlist-one").single()
+        assertEquals(DesktopPlaylistHistoryAction.ADD, entry.action)
+        assertEquals(listOf("entry-one", "entry-two"), entry.tracks.map { it.entryId })
+        assertEquals(listOf("same-video", "same-video"), entry.tracks.map { it.videoId })
+    }
+
+    @Test
+    fun removeHistoryCanRestoreDuplicateTracksUsingNewEntryIds() {
+        val removed = listOf(
+            DesktopPlaylistHistoryTrack("removed-one", "same-video", "Song", "Artist"),
+            DesktopPlaylistHistoryTrack("removed-two", "same-video", "Song", "Artist"),
+        )
+        store.recordRemoved(
+            playlistId = "playlist-one",
+            playlistTitle = "Mix",
+            tracks = removed,
+            beforeOrder = listOf("first", "removed-one", "removed-two", "last"),
+            afterOrder = listOf("first", "last"),
+        ).getOrThrow()
+
+        val entry = DesktopPlaylistHistoryStore(file).entries("playlist-one").single()
+        val currentAfterReadd = listOf(
+            DesktopPlaylistHistoryTrack("first", "first-video"),
+            DesktopPlaylistHistoryTrack("last", "last-video"),
+            DesktopPlaylistHistoryTrack("new-one", "same-video"),
+            DesktopPlaylistHistoryTrack("new-two", "same-video"),
+        )
+        assertEquals(
+            listOf("first", "new-one", "new-two", "last"),
+            restoredOrderAfterReadding(entry, currentAfterReadd),
+        )
+    }
+
+    @Test
+    fun removeUndoRefusesAnIncompleteOrExternallyReorderedPlaylist() {
+        val entry = DesktopPlaylistHistoryEntry(
+            id = "history",
+            playlistId = "playlist-one",
+            playlistTitle = "Mix",
+            action = DesktopPlaylistHistoryAction.REMOVE,
+            createdAtEpochMs = 1L,
+            beforeOrder = listOf("first", "removed", "last"),
+            afterOrder = listOf("first", "last"),
+            tracks = listOf(DesktopPlaylistHistoryTrack("removed", "removed-video")),
+        )
+        assertEquals(
+            null,
+            restoredOrderAfterReadding(
+                entry,
+                listOf(
+                    DesktopPlaylistHistoryTrack("last", "last-video"),
+                    DesktopPlaylistHistoryTrack("first", "first-video"),
+                    DesktopPlaylistHistoryTrack("new", "removed-video"),
+                ),
+            ),
+        )
+        assertEquals(
+            null,
+            restoredOrderAfterReadding(
+                entry,
+                listOf(
+                    DesktopPlaylistHistoryTrack("first", "first-video"),
+                    DesktopPlaylistHistoryTrack("last", "last-video"),
+                ),
+            ),
+        )
+    }
 }
