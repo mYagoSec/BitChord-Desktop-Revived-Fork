@@ -9052,6 +9052,18 @@ private fun DesktopCollectionPage(
     var moreOpen by remember(collection.browseId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
+    // Automatically follow every continuation when a collection opens. Remember the token
+    // before requesting it so a failed page does not create an automatic retry loop; the
+    // footer remains available as an explicit retry path.
+    var autoLoadAttemptedToken by remember(collection.browseId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(collection.browseId, collection.continuation, loadingMore) {
+        val token = collection.continuation
+        if (token != null && !loadingMore && token != autoLoadAttemptedToken) {
+            autoLoadAttemptedToken = token
+            onLoadMore()
+        }
+    }
+
     fun movePlaylistSong(from: Int, to: Int) {
         val current = reorderSongs ?: return
         if (from !in current.indices || to !in current.indices || from == to) return
@@ -9806,9 +9818,9 @@ private fun DesktopCollectionPage(
                 }
             }
             if (collection.continuation != null && !reorderMode) {
-                // Reaching this row is what asks for the next page, the way the home feed pages.
+                // Pages are fetched automatically as the collection opens. Keep an explicit
+                // retry action here for a failed continuation request.
                 item(key = "collection-more") {
-                    LaunchedEffect(songs.size) { onLoadMore() }
                     Box(
                         Modifier.fillMaxWidth().height(72.dp),
                         contentAlignment = Alignment.Center,
@@ -9821,7 +9833,7 @@ private fun DesktopCollectionPage(
                             )
                         } else {
                             TextButton(onClick = onLoadMore) {
-                                Text("Load more tracks")
+                                Text("Retry loading tracks")
                             }
                         }
                     }
