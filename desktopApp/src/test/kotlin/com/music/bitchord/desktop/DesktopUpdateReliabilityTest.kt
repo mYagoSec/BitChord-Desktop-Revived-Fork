@@ -349,7 +349,7 @@ class DesktopUpdateReliabilityTest {
             val state = base.resolve("state"); val home = base.resolve("home"); val local = base.resolve("local")
             assertEquals(state.resolve(DesktopAppIdentity.STATE_DIRECTORY).resolve("updater"), DesktopUpdateDiagnostics.directory(mapOf("XDG_STATE_HOME" to state.toString()), home.toString(), false))
             assertEquals(home.resolve(".local/state").resolve(DesktopAppIdentity.STATE_DIRECTORY).resolve("updater"), DesktopUpdateDiagnostics.directory(mapOf("XDG_STATE_HOME" to "relative"), home.toString(), false))
-            assertEquals(local.resolve("BitChordUpdater/operations"), DesktopUpdateDiagnostics.directory(mapOf("LOCALAPPDATA" to local.toString()), home.toString(), true))
+            assertEquals(local.resolve("BitChordCustomUpdater/operations"), DesktopUpdateDiagnostics.directory(mapOf("LOCALAPPDATA" to local.toString()), home.toString(), true))
         } finally { base.toFile().deleteRecursively() }
     }
 }
