@@ -9838,7 +9838,6 @@ private fun DesktopCollectionPage(
         }
     }
 }
-}
 
 /**
  * The width of a collection row's action cluster, fixed so the duration column lines up down the
