@@ -369,6 +369,7 @@ fun SearchScreen(
                                                 onLongPress = onTypeaheadLongPress?.let { { it(result.song) } },
                                                 isCurrent = result.song.isSameTrackAs(currentSong),
                                                 isPlaying = isPlaying && result.song.isSameTrackAs(currentSong),
+                                                selectionCandidates = typeaheadSelectionCandidates,
                                             )
                                             is SearchResult.Browse -> BrowseRow(
                                                 item = result.item,
@@ -380,6 +381,7 @@ fun SearchScreen(
                                                 onLongPress = onTypeaheadLongPress?.let { { it(result.song) } },
                                                 isCurrent = result.song.isSameTrackAs(currentSong),
                                                 isPlaying = isPlaying && result.song.isSameTrackAs(currentSong),
+                                                selectionCandidates = typeaheadSelectionCandidates,
                                             )
                                         }
                                     }
@@ -763,6 +765,7 @@ private fun SearchAllSongsSection(
                 isCurrent = song.isSameTrackAs(currentSong),
                 isPlaying = isPlaying && song.isSameTrackAs(currentSong),
                 searchPlayingStyle = true,
+                selectionCandidates = tracks,
             )
             if (index < songs.take(4).lastIndex) {
                 HorizontalDivider(
@@ -981,6 +984,13 @@ private fun LazyListScope.searchTypeaheadDropdown(
     currentSong: Song?,
     isPlaying: Boolean,
 ) {
+    val typeaheadSelectionCandidates = typeaheadResults.mapNotNull { result ->
+        when (result) {
+            is SearchResult.Track -> result.song
+            is SearchResult.TopTrack -> result.song
+            is SearchResult.Browse -> null
+        }
+    }
     item(key = "typeahead:divider") {
         HorizontalDivider(
             modifier = Modifier.padding(start = desktopPageGutter(), end = desktopPageGutter()),
@@ -1001,8 +1011,8 @@ private fun LazyListScope.searchTypeaheadDropdown(
                 onClick = { onSongClick(result.song) },
                 onLongPress = onSongLongPress?.let { { it(result.song) } },
                 isCurrent = result.song.isSameTrackAs(currentSong),
-                isPlaying = isPlaying && result.song.isSameTrackAs(currentSongselectionCandidates = typeaheadSelectionCandidates,
-            ),
+                isPlaying = isPlaying && result.song.isSameTrackAs(currentSong),
+                selectionCandidates = typeaheadSelectionCandidates,
             )
             is SearchResult.Browse -> BrowseRow(
                 item = result.item,
@@ -1014,8 +1024,8 @@ private fun LazyListScope.searchTypeaheadDropdown(
                 onClick = { onSongClick(result.song) },
                 onLongPress = onSongLongPress?.let { { it(result.song) } },
                 isCurrent = result.song.isSameTrackAs(currentSong),
-                isPlaying = isPlaying && result.song.isSameTrackAs(currentSongselectionCandidates = typeaheadSelectionCandidates,
-            ),
+                isPlaying = isPlaying && result.song.isSameTrackAs(currentSong),
+                selectionCandidates = typeaheadSelectionCandidates,
             )
         }
     }
