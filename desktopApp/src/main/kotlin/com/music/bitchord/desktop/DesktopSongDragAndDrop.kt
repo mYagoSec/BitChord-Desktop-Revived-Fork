@@ -11,6 +11,12 @@ import androidx.compose.ui.draganddrop.DragAndDropTransferable
 import androidx.compose.ui.draganddrop.awtTransferable
 import androidx.compose.foundation.draganddrop.dragAndDropSource
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.onClick
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -120,3 +126,21 @@ internal fun Modifier.desktopSongDropTarget(
         target = target,
     )
 }
+
+
+/** Row clicks select with Ctrl/Shift and play normally without modifiers. */
+@OptIn(ExperimentalFoundationApi::class)
+internal fun Modifier.desktopSongSelectionClick(
+    onPlay: () -> Unit,
+    onSelect: (control: Boolean, shift: Boolean) -> Unit,
+): Modifier = this
+    .semantics {
+        onClick(label = "Play song") {
+            onPlay()
+            true
+        }
+    }
+    .onClick(keyboardModifiers = { !isCtrlPressed && !isShiftPressed }, onClick = onPlay)
+    .onClick(keyboardModifiers = { isCtrlPressed && isShiftPressed }) { onSelect(true, true) }
+    .onClick(keyboardModifiers = { isCtrlPressed && !isShiftPressed }) { onSelect(true, false) }
+    .onClick(keyboardModifiers = { isShiftPressed && !isCtrlPressed }) { onSelect(false, true) }

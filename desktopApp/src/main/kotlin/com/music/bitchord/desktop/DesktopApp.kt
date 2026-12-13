@@ -3,6 +3,7 @@ package com.music.bitchord.desktop
 import com.music.bitchord.desktop.icons.DesktopIcons
 
 import androidx.compose.foundation.lazy.LazyListState
+import com.music.bitchord.ui.components.LocalDesktopSongDragModifier
 import com.music.bitchord.ui.components.LocalShelfRowChrome
 import com.music.bitchord.ui.components.ShelfRowChrome
 import com.music.bitchord.ui.components.ShelfRow
@@ -1978,6 +1979,7 @@ internal fun BitChordDesktopApp(
             playlists = playlists + DesktopPlaylist(title = name, songs = seedSongs)
             persistence.savePlaylists(playlists)
             closePlaylistDialogs()
+            DesktopSongSelection.clear()
             return
         }
         playlistBusy = true
@@ -1986,6 +1988,7 @@ internal fun BitChordDesktopApp(
             DesktopSearchClient.createPlaylist(name, privacy, seedSongs.map(Song::videoId))
                 .onSuccess { playlistId ->
                     closePlaylistDialogs()
+                    DesktopSongSelection.clear()
                     editPlaylistShelf { items ->
                         val card = ShelfItem(
                             title = name,
@@ -2032,6 +2035,7 @@ internal fun BitChordDesktopApp(
         playlistTarget = null
         playlistBatchTarget = emptyList()
         overlays.playlistDialog = false
+        DesktopSongSelection.clear()
     }
 
     fun addToAccountPlaylist(playlist: UserPlaylist) {
@@ -2049,6 +2053,7 @@ internal fun BitChordDesktopApp(
             DesktopSearchClient.addToPlaylist(playlist.playlistId, videoIds)
                 .onSuccess {
                     closePlaylistDialogs()
+                    DesktopSongSelection.clear()
                     libraryStale = true
                 }
                 .onFailure {
@@ -3666,6 +3671,7 @@ internal fun BitChordDesktopApp(
                         songs = current.songs.filterNot { it.setVideoId in removedIds },
                     )
                 }
+                DesktopSongSelection.clear()
                 DesktopPlayerHost.showMessage(
                     if (entries.size == 1) "Removed 1 song from ${collection.title}"
                     else "Removed ${entries.size} songs from ${collection.title}",
@@ -4170,6 +4176,10 @@ internal fun BitChordDesktopApp(
 
     }
 
+    LaunchedEffect(destination, openedCollection?.browseId, openedArtist?.browseId, openedBrowse?.title) {
+        DesktopSongSelection.clear()
+    }
+
     val shortcutBlockedByModal = showFirstLaunchWelcome ||
         overlays.accounts || overlays.signIn || overlays.playlistDialog || overlays.spotifyImport ||
         playlistTarget != null || overlays.rename || overlays.delete || overlays.downloadManager ||
@@ -4483,6 +4493,10 @@ internal fun BitChordDesktopApp(
                                         sidebarDrawerOpen = false
                                         true
                                     }
+                                    DesktopSongSelection.hasSelection -> {
+                                        DesktopSongSelection.clear()
+                                        true
+                                    }
                                     overlays.nowPlaying && PlayerBack.dispatch() -> true
                                     MixViewRequest.open -> {
                                         MixViewRequest.open = false
@@ -4512,6 +4526,22 @@ internal fun BitChordDesktopApp(
                                 }
                                 else -> false
                             }
+                        }
+
+                        if (
+                            pressed && event.key == Key.A && event.isCtrlPressed &&
+                            !event.isAltPressed && !event.isMetaPressed &&
+                            !shortcutEditorFocused && !searchInputFocused &&
+                            !shortcutBlockedByModal && !overlays.quickSearch &&
+                            openedCollection?.type == BrowseType.PLAYLIST
+                        ) {
+                            openedCollection?.let { collection ->
+                                DesktopSongSelection.selectAll(
+                                    collection.songs,
+                                    hasMorePages = collection.continuation != null || collectionLoadingMore,
+                                )
+                            }
+                            return@onPreviewKeyEvent true
                         }
 
                         val shortcut = shortcutDispatcher.dispatch(
@@ -9138,6 +9168,13 @@ private fun DesktopCollectionPage(
     var originalReorderIds by remember(collection.browseId) { mutableStateOf<List<String>?>(null) }
     var reorderError by remember(collection.browseId) { mutableStateOf<String?>(null) }
     val songs = reorderSongs ?: collection.songs
+    val selectedTracks = DesktopSongSelection.selectedSongs
+    LaunchedEffect(collection.browseId, collection.songs, collection.continuation, loadingMore) {
+        DesktopSongSelection.includeLoadedPage(
+            collection.songs,
+            hasMorePages = collection.continuation != null || loadingMore,
+        )
+    }
     // The phone's "search this list": a filter over the rows already loaded.
     var searching by remember(collection.browseId) { mutableStateOf(false) }
     var listQuery by remember(collection.browseId) { mutableStateOf("") }
@@ -9868,6 +9905,62 @@ private fun DesktopCollectionPage(
                     )
                 }
             }
+            if (
+                collection.type == BrowseType.PLAYLIST &&
+                !reorderMode &&
+                selectedTracks.isNotEmpty()
+            ) {
+                item(key = "playlist-selection-toolbar") {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(DesktopTheme.palette.navSelectedSurface)
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            "${selectedTracks.size} selected",
+                            color = DesktopForeground,
+                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        DesktopToolbarButton(onClick = { onPlaySongs(selectedTracks, 0) }, size = 32.dp) {
+                            Icon(DesktopIcons.Player.Play, "Play selected songs", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+                        }
+                        DesktopToolbarButton(onClick = { onQueueSongs(selectedTracks, true) }, size = 32.dp) {
+                            Icon(DesktopIcons.Actions.PlayNext, "Play selected songs next", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+                        }
+                        DesktopToolbarButton(onClick = { onQueueSongs(selectedTracks, false) }, size = 32.dp) {
+                            Icon(DesktopIcons.Player.Queue, "Add selected songs to queue", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+                        }
+                        DesktopToolbarButton(onClick = { onAddSongsToPlaylist(selectedTracks) }, size = 32.dp) {
+                            Icon(DesktopIcons.Actions.AddToPlaylist, "Add selected songs to a playlist", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+                        }
+                        DesktopToolbarButton(
+                            onClick = {
+                                selectedTracks
+                                    .filter { DesktopSearchClient.isVideoId(it.videoId) && it.unresolvedSpotifyTrack() == null }
+                                    .distinctBy(Song::videoId)
+                                    .forEach(onDownload)
+                            },
+                            size = 32.dp,
+                        ) {
+                            Icon(DesktopIcons.Actions.Download, "Download selected songs", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+                        }
+                        if (onRemoveSongsFromPlaylist != null && selectedTracks.all { it.setVideoId != null }) {
+                            DesktopToolbarButton(onClick = { onRemoveSongsFromPlaylist(selectedTracks) }, size = 32.dp) {
+                                Icon(DesktopIcons.Actions.RemoveFromPlaylist, "Remove selected songs from playlist", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+                            }
+                        }
+                        DesktopToolbarButton(onClick = DesktopSongSelection::clear, size = 32.dp) {
+                            Icon(DesktopIcons.Actions.Close, "Clear song selection", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+                        }
+                    }
+                }
+            }
+
             itemsIndexed(shownSongs, key = { _, (index, song) ->
                 song.setVideoId?.let { "playlist-entry-$it" } ?: "${song.videoId}-$index"
             }) { position, (index, song) ->
@@ -9892,6 +9985,13 @@ private fun DesktopCollectionPage(
                     reorderItemCount = songs.size,
                     onMove = ::movePlaylistSong,
                     onRemove = onRemoveFromPlaylist?.takeIf { !reorderMode && song.setVideoId != null },
+                    selected = !reorderMode && DesktopSongSelection.isSelected(song),
+                    onSelectionClick = if (reorderMode) null else { control, shift ->
+                        DesktopSongSelection.select(song, shownSongs.map { it.value }, control, shift)
+                    },
+                    onToggleSelection = if (reorderMode) null else {
+                        { DesktopSongSelection.select(song, shownSongs.map { it.value }, control = true, shift = false) }
+                    },
                     menu = if (reorderMode) null else ({ songMenu(song, index) }),
                 )
             }
@@ -9994,6 +10094,9 @@ private fun DesktopCollectionSongRow(
     striped: Boolean,
     /** Takes this row out of the playlist being read. */
     onRemove: ((Song) -> Unit)? = null,
+    selected: Boolean = false,
+    onSelectionClick: ((control: Boolean, shift: Boolean) -> Unit)? = null,
+    onToggleSelection: (() -> Unit)? = null,
     menu: (@Composable (Song) -> Unit)? = null,
 ) {
     val rowHoverInteraction = remember { MutableInteractionSource() }
@@ -10005,15 +10108,42 @@ private fun DesktopCollectionSongRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .then(if (reorderable) Modifier else Modifier.desktopSongDragSource(listOf(song)))
+            .then(if (reorderable) Modifier else LocalDesktopSongDragModifier.current(song))
             .hoverable(rowHoverInteraction)
             .clip(RoundedCornerShape(6.dp))
-            .background(if (striped) DesktopForeground.copy(alpha = 0.04f) else Color.Transparent)
-            .then(if (reorderable) Modifier else Modifier.desktopNoHoverClickable { onClick(song) })
+            .background(
+                when {
+                    selected -> DesktopTheme.palette.navSelectedSurface.copy(alpha = 0.82f)
+                    striped -> DesktopForeground.copy(alpha = 0.04f)
+                    else -> Color.Transparent
+                },
+            )
+            .then(
+                if (reorderable) Modifier
+                else Modifier.desktopSongSelectionClick(
+                    onPlay = { onClick(song) },
+                    onSelect = { control, shift -> onSelectionClick?.invoke(control, shift) },
+                ),
+            )
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val nowPlaying = song.isNowPlaying()
+        if (!reorderable && onToggleSelection != null) {
+            IconButton(onClick = onToggleSelection, modifier = Modifier.size(30.dp)) {
+                if (selected) {
+                    Icon(DesktopIcons.Actions.CheckCircle, "Selected", tint = DesktopAccent, modifier = Modifier.size(18.dp))
+                } else {
+                    Canvas(Modifier.size(17.dp)) {
+                        drawCircle(
+                            color = DesktopSecondary.copy(alpha = 0.72f),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx()),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(4.dp))
+        }
         Text(
             number.toString(),
             Modifier.width(28.dp),
@@ -10521,7 +10651,7 @@ private fun DesktopSongRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .desktopSongDragSource(listOf(song))
+            .then(LocalDesktopSongDragModifier.current(song))
             .hoverable(rowHoverInteraction)
             .clip(RoundedCornerShape(10.dp))
             .background(if (DesktopTheme.isDark) DesktopGlass.copy(alpha = 0.38f) else DesktopTheme.palette.cardInsetFill)

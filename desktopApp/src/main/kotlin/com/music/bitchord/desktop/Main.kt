@@ -471,7 +471,11 @@ private fun desktopMain(
             LocalDesktopSystemDensity provides captionSystemDensity,
             LocalLyricAnimationAllowed provides lyricsAnimationAllowed,
             LocalDesktopWindowActions provides windowActions,
-            LocalDesktopSongDragModifier provides { song: Song -> Modifier.desktopSongDragSource(listOf(song)) },
+            LocalDesktopSongDragModifier provides { song: Song ->
+                val selected = DesktopSongSelection.selectedSongs
+                val dragSongs = if (DesktopSongSelection.isSelected(song)) selected else listOf(song)
+                Modifier.desktopSongDragSource(dragSongs)
+            },
         ) {
             ProvideDesktopPresentationLifecycle(visible && !state.isMinimized) {
                 DesktopFlyoutHost {
