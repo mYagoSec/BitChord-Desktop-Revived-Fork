@@ -105,6 +105,7 @@ import com.music.bitchord.ui.components.RowMoreButton
 import com.music.bitchord.ui.components.ROW_DIVIDER_INSET
 import com.music.bitchord.ui.components.SearchField
 import com.music.bitchord.ui.components.SongRow
+import com.music.bitchord.ui.components.LocalDesktopSongSelectionHooks
 import com.music.bitchord.ui.components.LocalDesktopSongDragModifier
 import com.music.bitchord.ui.components.SearchPlayingBars
 import com.music.bitchord.ui.components.desktopPageGutter
@@ -198,6 +199,15 @@ fun SearchScreen(
     /** Observes presses on the browse landing without consuming category clicks or scrolling. */
     onLandingOutsidePress: (() -> Unit)? = null,
 ) {
+    val typeaheadSelectionCandidates = remember(typeaheadResults) {
+        typeaheadResults.mapNotNull { result ->
+            when (result) {
+                is SearchResult.Track -> result.song
+                is SearchResult.TopTrack -> result.song
+                is SearchResult.Browse -> null
+            }
+        }
+    }
     val currentOnLandingOutsidePress by rememberUpdatedState(onLandingOutsidePress)
     // Observe touches, but do not consume them: the same press can click a mood
     // card, or merely defocus the input when it lands beside the search pill.
@@ -522,6 +532,7 @@ fun SearchScreen(
                                         },
                                         onLongPress = { onSongLongPress(row.song) },
                                         onSwipeToQueue = { onSongSwipe(row.song) },
+                                        selectionCandidates = tracks,
                                         isCurrent = row.song.isSameTrackAs(currentSong),
                                         isPlaying = isPlaying && row.song.isSameTrackAs(currentSong),
                                         searchPlayingStyle = true,
@@ -603,6 +614,7 @@ private fun LazyListScope.librarySearchResults(
                     onClick = { onSongClick(tracks, index) },
                     onLongPress = { onSongLongPress(song) },
                     onSwipeToQueue = { onSongSwipe(song) },
+                    selectionCandidates = tracks,
                     isCurrent = song.isSameTrackAs(currentSong),
                     isPlaying = isPlaying && song.isSameTrackAs(currentSong),
                     searchPlayingStyle = true,
@@ -989,7 +1001,8 @@ private fun LazyListScope.searchTypeaheadDropdown(
                 onClick = { onSongClick(result.song) },
                 onLongPress = onSongLongPress?.let { { it(result.song) } },
                 isCurrent = result.song.isSameTrackAs(currentSong),
-                isPlaying = isPlaying && result.song.isSameTrackAs(currentSong),
+                isPlaying = isPlaying && result.song.isSameTrackAs(currentSongselectionCandidates = typeaheadSelectionCandidates,
+            ),
             )
             is SearchResult.Browse -> BrowseRow(
                 item = result.item,
@@ -1001,7 +1014,8 @@ private fun LazyListScope.searchTypeaheadDropdown(
                 onClick = { onSongClick(result.song) },
                 onLongPress = onSongLongPress?.let { { it(result.song) } },
                 isCurrent = result.song.isSameTrackAs(currentSong),
-                isPlaying = isPlaying && result.song.isSameTrackAs(currentSong),
+                isPlaying = isPlaying && result.song.isSameTrackAs(currentSongselectionCandidates = typeaheadSelectionCandidates,
+            ),
             )
         }
     }
@@ -1018,7 +1032,16 @@ private fun TypeaheadSongRow(
     onLongPress: (() -> Unit)? = null,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
+    selectionCandidates: List<Song> = listOf(song),
 ) {
+    val selectionHooks = LocalDesktopSongSelectionHooks.current
+    val selected = selectionHooks?.isSelected?.invoke(song) == true
+    val onModifiedClick = selectionHooks?.let { hooks ->
+        { control: Boolean, shift: Boolean -> hooks.onSelect(song, selectionCandidates, control, shift) }
+    }
+    val onSelectionToggle = selectionHooks?.let { hooks ->
+        { hooks.onSelect(song, selectionCandidates, control = true, shift = false) }
+    }
     val rowHoverInteraction = remember { MutableInteractionSource() }
     val rowHovered by rowHoverInteraction.collectIsHoveredAsState()
     Row(
@@ -1026,7 +1049,11 @@ private fun TypeaheadSongRow(
             .fillMaxWidth()
             .hoverable(rowHoverInteraction)
             .then(LocalDesktopSongDragModifier.current(song))
-            .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
+            .longPressMenuClickable(
+                onClick = onClick,
+                onLongClick = onLongPress,
+                onModifiedClick = onModifiedClick,
+            )
             .contextClick(onLongPress)
             .padding(horizontal = desktopPageGutter(), vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1062,6 +1089,18 @@ private fun TypeaheadSongRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        if (onSelectionToggle != null && (rowHovered || selected)) {
+            Box(
+                Modifier.size(34.dp).clip(CircleShape).clickable(onClick = onSelectionToggle),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Icon(SfStyleIcons.CheckCircle, "Selected", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                } else {
+                    Box(Modifier.size(16.dp).border(1.4.dp, MaterialTheme.colorScheme.onSurfaceVariant, CircleShape))
+                }
+            }
         }
     }
 }
