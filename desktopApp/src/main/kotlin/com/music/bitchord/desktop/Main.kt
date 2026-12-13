@@ -4,6 +4,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import com.music.bitchord.ui.LocalLyricAnimationAllowed
 import com.music.bitchord.ui.components.LocalDesktopSongDragModifier
+import com.music.bitchord.ui.components.LocalDesktopSongSelectionHooks
+import com.music.bitchord.ui.components.DesktopSongSelectionHooks
 import com.music.bitchord.data.model.Song
 import androidx.compose.ui.Modifier
 import com.music.bitchord.ui.ProvideDesktopPresentationLifecycle

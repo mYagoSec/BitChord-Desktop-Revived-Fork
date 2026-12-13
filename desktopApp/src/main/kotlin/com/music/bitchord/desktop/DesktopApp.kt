@@ -10697,7 +10697,7 @@ private fun DesktopSongRow(
     val selectionHooks = LocalDesktopSongSelectionHooks.current
     val selected = selectionHooks?.isSelected?.invoke(song) == true
     val onSelectionToggle = selectionHooks?.let { hooks ->
-        { hooks.onSelect(song, selectionCandidates, control = true, shift = false) }
+        { hooks.onSelect(song, selectionCandidates, true, false) }
     }
     val selectionClick = if (selectionHooks != null) {
         Modifier.desktopSongSelectionClick(
