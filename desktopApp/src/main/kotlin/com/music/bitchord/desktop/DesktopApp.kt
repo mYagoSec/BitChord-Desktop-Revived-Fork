@@ -3620,24 +3620,35 @@ internal fun BitChordDesktopApp(
         }
     }
 
+    fun updateOpenPlaylistTitle(browseId: String, title: String) {
+        openedCollection = openedCollection
+            ?.takeIf { it.browseId == browseId }
+            ?.copy(title = title)
+            ?: openedCollection
+        editPlaylistShelf { items ->
+            items.map { if (it.browseId == browseId) it.copy(title = title) else it }
+        }
+        libraryStale = true
+    }
+
     fun renameOpenPlaylist(title: String) {
         val collection = openedCollection ?: return
+        val previousTitle = collection.title
         playlistBusy = true
         playlistError = null
         scope.launch {
             DesktopSearchClient.renamePlaylist(collection.playlistId, title)
                 .onSuccess {
-                    // Renamed in place as well as re-fetched: the page that ordered it is still on
-                    // screen showing the old name, and the library reload behind it takes a moment.
-                    openedCollection = openedCollection
-                        ?.takeIf { it.browseId == collection.browseId }
-                        ?.copy(title = title)
-                        ?: openedCollection
-                    editPlaylistShelf { items ->
-                        items.map { if (it.browseId == collection.browseId) it.copy(title = title) else it }
+                    DesktopPlaylistHistory.recordRename(
+                        playlistId = collection.playlistId,
+                        playlistTitle = title,
+                        beforeTitle = previousTitle,
+                        afterTitle = title,
+                    ).onFailure { failure ->
+                        DesktopTrackLog.log("playlist history: could not record rename: ${failure.message}")
                     }
+                    updateOpenPlaylistTitle(collection.browseId, title)
                     closePlaylistDialogs()
-                    libraryStale = true
                 }
                 .onFailure {
                     playlistBusy = false
@@ -5875,7 +5886,32 @@ internal fun BitChordDesktopApp(
                                 playlistBatchTarget = selected
                                 overlays.playlistDialog = true
                             },
-                            onPlaylistReordered = { orderedSongs ->
+                            onPlaylistTitleChanged = { beforeTitle, afterTitle ->
+                                val active = openedCollection
+                                if (active != null) {
+                                    DesktopPlaylistHistory.recordRename(
+                                        playlistId = active.playlistId,
+                                        playlistTitle = afterTitle,
+                                        beforeTitle = beforeTitle,
+                                        afterTitle = afterTitle,
+                                    ).onFailure { failure ->
+                                        DesktopTrackLog.log("playlist history: could not record rename undo: ${failure.message}")
+                                    }
+                                    updateOpenPlaylistTitle(active.browseId, afterTitle)
+                                }
+                            },
+                            onPlaylistReordered = { beforeOrder, orderedSongs ->
+                                val active = openedCollection
+                                if (active != null) {
+                                    DesktopPlaylistHistory.recordReorder(
+                                        playlistId = active.playlistId,
+                                        playlistTitle = active.title,
+                                        beforeOrder = beforeOrder,
+                                        afterOrder = orderedSongs.mapNotNull(Song::setVideoId),
+                                    ).onFailure { failure ->
+                                        DesktopTrackLog.log("playlist history: could not record reorder: ${failure.message}")
+                                    }
+                                }
                                 openedCollection = openedCollection?.copy(
                                     songs = orderedSongs,
                                     continuation = null,
@@ -9343,7 +9379,8 @@ private fun DesktopCollectionPage(
     onRemoveFromPlaylist: ((Song) -> Unit)?,
     onRemoveSongsFromPlaylist: ((List<Song>) -> Unit)?,
     onAddSongsToPlaylist: (List<Song>) -> Unit,
-    onPlaylistReordered: (List<Song>) -> Unit,
+    onPlaylistTitleChanged: (String, String) -> Unit,
+    onPlaylistReordered: (List<String>, List<Song>) -> Unit,
     onSetPlaylistVideoOrder: (PlaylistVideoOrder) -> Unit,
     serverSortMode: PlaylistVideoOrder?,
     likedIds: Set<String>,
@@ -9405,10 +9442,90 @@ private fun DesktopCollectionPage(
     var moreOpen by remember(collection.browseId) { mutableStateOf(false) }
     var duplicateDialogOpen by remember(collection.browseId) { mutableStateOf(false) }
     var duplicateScanRequested by remember(collection.browseId) { mutableStateOf(false) }
+    var historyDialogOpen by remember(collection.browseId) { mutableStateOf(false) }
+    var historyEntries by remember(collection.browseId) { mutableStateOf(emptyList<DesktopPlaylistHistoryEntry>()) }
+    var historyBusyId by remember(collection.browseId) { mutableStateOf<String?>(null) }
+    var historyError by remember(collection.browseId) { mutableStateOf<String?>(null) }
     val duplicateGroups = remember(songs, duplicateScanRequested) {
         if (duplicateScanRequested) findPlaylistDuplicateGroups(songs) else emptyList()
     }
     val scope = rememberCoroutineScope()
+
+    fun refreshPlaylistHistory() {
+        historyEntries = DesktopPlaylistHistory.entries(collection.playlistId)
+    }
+
+    fun removePlaylistHistoryEntry(entry: DesktopPlaylistHistoryEntry) {
+        DesktopPlaylistHistory.remove(collection.playlistId, entry.id)
+            .onSuccess {
+                historyError = null
+                refreshPlaylistHistory()
+            }
+            .onFailure { failure ->
+                historyError = failure.message ?: "Could not remove that history entry."
+            }
+    }
+
+    fun undoPlaylistHistoryEntry(entry: DesktopPlaylistHistoryEntry) {
+        if (historyBusyId != null || entry.undoneAtEpochMs != null) return
+        historyBusyId = entry.id
+        historyError = null
+        scope.launch {
+            try {
+                when (entry.action) {
+                    DesktopPlaylistHistoryAction.RENAME -> {
+                        val expectedTitle = entry.afterTitle
+                            ?: error("This history entry is missing the newer playlist name.")
+                        val restoredTitle = entry.beforeTitle
+                            ?: error("This history entry is missing the previous playlist name.")
+                        val current = DesktopSearchClient.browse(collection.browseId).getOrThrow()
+                        check(current.title == expectedTitle) {
+                            "The playlist name changed outside BitChord. Nothing was undone."
+                        }
+                        DesktopSearchClient.renamePlaylist(collection.playlistId, restoredTitle).getOrThrow()
+                        val confirmed = DesktopSearchClient.browse(collection.browseId).getOrThrow()
+                        check(confirmed.title == restoredTitle) {
+                            "BitChord could not confirm the restored playlist name. Reload the playlist before trying again."
+                        }
+                        onPlaylistTitleChanged(expectedTitle, restoredTitle)
+                    }
+                    DesktopPlaylistHistoryAction.REORDER -> {
+                        val latest = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                        val currentOrder = latest.map { song ->
+                            song.setVideoId?.takeIf(String::isNotBlank)
+                                ?: error("The playlist no longer exposes stable entry IDs. Nothing was reordered.")
+                        }
+                        check(canUndoPlaylistHistoryOrder(currentOrder, entry.afterOrder)) {
+                            "The playlist order changed elsewhere. Reload it; this history entry was not applied."
+                        }
+                        DesktopSearchClient.reorderPlaylist(
+                            collection.playlistId,
+                            currentOrder,
+                            entry.beforeOrder,
+                        ).getOrThrow()
+                        val confirmed = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                        val confirmedOrder = confirmed.map { song ->
+                            song.setVideoId?.takeIf(String::isNotBlank)
+                                ?: error("The restored playlist order could not be verified.")
+                        }
+                        check(confirmedOrder == entry.beforeOrder) {
+                            "BitChord could not confirm the restored order. Reload the playlist before trying again."
+                        }
+                        onPlaylistReordered(entry.afterOrder, confirmed)
+                    }
+                }
+                DesktopPlaylistHistory.markUndone(collection.playlistId, entry.id).getOrThrow()
+            } catch (failure: kotlinx.coroutines.CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                historyError = failure.message ?: "Could not undo this playlist change."
+                DesktopTrackLog.log("playlist history: undo failed: ${failure.message}")
+            } finally {
+                historyBusyId = null
+                refreshPlaylistHistory()
+            }
+        }
+    }
 
     fun exportPlaylist(format: DesktopPlaylistExport.Format) {
         if (collection.type != BrowseType.PLAYLIST) return
@@ -9520,7 +9637,7 @@ private fun DesktopCollectionPage(
             return
         }
         if (target == before) {
-            onPlaylistReordered(orderedSongs)
+            onPlaylistReordered(before, orderedSongs)
             cancelPlaylistReorder()
             return
         }
@@ -9541,7 +9658,7 @@ private fun DesktopCollectionPage(
                             target,
                         )
                         if (moveResult.isSuccess) {
-                            onPlaylistReordered(orderedSongs)
+                            onPlaylistReordered(before, orderedSongs)
                             cancelPlaylistReorder()
                         } else {
                             // A large reorder can be sent in batches. If a later batch fails,
@@ -9557,9 +9674,10 @@ private fun DesktopCollectionPage(
                                     if (!sameEntries) {
                                         reorderError = "The playlist changed while saving. Cancel and reopen Reorder to reload it."
                                     } else if (actualIds == target) {
-                                        onPlaylistReordered(actualEntries)
+                                        onPlaylistReordered(before, actualEntries)
                                         cancelPlaylistReorder()
                                     } else {
+                                        if (actualIds != before) onPlaylistReordered(before, actualEntries)
                                         originalReorderIds = actualIds
                                         reorderError = "Some moves were saved before the connection failed. Press Save order again to finish."
                                     }
@@ -10041,6 +10159,13 @@ private fun DesktopCollectionPage(
                                             onShowStatistics = onShowPlaylistStatistics.takeIf {
                                                 collection.type == BrowseType.PLAYLIST
                                             },
+                                            onShowHistory = if (collection.type == BrowseType.PLAYLIST && collection.owned == true) {
+                                                {
+                                                    refreshPlaylistHistory()
+                                                    historyError = null
+                                                    historyDialogOpen = true
+                                                }
+                                            } else null,
                                             onStartMix = playableSongs.firstOrNull()?.let { seed ->
                                                 { onStartMix(seed) }
                                             },
@@ -10345,6 +10470,20 @@ private fun DesktopCollectionPage(
             onRemove = { selected ->
                 duplicateDialogOpen = false
                 onRemoveSongsFromPlaylist?.invoke(selected)
+            },
+        )
+    }
+    if (historyDialogOpen) {
+        DesktopPlaylistHistoryDialog(
+            playlistTitle = collection.title,
+            entries = historyEntries,
+            busyEntryId = historyBusyId,
+            error = historyError,
+            onUndo = ::undoPlaylistHistoryEntry,
+            onDelete = ::removePlaylistHistoryEntry,
+            onDismiss = {
+                historyDialogOpen = false
+                historyError = null
             },
         )
     }
