@@ -38,7 +38,17 @@ import java.util.UUID
 internal enum class DesktopPlaylistHistoryAction {
     RENAME,
     REORDER,
+    ADD,
+    REMOVE,
 }
+
+@Serializable
+internal data class DesktopPlaylistHistoryTrack(
+    val entryId: String,
+    val videoId: String,
+    val title: String = "",
+    val artist: String = "",
+)
 
 @Serializable
 internal data class DesktopPlaylistHistoryEntry(
@@ -51,6 +61,7 @@ internal data class DesktopPlaylistHistoryEntry(
     val afterTitle: String? = null,
     val beforeOrder: List<String> = emptyList(),
     val afterOrder: List<String> = emptyList(),
+    val tracks: List<DesktopPlaylistHistoryTrack> = emptyList(),
     val undoneAtEpochMs: Long? = null,
 )
 
@@ -60,6 +71,37 @@ internal fun canUndoPlaylistHistoryOrder(
 ): Boolean = currentOrder.isNotEmpty() &&
     currentOrder.size == currentOrder.distinct().size &&
     currentOrder == expectedAfterOrder
+
+/**
+ * Builds the original order after a removal has been re-added. YouTube mints new
+ * set-video IDs, so each restored occurrence is paired by video ID and mapped
+ * back into its old slot. Repeated songs remain separate entries.
+ */
+internal fun restoredOrderAfterReadding(
+    entry: DesktopPlaylistHistoryEntry,
+    currentEntries: List<DesktopPlaylistHistoryTrack>,
+): List<String>? {
+    if (entry.action != DesktopPlaylistHistoryAction.REMOVE || entry.tracks.isEmpty()) return null
+    val currentIds = currentEntries.map(DesktopPlaylistHistoryTrack::entryId)
+    if (currentIds.any(String::isBlank) || currentIds.size != currentIds.distinct().size) return null
+
+    val retainedIds = entry.afterOrder.toSet()
+    if (currentEntries.filter { it.entryId in retainedIds }.map { it.entryId } != entry.afterOrder) return null
+    val newlyAdded = currentEntries.filterNot { it.entryId in retainedIds }
+    if (newlyAdded.size != entry.tracks.size) return null
+
+    val candidates = newlyAdded.groupBy(DesktopPlaylistHistoryTrack::videoId)
+        .mapValues { (_, values) -> values.map(DesktopPlaylistHistoryTrack::entryId).toMutableList() }
+    val replacements = HashMap<String, String>()
+    for (removed in entry.tracks) {
+        val next = candidates[removed.videoId]?.removeFirstOrNull() ?: return null
+        replacements[removed.entryId] = next
+    }
+    if (candidates.values.any { it.isNotEmpty() }) return null
+
+    val restored = entry.beforeOrder.map { oldId -> replacements[oldId] ?: oldId }
+    return restored.takeIf { it.size == currentIds.size && it.size == it.distinct().size && it.toSet() == currentIds.toSet() }
+}
 
 /** Local, bounded history for changes made by this desktop fork. */
 internal class DesktopPlaylistHistoryStore(private val file: Path) {
@@ -131,6 +173,75 @@ internal class DesktopPlaylistHistoryStore(private val file: Path) {
             ),
         )
     }
+
+    fun recordAdded(
+        playlistId: String,
+        playlistTitle: String,
+        tracks: List<DesktopPlaylistHistoryTrack>,
+        beforeOrder: List<String>,
+        afterOrder: List<String>,
+    ): Result<Unit> {
+        if (!validTrackSnapshots(tracks) || !validOrder(beforeOrder) || !validOrder(afterOrder)) {
+            return Result.failure(IllegalArgumentException("The added playlist entries could not be identified safely."))
+        }
+        val addedIds = tracks.mapTo(HashSet()) { it.entryId }
+        if (addedIds.any { it in beforeOrder.toSet() } ||
+            afterOrder.toSet() != beforeOrder.toSet() + addedIds ||
+            afterOrder.filterNot { it in addedIds } != beforeOrder
+        ) {
+            return Result.failure(IllegalArgumentException("The playlist changed while the added entries were being recorded."))
+        }
+        return append(
+            DesktopPlaylistHistoryEntry(
+                id = UUID.randomUUID().toString(),
+                playlistId = playlistId,
+                playlistTitle = playlistTitle,
+                action = DesktopPlaylistHistoryAction.ADD,
+                createdAtEpochMs = System.currentTimeMillis(),
+                beforeOrder = beforeOrder.toList(),
+                afterOrder = afterOrder.toList(),
+                tracks = tracks.toList(),
+            ),
+        )
+    }
+
+    fun recordRemoved(
+        playlistId: String,
+        playlistTitle: String,
+        tracks: List<DesktopPlaylistHistoryTrack>,
+        beforeOrder: List<String>,
+        afterOrder: List<String>,
+    ): Result<Unit> {
+        if (!validTrackSnapshots(tracks) || !validOrder(beforeOrder) || !validOrder(afterOrder)) {
+            return Result.failure(IllegalArgumentException("The removed playlist entries could not be identified safely."))
+        }
+        val removedIds = tracks.mapTo(HashSet()) { it.entryId }
+        if (!beforeOrder.containsAll(removedIds) ||
+            afterOrder != beforeOrder.filterNot { it in removedIds }
+        ) {
+            return Result.failure(IllegalArgumentException("The playlist changed while the removed entries were being recorded."))
+        }
+        return append(
+            DesktopPlaylistHistoryEntry(
+                id = UUID.randomUUID().toString(),
+                playlistId = playlistId,
+                playlistTitle = playlistTitle,
+                action = DesktopPlaylistHistoryAction.REMOVE,
+                createdAtEpochMs = System.currentTimeMillis(),
+                beforeOrder = beforeOrder.toList(),
+                afterOrder = afterOrder.toList(),
+                tracks = tracks.toList(),
+            ),
+        )
+    }
+
+    private fun validOrder(order: List<String>): Boolean =
+        order.isNotEmpty() && order.all(String::isNotBlank) && order.size == order.distinct().size
+
+    private fun validTrackSnapshots(tracks: List<DesktopPlaylistHistoryTrack>): Boolean =
+        tracks.isNotEmpty() &&
+            tracks.all { it.entryId.isNotBlank() && it.videoId.isNotBlank() } &&
+            tracks.map { it.entryId }.distinct().size == tracks.size
 
     fun remove(playlistId: String, entryId: String): Result<Unit> = update { current ->
         val next = current.filterNot { it.playlistId == playlistId && it.id == entryId }
@@ -210,6 +321,22 @@ internal object DesktopPlaylistHistory {
         afterOrder: List<String>,
     ) = store.recordReorder(playlistId, playlistTitle, beforeOrder, afterOrder)
 
+    fun recordAdded(
+        playlistId: String,
+        playlistTitle: String,
+        tracks: List<DesktopPlaylistHistoryTrack>,
+        beforeOrder: List<String>,
+        afterOrder: List<String>,
+    ) = store.recordAdded(playlistId, playlistTitle, tracks, beforeOrder, afterOrder)
+
+    fun recordRemoved(
+        playlistId: String,
+        playlistTitle: String,
+        tracks: List<DesktopPlaylistHistoryTrack>,
+        beforeOrder: List<String>,
+        afterOrder: List<String>,
+    ) = store.recordRemoved(playlistId, playlistTitle, tracks, beforeOrder, afterOrder)
+
     fun remove(playlistId: String, entryId: String) = store.remove(playlistId, entryId)
 
     fun markUndone(playlistId: String, entryId: String) = store.markUndone(playlistId, entryId)
@@ -284,6 +411,8 @@ internal fun DesktopPlaylistHistoryDialog(
                                             DesktopPlaylistHistoryAction.RENAME ->
                                                 "“${entry.beforeTitle.orEmpty()}” → “${entry.afterTitle.orEmpty()}”"
                                             DesktopPlaylistHistoryAction.REORDER -> "${entry.afterOrder.size} tracks reordered"
+                                            DesktopPlaylistHistoryAction.ADD -> "Added ${entry.tracks.size} tracks"
+                                            DesktopPlaylistHistoryAction.REMOVE -> "Removed ${entry.tracks.size} tracks"
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
