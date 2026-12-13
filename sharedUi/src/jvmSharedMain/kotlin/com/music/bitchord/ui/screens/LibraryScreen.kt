@@ -115,6 +115,7 @@ fun LibraryScreen(
     onShelfItemLongPress: (ShelfItem) -> Unit,
     onNewPlaylist: () -> Unit,
     onImportSpotifyPlaylist: (() -> Unit)? = null,
+    onImportPlaylistJson: (() -> Unit)? = null,
     /**
      * A shelf's "Show all" opens the full grid. Playlists also scroll horizontally
      * after the initial four-card viewport, like shelves on Home.
@@ -158,6 +159,7 @@ fun LibraryScreen(
             onShelfItemLongPress = onShelfItemLongPress,
             onNewPlaylist = onNewPlaylist,
             onImportSpotifyPlaylist = onImportSpotifyPlaylist,
+            onImportPlaylistJson = onImportPlaylistJson,
             replay = replay,
             onSignIn = onSignIn,
             onRetry = onRetry,
@@ -374,6 +376,7 @@ private fun PlaylistShelf(
     onItemLongPress: (ShelfItem) -> Unit,
     onNewPlaylist: () -> Unit,
     onImportSpotifyPlaylist: (() -> Unit)? = null,
+    onImportPlaylistJson: (() -> Unit)? = null,
     onShowAll: () -> Unit,
     pinnedPlaylists: List<String> = emptyList(),
 ) {
@@ -399,6 +402,15 @@ private fun PlaylistShelf(
                         subtitle = stringResource(Res.string.import_spotify_subtitle),
                         onClick = onImportSpotifyPlaylist,
                         logo = Res.drawable.spotify_logo,
+                        modifier = Modifier.width(cardWidth),
+                    )
+                }
+                if (onImportPlaylistJson != null) {
+                    NewShelfCard(
+                        icon = BitChordIcons.Download,
+                        label = "Import JSON",
+                        subtitle = "Restore a BitChord playlist backup",
+                        onClick = onImportPlaylistJson,
                         modifier = Modifier.width(cardWidth),
                     )
                 }
@@ -595,6 +607,7 @@ private fun DesktopTabbedLibrary(
     onShelfItemLongPress: (ShelfItem) -> Unit,
     onNewPlaylist: () -> Unit,
     onImportSpotifyPlaylist: (() -> Unit)?,
+    onImportPlaylistJson: (() -> Unit)?,
     replay: @Composable () -> Unit,
     onSignIn: () -> Unit,
     onRetry: () -> Unit,
@@ -775,6 +788,17 @@ private fun DesktopTabbedLibrary(
                             )
                         }
                     }
+                    if (onImportPlaylistJson != null) {
+                        item(key = "desktop-leading-json") {
+                            NewShelfCard(
+                                icon = BitChordIcons.Download,
+                                label = "Import JSON",
+                                subtitle = "Restore a BitChord playlist backup",
+                                onClick = onImportPlaylistJson,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
                 }
                 item(span = { GridItemSpan(maxLineSpan) }, key = "desktop-lib-signin") {
                     MessageState(
@@ -812,6 +836,17 @@ private fun DesktopTabbedLibrary(
                                     subtitle = stringResource(Res.string.import_spotify_subtitle),
                                     onClick = onImportSpotifyPlaylist,
                                     logo = Res.drawable.spotify_logo,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                        if (onImportPlaylistJson != null) {
+                            item(key = "desktop-leading-json") {
+                                NewShelfCard(
+                                    icon = BitChordIcons.Download,
+                                    label = "Import JSON",
+                                    subtitle = "Restore a BitChord playlist backup",
+                                    onClick = onImportPlaylistJson,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }

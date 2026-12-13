@@ -31,11 +31,12 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 
 ### Latest successful Windows portable run
 
-- **Workflow run:** [#49169032765](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49169032765)
-- **Commit tested:** `5c2bd4eb40f61699911cab6db9a66b847488e7c1`
-- **Result:** completed successfully. Windows desktop tests, app build, native/runtime checks, portable ZIP packaging, in-place update helper test, and artifact upload all passed.
-- **Artifact:** `BitChord-Custom-Portable-dev-test`, approximately 279 MB (279,117,594 bytes), artifact ID `16699262647`. It expires on 2026-12-20.
-- This is the first full green portable workflow for the unavailable-track detector code and the Song legacy-constructor compatibility fix. It does not yet include the playlist-statistics header UI change being developed now.
+- **Workflow run:** [#49178323427](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49178323427)
+- **Commit tested:** \`e068e2d02cec3b6496667d757550c9e7d5699c1e\`
+- **Result:** completed successfully. All 12 workflow steps passed: Windows desktop tests, portable app build, Automix native/runtime checks, ZIP packaging, in-place update helper test, and artifact upload.
+- **Artifact:** \`BitChord-Custom-Portable-dev-test\`, 279,131,063 bytes (about 279 MB), artifact ID \`16703462969\`. It expires on 2026-12-20.
+- This build includes the compact playlist-statistics header and quick scrollbar-track page jumps. Both are CI-tested; manual validation by the user is still pending.
+- The JSON local-restore feature below is newer than this successful run; its CI is pending until the next workflow completes.
 
 ### Earlier failing runs (historical)
 
@@ -63,7 +64,10 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 
 ### Current immediate next action
 
-Finish the compact inline playlist-statistics header layout described above, run the focused desktop tests and full Windows Portable ZIP workflow, then move to the next approved feature. Latest successful baseline is commit `5c2bd4e` / workflow #49169032765 with a ~279 MB artifact.
+Run the Windows Portable ZIP workflow for the new BitChord JSON import commit and fix any failure before stacking another feature. The importer offers a native JSON file picker and reconstructs a validated BitChord backup as a new local \`On device\` playlist. It preserves order, repeated entries and their \`setVideoId\` identities, artist credits, availability, and the exported local/playback metadata. Focused round-trip and malformed-file tests are included; CI and manual file-picker validation are pending.
+
+After that build is green, continue with large-playlist search completeness/status, then decide account-side restore behavior as a separate, explicitly verified step.
+
 
 ## 4. Approved feature scope and progress
 
@@ -85,7 +89,7 @@ Status labels:
 | Group actions and context menus | Implemented in branch | Play, queue, download, add selection to playlist, and other applicable actions. Must skip unavailable tracks safely. |
 | Drag tracks into playlists from other screens | Partial | Drag/drop from search, Home, artist views/discographies/top songs, library and playlists has been added, including selections. Current transfer action is explicitly `Copy`; it adds to the destination. It is **not yet a confirmed transactional move** that also removes from the source. |
 | Draggable scrollbar | Implemented in branch | Dragging the thumb and middle-button auto-scroll exist. |
-| Click scrollbar track to move about one screen | Needs verification / likely missing | Do not mark complete until the track-click/page-jump behavior is inspected and tested. |
+| Click scrollbar track to move about one screen | Implemented; CI green | Quick primary-button clicks outside the thumb page by roughly one viewport. Thumb dragging and middle-button autoscroll remain available. Manual Windows validation is pending. |
 
 ### B. The eight additional feature groups explicitly approved by the user
 
@@ -94,7 +98,7 @@ Status labels:
 | Playlist change history | Partial | History infrastructure records rename/reorder/add/remove and supports Undo. Improve/verify the details of which tracks changed, coverage of playlist mutations, and immediate user-facing Undo notification. |
 | Unavailable-track detector | Partial | Parser detects YouTube's greyed-out/unavailable marker and can recover playlist entry identifiers from the removal endpoint. UI marks unavailable tracks and disables unsupported actions; removal stays available. Availability is persisted and included in JSON/CSV. **Matching replacement suggestions and a user-controlled replace flow are not implemented.** |
 | Undo actions | Partial | Undo for supported history actions exists. Verify safety for conflicts, collisions, and partial server failures; improve notification/feedback. |
-| Export and backup | Partial | JSON and CSV playlist export exist. JSON import/restore and reconstruction of playlists are not confirmed implemented. A playlist backup is metadata/playlist structure, not a backup of downloaded audio files. |
+| Export and backup | Partial | JSON and CSV export exist. Local restore from BitChord JSON v1 now validates the app/schema/count/entry positions and reconstructs the exported Song metadata in a new On device playlist. It does not back up audio files or recreate a remote YouTube Music playlist. CI and manual testing for the new importer are pending. |
 | Duplicate-track finder | Implemented in branch | Duplicate grouping and a dialog to choose entries to remove exist; tests are present. Verify behavior with repeated songs that have distinct playlist-entry IDs. |
 | Drag/move tracks between playlists | Partial | Adding/copying to a destination exists. Safe move semantics (add destination successfully, then remove source, with recovery if either operation fails) remain to be implemented or explicitly resolved with the user. |
 | Optional playlist statistics | In progress — layout being corrected | The requested placement is a compact, always-visible summary on the **right side of the playlist header**, in the empty space beside the title/actions area. It is not a new right sidebar and must not replace or occupy the existing Now Playing / Lyrics / Artist / Credits / Queue sidebar. Show lightweight counts (tracks, duration, artists), animated hover feedback, and be truthful when only loaded pages are counted. The older dedicated statistics sidebar and overflow-menu entry are being removed. |
@@ -169,7 +173,7 @@ Do not invent extra feature scope while finishing the approved list.
 
 1. Implement and validate the compact playlist-statistics summary in the header's right-hand empty space, then confirm the Windows workflow for that change. The latest baseline commit `5c2bd4e` has a fully green Windows portable ZIP run.
 2. Finish scrollbar track-click/page-jump behavior and verify the statistics panel presentation/on-demand behavior.
-3. Complete large-playlist search behavior and JSON import/restore.
+3. Complete large-playlist search behavior. Local BitChord JSON restore is implemented on the branch (CI pending); remote YouTube Music playlist reconstruction remains a separate follow-up.
 4. Finish history detail/Undo feedback and strengthen failure/conflict tests.
 5. Decide and implement safe cross-playlist **move** semantics (not just copy).
 6. Implement unavailable-track replacement candidates and a manual user-confirmed replacement flow.
@@ -184,7 +188,7 @@ Keep work incremental. If an intermediate feature is ready but the overall build
 
 The user can start the next chat with:
 
-> Continue my BitChord fork project. First read `PROJECT_HANDOFF.md` from the branch `test/integrated-windows-build` in `mYagoSec/BitChord-Desktop-Revived-Fork`. Then refresh the actual branch HEAD, PR #11 and latest Windows Actions run because this handoff is a snapshot. Start with the currently documented compiler failure before adding another feature. Keep the work Windows-portable-only, incremental, and do not merge into `custom` or touch upstream without my approval. Update this handoff after each meaningful change so another chat can resume.
+> Continue my BitChord fork project. First read `PROJECT_HANDOFF.md` from the branch `test/integrated-windows-build` in `mYagoSec/BitChord-Desktop-Revived-Fork`. Then refresh the actual branch HEAD, PR #11 and latest Windows Actions run because this handoff is a snapshot. Resolve any failure in the current JSON local-restore commit before adding another feature. Keep the work Windows-portable-only, incremental, and do not merge into `custom` or touch upstream without my approval. Update this handoff after each meaningful change so another chat can resume.
 
 **Important limitation:** a new chat can resume reliably from committed code + this handoff + fresh GitHub checks, but it cannot recover uncommitted edits, a tool call that never completed, or private intermediate reasoning from a previous chat. Work is not running in the background just because a response was being generated. Commits and already-started GitHub Actions runs do persist independently. Make a commit or update this file before switching chats whenever possible.
 

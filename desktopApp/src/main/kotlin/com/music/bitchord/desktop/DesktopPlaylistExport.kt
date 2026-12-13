@@ -1,7 +1,10 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.data.model.ArtistRef
+import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.Song
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.awt.FileDialog
@@ -19,53 +22,62 @@ internal object DesktopPlaylistExport {
     }
 
     private val json = Json {
+        ignoreUnknownKeys = true
         prettyPrint = true
         encodeDefaults = true
     }
 
+    private const val APP_ID = "bitchord-custom"
+    private const val SCHEMA_VERSION = 1
+
+    data class ImportedPlaylist(
+        val title: String,
+        val songs: List<Song>,
+    )
+
     @Serializable
     private data class ExportFile(
-        val app: String = "bitchord-custom",
-        val schemaVersion: Int = 1,
-        val exportedAt: String,
-        val playlistId: String,
-        val title: String,
-        val trackCount: Int,
-        val tracks: List<ExportTrack>,
+        val app: String = APP_ID,
+        val schemaVersion: Int = SCHEMA_VERSION,
+        val exportedAt: String = "",
+        val playlistId: String = "",
+        val title: String = "",
+        val trackCount: Int = -1,
+        val tracks: List<ExportTrack> = emptyList(),
     )
 
     @Serializable
     private data class ExportArtist(
         val name: String,
-        val browseId: String?,
+        val browseId: String? = null,
     )
 
     @Serializable
     private data class ExportTrack(
         val position: Int,
         val videoId: String,
-        val setVideoId: String?,
-        val title: String,
-        val artist: String,
-        val artists: List<ExportArtist>,
-        val thumbnailUrl: String?,
-        val durationText: String?,
-        val artistId: String?,
-        val albumId: String?,
-        val albumName: String?,
-        val isVideo: Boolean,
-        val isVideoOrigin: Boolean,
-        val isAvailable: Boolean,
-        val isExplicit: Boolean?,
-        val sourceQuality: String?,
-        val localUri: String?,
-        val localPath: String?,
-        val downloadFormat: String?,
-        val localDateAddedSeconds: Long?,
-        val localDateModifiedSeconds: Long?,
-        val playbackSource: String?,
-        val playbackSourceType: String?,
-        val playbackSourceId: String?,
+        val setVideoId: String? = null,
+        val title: String = "",
+        val artist: String = "",
+        val artists: List<ExportArtist> = emptyList(),
+        val thumbnailUrl: String? = null,
+        val durationText: String? = null,
+        val artistId: String? = null,
+        val albumId: String? = null,
+        val albumName: String? = null,
+        val isVideo: Boolean = false,
+        val isVideoOrigin: Boolean? = null,
+        val isAvailable: Boolean = true,
+        val isExplicit: Boolean? = null,
+        val sourceQuality: String? = null,
+        val localUri: String? = null,
+        val localPath: String? = null,
+        val downloadFormat: String? = null,
+        val localDateAddedSeconds: Long? = null,
+        val localDateModifiedSeconds: Long? = null,
+        val playbackSource: String? = null,
+        val playbackSourceType: String? = null,
+        val playbackSourceId: String? = null,
     )
 
     fun encodeJson(
@@ -112,6 +124,61 @@ internal object DesktopPlaylistExport {
             ),
         )
     }
+
+    /**
+     * Decodes a BitChord playlist backup without changing its order or collapsing repeated songs.
+     * Validation happens before any local playlist state is written.
+     */
+    fun decodeJson(content: String): ImportedPlaylist {
+        val backup = json.decodeFromString<ExportFile>(content)
+        require(backup.app == APP_ID) { "This is not a BitChord playlist backup." }
+        require(backup.schemaVersion == SCHEMA_VERSION) {
+            "Unsupported BitChord backup version: \${backup.schemaVersion}."
+        }
+        require(backup.playlistId.isNotBlank()) { "The backup is missing its playlist ID." }
+        require(backup.title.isNotBlank()) { "The backup is missing its playlist title." }
+        require(backup.trackCount == backup.tracks.size) {
+            "The backup track count does not match its track data."
+        }
+
+        val orderedTracks = backup.tracks.sortedBy(ExportTrack::position)
+        require(orderedTracks.map(ExportTrack::position) == (1..backup.trackCount).toList()) {
+            "The backup has missing or duplicate track positions."
+        }
+
+        val songs = orderedTracks.mapIndexed { index, track ->
+            require(track.videoId.isNotBlank()) { "Track \${index + 1} is missing its video or local ID." }
+            Song(
+                videoId = track.videoId,
+                title = track.title,
+                artist = track.artist,
+                thumbnailUrl = track.thumbnailUrl,
+                durationText = track.durationText,
+                artistId = track.artistId,
+                artists = track.artists.map { ArtistRef(it.name, it.browseId) },
+                albumId = track.albumId,
+                albumName = track.albumName,
+                isVideo = track.isVideo,
+                isVideoOrigin = track.isVideoOrigin ?: track.isVideo,
+                setVideoId = track.setVideoId,
+                localUri = track.localUri,
+                downloadFormat = track.downloadFormat,
+                localPath = track.localPath,
+                localDateAddedSeconds = track.localDateAddedSeconds,
+                localDateModifiedSeconds = track.localDateModifiedSeconds,
+                sourceQuality = track.sourceQuality,
+                isExplicit = track.isExplicit,
+                playbackSource = track.playbackSource,
+                playbackSourceType = track.playbackSourceType?.let(PlaybackSourceType::valueOf),
+                playbackSourceId = track.playbackSourceId,
+                isAvailable = track.isAvailable,
+            )
+        }
+        return ImportedPlaylist(title = backup.title, songs = songs)
+    }
+
+    fun readJson(source: Path): ImportedPlaylist =
+        decodeJson(Files.readString(source))
 
     fun encodeCsv(songs: List<Song>): String = buildString {
         val headers = listOf(
@@ -171,6 +238,24 @@ internal object DesktopPlaylistExport {
             Format.CSV -> encodeCsv(songs)
         }
         Files.writeString(target, content)
+    }
+
+    /** Uses the native Windows Open dialog and returns null when the user cancels. */
+    fun chooseJsonSource(): Path? {
+        val owner = Frame.getFrames().firstOrNull { it.isDisplayable && it.isActive }
+            ?: Frame.getFrames().firstOrNull { it.isDisplayable }
+        val temporaryOwner = owner == null
+        val parent = owner ?: Frame()
+        return try {
+            val dialog = FileDialog(parent, "Import BitChord playlist", FileDialog.LOAD)
+            dialog.setFilenameFilter { _, name -> name.endsWith(".json", ignoreCase = true) }
+            dialog.isVisible = true
+            val filename = dialog.file ?: return null
+            val directory = dialog.directory ?: return null
+            File(directory, filename).toPath()
+        } finally {
+            if (temporaryOwner) parent.dispose()
+        }
     }
 
     /** Uses the native Windows Save dialog and returns null when the user cancels. */

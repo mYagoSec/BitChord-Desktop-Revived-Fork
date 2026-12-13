@@ -4314,6 +4314,39 @@ internal fun BitChordDesktopApp(
 
     }
 
+    /** Restores a BitChord JSON backup as a separate local playlist. */
+    fun importBitChordPlaylistJson() {
+        val source = DesktopPlaylistExport.chooseJsonSource() ?: return
+        scope.launch {
+            val decoded = runCatching {
+                withContext(Dispatchers.IO) { DesktopPlaylistExport.readJson(source) }
+            }
+            if (decoded.isFailure) {
+                DesktopPlayerHost.showMessage(
+                    "Could not import playlist: \${decoded.exceptionOrNull()?.message ?: "Invalid backup file"}",
+                )
+                return@launch
+            }
+
+            val backup = decoded.getOrThrow()
+            val updatedPlaylists = playlists + DesktopPlaylist(title = backup.title, songs = backup.songs)
+            val saved = runCatching {
+                withContext(Dispatchers.IO) { persistence.savePlaylists(updatedPlaylists) }
+            }
+            if (saved.isFailure) {
+                DesktopPlayerHost.showMessage(
+                    "Could not save imported playlist: \${saved.exceptionOrNull()?.message ?: "Storage error"}",
+                )
+                return@launch
+            }
+
+            playlists = updatedPlaylists
+            DesktopPlayerHost.showMessage(
+                "Restored '\${backup.title}' with \${backup.songs.size} tracks to On device.",
+            )
+        }
+    }
+
     LaunchedEffect(destination, openedCollection?.browseId, openedArtist?.browseId, openedBrowse?.title) {
         DesktopSongSelection.clear()
     }
@@ -6379,6 +6412,7 @@ internal fun BitChordDesktopApp(
                             onShelfItemLongPress = { item -> if (item.videoId != null) openMenu(item.toSong()) },
                             onNewPlaylist = { overlays.playlistDialog = true },
                             onImportSpotifyPlaylist = { overlays.spotifyImport = true },
+                            onImportPlaylistJson = ::importBitChordPlaylistJson,
                             onShowAll = { shelf -> libraryShowAll = shelf },
                             replay = {
                                 // The phone's wallet of Replay cards, or nothing until there is
