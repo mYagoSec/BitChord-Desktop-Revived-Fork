@@ -76,7 +76,7 @@ class DesktopPlaylistStatisticsTest {
     fun ignoresBlankIdsAndUnknownMetadata() {
         val songs = listOf(
             song("", "", albumName = ""),
-            song("track-one", " ", albumName = null),
+            song(" ", " ", albumName = null),
         )
 
         val result = buildDesktopPlaylistStatistics(songs, totalDurationSeconds = 0L)
