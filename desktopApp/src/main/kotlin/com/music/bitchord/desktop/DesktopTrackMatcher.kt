@@ -2,6 +2,7 @@ package com.music.bitchord.desktop
 
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.durationMillis
+import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.abs
 
@@ -44,7 +45,7 @@ internal object DesktopTrackMatcher {
 
     /** The first credited artist — who a catalogue is most likely to file the track under. */
     internal fun primaryArtist(artist: String): String =
-        artist.lowercase(Locale.ROOT).split(ARTIST_SEPARATOR).firstOrNull()?.trim().orEmpty()
+        normalizeForMatch(artist).split(ARTIST_SEPARATOR).firstOrNull()?.trim().orEmpty()
 
     private fun score(candidate: Song, target: Song): Int? {
         val wanted = parseTitle(target.title, target.artist)
@@ -82,7 +83,7 @@ internal object DesktopTrackMatcher {
     /** A title split into its core words and the qualifiers around them. */
     internal fun parseTitle(raw: String, artist: String = ""): TitleParts {
         val versions = sortedSetOf<String>()
-        var text = raw.lowercase(Locale.ROOT).replace("&", " and ")
+        var text = normalizeForMatch(raw).replace("&", " and ")
 
         // Bracketed asides, innermost first: (From "Awarapan 2"), [Official Audio], (Live at
         // Wembley).
@@ -140,7 +141,7 @@ internal object DesktopTrackMatcher {
         if (artist.isBlank()) return false
         val words = text.split(WORD_SEPARATOR).map { it.replace(NON_ALNUM, "") }.filter { it.isNotEmpty() }
         if (words.isEmpty()) return false
-        val credited = artist.lowercase(Locale.ROOT).split(WORD_SEPARATOR)
+        val credited = normalizeForMatch(artist).split(WORD_SEPARATOR)
             .map { it.replace(NON_ALNUM, "") }
             .filter { it.isNotEmpty() }
             .toSet()
@@ -148,7 +149,7 @@ internal object DesktopTrackMatcher {
     }
 
     private fun artistNames(value: String): Set<List<String>> {
-        val normalized = value.lowercase(Locale.ROOT).trim()
+        val normalized = normalizeForMatch(value).trim()
         if (normalized.isUnknownArtist()) return emptySet()
         return normalized
             .split(ARTIST_SEPARATOR)
@@ -172,6 +173,12 @@ internal object DesktopTrackMatcher {
             (0..outer.size - inner.size).any { start ->
                 outer.subList(start, start + inner.size) == inner
             }
+
+    private fun normalizeForMatch(value: String): String =
+        Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+            .replace(COMBINING_MARKS, "")
+
+    private val COMBINING_MARKS = Regex("""\p{M}+""")
 
     private const val BRACKET_PASSES = 3
     private const val DASH_PASSES = 3

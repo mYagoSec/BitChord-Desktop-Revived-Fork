@@ -2092,7 +2092,7 @@ internal fun BitChordDesktopApp(
                 }
                 .onFailure { failure ->
                     DesktopTrackLog.log("playlist: drag-add failed for $browseId: ${failure.message}")
-                    DesktopPlayerHost.showMessage("Could not add songs to ${playlist.title}")
+                    DesktopPlayerHost.showMessage("Could not add to ${playlist.title}: ${failure.message ?: "YouTube Music refused the edit"}")
                 }
         }
     }
