@@ -184,7 +184,7 @@ class DesktopPlaylistDownloadsTest {
             playlist = true,
             songs = listOf(
                 song("a", artist = "A & B|feat. C", localUri = "file:///music/BitChord/A & B.flac"),
-                song("b", localPath = "/home/x/Music/BitChord/Track b.m4a"),
+                song("b", localPath = "/home/x/Music/BitChord/Track b.m4a").copy(isAvailable = false),
             ),
             createdAt = 1700000000000,
             updatedAt = 1700000100000,
@@ -193,6 +193,37 @@ class DesktopPlaylistDownloadsTest {
         val decoded = decodeRecord(record.toPreferenceLine())
 
         assertEquals(record, decoded)
+        assertFalse(decoded!!.songs[1].isAvailable)
+    }
+
+    @Test
+    fun `unavailable tracks are excluded from download requests and progress`() {
+        val snapshot = listOf(
+            song("saved"),
+            song("unavailable").copy(isAvailable = false),
+        )
+
+        assertEquals(
+            listOf("saved"),
+            tracksMissingOffline(snapshot, downloadedIds = emptySet(), activeIds = emptySet()).map { it.videoId },
+        )
+        val progress = offlineProgress(snapshot, downloadedIds = setOf("saved"), activeIds = emptySet())
+        assertEquals(1, progress.total)
+        assertEquals(1, progress.done)
+        assertTrue(progress.complete)
+    }
+
+    @Test
+    fun `a collection with no available tracks is not marked as downloaded`() {
+        val progress = offlineProgress(
+            listOf(song("unavailable").copy(isAvailable = false)),
+            downloadedIds = emptySet(),
+            activeIds = emptySet(),
+        )
+
+        assertEquals(0, progress.total)
+        assertEquals(0f, progress.fraction)
+        assertFalse(progress.complete)
     }
 
     @Test

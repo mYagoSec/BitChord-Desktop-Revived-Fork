@@ -191,7 +191,7 @@ internal fun tracksMissingOffline(
     downloadedIds: Set<String>,
     activeIds: Set<String>,
 ): List<Song> = snapshot.filter { song ->
-    song.localUri == null && song.localPath == null &&
+    song.isAvailable && song.localUri == null && song.localPath == null &&
         song.videoId !in downloadedIds && song.videoId !in activeIds
 }
 
@@ -230,7 +230,7 @@ data class DesktopPlaylistDownloadProgress(
     val active: Int,
 ) {
     /** Nothing left to ask for: every song the record holds is on disk. */
-    val complete: Boolean get() = done >= total
+    val complete: Boolean get() = total > 0 && done >= total
     /** Asked for and not finished — the row shows its progress, not a still state. */
     val downloading: Boolean get() = active > 0 && !complete
 }
@@ -240,12 +240,13 @@ internal fun offlineProgress(
     downloadedIds: Set<String>,
     activeIds: Set<String>,
 ): DesktopPlaylistDownloadProgress {
-    val done = snapshot.count { song ->
+    val available = snapshot.filter(Song::isAvailable)
+    val done = available.count { song ->
         song.localUri != null || song.localPath != null || song.videoId in downloadedIds
     }
-    val active = snapshot.count { it.videoId in activeIds && it.localUri == null && it.localPath == null }
+    val active = available.count { it.videoId in activeIds && it.localUri == null && it.localPath == null }
     return DesktopPlaylistDownloadProgress(
-        total = snapshot.size,
+        total = available.size,
         done = done,
         active = active,
     )
@@ -309,6 +310,7 @@ private fun encodeSongLine(song: Song): String = listOf(
     song.localDateModifiedSeconds?.toString().orEmpty(),
     song.sourceQuality.orEmpty(),
     song.isExplicit?.toString().orEmpty(),
+    song.isAvailable.toString(),
 ).joinToString("|", transform = ::encode)
 
 private fun decodeSongLine(value: String): Song? {
@@ -334,6 +336,7 @@ private fun decodeSongLine(value: String): Song? {
         localDateModifiedSeconds = fields.getOrNull(15)?.toLongOrNull(),
         sourceQuality = fields.getOrNull(16)?.ifBlank { null },
         isExplicit = fields.getOrNull(17)?.toBooleanStrictOrNull(),
+        isAvailable = fields.getOrNull(18)?.toBooleanStrictOrNull() ?: true,
     )
 }
 

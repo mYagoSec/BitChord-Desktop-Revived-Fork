@@ -17,7 +17,7 @@ class DesktopPlaylistExportTest {
             setVideoId = "entry-one",
             artists = listOf(ArtistRef("Artist", "UC-artist")),
         )
-        val second = first.copy(title = "Second occurrence", setVideoId = "entry-two")
+        val second = first.copy(title = "Second occurrence", setVideoId = "entry-two", isAvailable = false)
 
         val json = DesktopPlaylistExport.encodeJson(
             playlistId = "VLplaylist",
@@ -30,6 +30,8 @@ class DesktopPlaylistExportTest {
         assertTrue(json.indexOf("\"title\": \"First\"") < json.indexOf("\"title\": \"Second occurrence\""))
         assertTrue(json.contains("\"setVideoId\": \"entry-one\""))
         assertTrue(json.contains("\"setVideoId\": \"entry-two\""))
+        assertTrue(json.contains("\"isAvailable\": true"))
+        assertTrue(json.contains("\"isAvailable\": false"))
         assertTrue(json.contains("\"browseId\": \"UC-artist\""))
         assertTrue(json.contains("\"exportedAt\": \"2026-12-13T12:00:00Z\""))
     }
@@ -49,6 +51,7 @@ class DesktopPlaylistExportTest {
         assertTrue(csv.contains("\"A \"\"quoted\"\", title\nwith another line\""))
         assertTrue(csv.contains("\"Artist, featured\""))
         assertTrue(csv.contains("\"entry-id\""))
+        assertTrue(csv.contains("\"isAvailable\""))
         assertEquals(2, csv.split("\r\n").size - 1)
     }
 

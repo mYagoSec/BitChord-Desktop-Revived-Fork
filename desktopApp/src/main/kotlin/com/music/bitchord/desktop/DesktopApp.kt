@@ -9526,6 +9526,7 @@ private fun DesktopCollectionPage(
     var reorderError by remember(collection.browseId) { mutableStateOf<String?>(null) }
     val songs = reorderSongs ?: collection.songs
     val selectedTracks = DesktopSongSelection.selectedSongs
+    val playableSelectedTracks = selectedTracks.filter(Song::isAvailable)
     LaunchedEffect(collection.browseId, collection.songs, collection.continuation, loadingMore) {
         DesktopSongSelection.includeLoadedPage(
             collection.songs,
@@ -9886,7 +9887,9 @@ private fun DesktopCollectionPage(
         }
     }
     val pinnedIds by DesktopAppUiHost.pinnedPlaylists.collectAsState()
-    val playableSongs = remember(songs) { songs.filter { it.unresolvedSpotifyTrack() == null } }
+    val playableSongs = remember(songs) {
+        songs.filter { it.isAvailable && it.unresolvedSpotifyTrack() == null }
+    }
     // A saved YouTube playlist/album can be toggled from its overflow. Spotify playlists
     // have no YouTube library state and are never rated against a Spotify identifier.
     var libraryState by remember(collection.browseId) {
@@ -10172,13 +10175,13 @@ private fun DesktopCollectionPage(
                                     DesktopCircleButton(
                                         BitChordIcons.Shuffle,
                                         DesktopStrings["shuffle", "Shuffle"],
-                                        onClick = { onShuffle(songs) },
+                                        onClick = { if (playableSongs.isNotEmpty()) onShuffle(playableSongs) },
                                         size = buttonSize,
                                     )
                                     DesktopPlayPill(
                                         label = DesktopStrings["play", "Play"],
                                         onClick = {
-                                            val visibleSongs = shownSongs.map { it.value }
+                                            val visibleSongs = shownSongs.map { it.value }.filter(Song::isAvailable)
                                             if (visibleSongs.isNotEmpty()) onPlaySongs(visibleSongs, 0)
                                         },
                                         iconOnly = !compactCollectionHeader,
@@ -10512,24 +10515,43 @@ private fun DesktopCollectionPage(
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(1f),
                         )
-                        DesktopToolbarButton(onClick = { onPlaySongs(selectedTracks, 0) }, size = 32.dp) {
+                        DesktopToolbarButton(
+                            onClick = { onPlaySongs(playableSelectedTracks, 0) },
+                            enabled = playableSelectedTracks.isNotEmpty(),
+                            size = 32.dp,
+                        ) {
                             Icon(DesktopIcons.Player.Play, "Play selected songs", tint = DesktopForeground, modifier = Modifier.size(17.dp))
                         }
-                        DesktopToolbarButton(onClick = { onQueueSongs(selectedTracks, true) }, size = 32.dp) {
+                        DesktopToolbarButton(
+                            onClick = { onQueueSongs(playableSelectedTracks, true) },
+                            enabled = playableSelectedTracks.isNotEmpty(),
+                            size = 32.dp,
+                        ) {
                             Icon(DesktopIcons.Actions.PlayNext, "Play selected songs next", tint = DesktopForeground, modifier = Modifier.size(17.dp))
                         }
-                        DesktopToolbarButton(onClick = { onQueueSongs(selectedTracks, false) }, size = 32.dp) {
+                        DesktopToolbarButton(
+                            onClick = { onQueueSongs(playableSelectedTracks, false) },
+                            enabled = playableSelectedTracks.isNotEmpty(),
+                            size = 32.dp,
+                        ) {
                             Icon(DesktopIcons.Player.Queue, "Add selected songs to queue", tint = DesktopForeground, modifier = Modifier.size(17.dp))
                         }
-                        DesktopToolbarButton(onClick = { onAddSongsToPlaylist(selectedTracks) }, size = 32.dp) {
+                        DesktopToolbarButton(
+                            onClick = { onAddSongsToPlaylist(playableSelectedTracks) },
+                            enabled = playableSelectedTracks.isNotEmpty(),
+                            size = 32.dp,
+                        ) {
                             Icon(DesktopIcons.Actions.AddToPlaylist, "Add selected songs to a playlist", tint = DesktopForeground, modifier = Modifier.size(17.dp))
                         }
                         DesktopToolbarButton(
                             onClick = {
-                                selectedTracks
+                                playableSelectedTracks
                                     .filter { DesktopSearchClient.isVideoId(it.videoId) && it.unresolvedSpotifyTrack() == null }
                                     .distinctBy(Song::videoId)
                                     .forEach(onDownload)
+                            },
+                            enabled = playableSelectedTracks.any {
+                                DesktopSearchClient.isVideoId(it.videoId) && it.unresolvedSpotifyTrack() == null
                             },
                             size = 32.dp,
                         ) {
@@ -10557,12 +10579,28 @@ private fun DesktopCollectionPage(
                     song = song,
                     collectionType = collection.type,
                     liked = song.videoId in likedIds,
-                    onClick = { _ -> onPlaySongs(shownSongs.map { it.value }, position) },
-                    // Spotify placeholder ids cannot be liked, added or downloaded through
-                    // YouTube Music. Those actions appear once a track has been matched.
-                    onToggleLike = onToggleLike.takeUnless { reorderMode || song.unresolvedSpotifyTrack() != null },
-                    onDownload = onDownload.takeUnless { reorderMode || song.unresolvedSpotifyTrack() != null },
-                    onAddToPlaylist = onAddToPlaylist.takeUnless { reorderMode || song.unresolvedSpotifyTrack() != null },
+                    onClick = { _ ->
+                        val availableRows = shownSongs.map { it.value }.filter(Song::isAvailable)
+                        val startAt = availableRows.indexOf(song)
+                        if (startAt >= 0) {
+                            onPlaySongs(availableRows, startAt)
+                        } else {
+                            DesktopPlayerHost.showMessage(
+                                DesktopStrings["playlist_track_unavailable", "This track is unavailable"],
+                            )
+                        }
+                    },
+                    // Unavailable rows keep their playlist-removal action, but cannot be
+                    // liked, downloaded, or added to another playlist.
+                    onToggleLike = onToggleLike.takeUnless {
+                        reorderMode || !song.isAvailable || song.unresolvedSpotifyTrack() != null
+                    },
+                    onDownload = onDownload.takeUnless {
+                        reorderMode || !song.isAvailable || song.unresolvedSpotifyTrack() != null
+                    },
+                    onAddToPlaylist = onAddToPlaylist.takeUnless {
+                        reorderMode || !song.isAvailable || song.unresolvedSpotifyTrack() != null
+                    },
                     downloaded = song.videoId in downloadedIds,
                     downloadInProgress = song.videoId in downloadInProgress,
                     number = if (sortMode == "default") index + 1 else position + 1,
@@ -10814,14 +10852,26 @@ private fun DesktopCollectionSongRow(
             )
             Spacer(Modifier.width(12.dp))
         }
-        Text(
-            song.title,
+        Column(
             Modifier.weight(0.42f),
-            color = if (nowPlaying) DesktopForeground else DesktopForeground.copy(alpha = 0.75f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            fontWeight = FontWeight.Medium,
-        )
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(
+                song.title,
+                color = if (nowPlaying) DesktopForeground else DesktopForeground.copy(alpha = 0.75f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontWeight = FontWeight.Medium,
+            )
+            if (!song.isAvailable) {
+                Text(
+                    DesktopStrings["playlist_track_unavailable", "Unavailable"],
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                )
+            }
+        }
         Text(
             song.artist,
             Modifier.weight(0.20f).padding(horizontal = 8.dp),
