@@ -2041,6 +2041,51 @@ internal fun BitChordDesktopApp(
         }
     }
 
+    /** Adds dragged tracks to an account playlist without collapsing duplicate entries. */
+    fun addSongsToAccountPlaylist(playlist: ShelfItem, droppedSongs: List<Song>) {
+        val browseId = playlist.browseId ?: return
+        val videoIds = droppedSongs.map(Song::videoId).filter(DesktopSearchClient::isVideoId)
+        if (videoIds.isEmpty()) {
+            DesktopPlayerHost.showMessage("Only YouTube Music tracks can be added to an account playlist")
+            return
+        }
+        if (deferUntilLibraryRestored { addSongsToAccountPlaylist(playlist, droppedSongs) }) return
+        DesktopPlayerHost.showMessage("Adding ${videoIds.size} songs to ${playlist.title}…")
+        scope.launch {
+            DesktopSearchClient.addToPlaylist(browseId.removePrefix("VL"), videoIds)
+                .onSuccess {
+                    libraryStale = true
+                    DesktopPlayerHost.showMessage("Added ${videoIds.size} songs to ${playlist.title}")
+                    if (openedCollection?.browseId == browseId) {
+                        DesktopSearchClient.browse(browseId)
+                            .onSuccess { updated ->
+                                if (openedCollection?.browseId == browseId) openedCollection = updated
+                            }
+                    }
+                }
+                .onFailure { failure ->
+                    DesktopTrackLog.log("playlist: drag-add failed for $browseId: ${failure.message}")
+                    DesktopPlayerHost.showMessage("Could not add songs to ${playlist.title}")
+                }
+        }
+    }
+
+    /** Local playlists retain the full Song records and allow intentional duplicate tracks. */
+    fun addSongsToLocalPlaylist(playlist: DesktopPlaylist, droppedSongs: List<Song>) {
+        if (droppedSongs.isEmpty()) return
+        if (deferUntilLibraryRestored { addSongsToLocalPlaylist(playlist, droppedSongs) }) return
+        val updatedPlaylists = playlists.map { current ->
+            if (current.id == playlist.id) current.copy(songs = current.songs + droppedSongs) else current
+        }
+        playlists = updatedPlaylists
+        persistence.savePlaylists(updatedPlaylists)
+        val open = openedCollection
+        if (open?.browseId == playlist.id) {
+            openedCollection = open.copy(songs = open.songs + droppedSongs, continuation = null)
+        }
+        DesktopPlayerHost.showMessage("Added ${droppedSongs.size} songs to ${playlist.title}")
+    }
+
     playbackEngine = playbackService.engine
     // Party reconciliation stays alive in tray/PiP; there is never a second PartySync on restore.
     val partySync = playbackService.partySync
@@ -4511,6 +4556,8 @@ internal fun BitChordDesktopApp(
                             dismissDrawer()
                             openPlaylist(it)
                         },
+                        onDropAccountPlaylist = ::addSongsToAccountPlaylist,
+                        onDropLocalPlaylist = ::addSongsToLocalPlaylist,
                         onOpenSettings = {
                             dismissDrawer()
                             openSettings()
@@ -6495,6 +6542,8 @@ private fun DesktopSidebar(
     onDestinationSelected: (DesktopDestination) -> Unit,
     onOpenAccountPlaylist: (ShelfItem) -> Unit,
     onOpenLocalPlaylist: (DesktopPlaylist) -> Unit,
+    onDropAccountPlaylist: (ShelfItem, List<Song>) -> Unit,
+    onDropLocalPlaylist: (DesktopPlaylist, List<Song>) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val width by animateDpAsState(
@@ -6642,17 +6691,29 @@ private fun DesktopSidebar(
                 contentPadding = PaddingValues(bottom = 8.dp),
             ) {
                 items(accountPlaylists, key = { "account:${it.browseId}" }) { playlist ->
+                    var dropHovered by remember(playlist.browseId) { mutableStateOf(false) }
                     DesktopSidebarItem(
                         DesktopIcons.Actions.PlaylistPlay,
                         playlist.title,
                         !settingsOpen && openedCollectionId == playlist.browseId,
+                        modifier = Modifier.desktopSongDropTarget(
+                            onDrop = { dropped -> onDropAccountPlaylist(playlist, dropped) },
+                            onHoverChanged = { dropHovered = it },
+                        ),
+                        dropTargetHovered = dropHovered,
                     ) { onOpenAccountPlaylist(playlist) }
                 }
                 items(localPlaylists, key = { "local:${it.id}" }) { playlist ->
+                    var dropHovered by remember(playlist.id) { mutableStateOf(false) }
                     DesktopSidebarItem(
                         DesktopIcons.Actions.PlaylistPlay,
                         playlist.title,
                         !settingsOpen && openedCollectionId == playlist.id,
+                        modifier = Modifier.desktopSongDropTarget(
+                            onDrop = { dropped -> onDropLocalPlaylist(playlist, dropped) },
+                            onHoverChanged = { dropHovered = it },
+                        ),
+                        dropTargetHovered = dropHovered,
                     ) { onOpenLocalPlaylist(playlist) }
                 }
                 if (accountPlaylists.isEmpty() && localPlaylists.isEmpty()) {
@@ -6728,6 +6789,7 @@ private fun DesktopSidebarItem(
     collapsed: Boolean = false,
     logo: org.jetbrains.compose.resources.DrawableResource? = null,
     modifier: Modifier = Modifier,
+    dropTargetHovered: Boolean = false,
     onClick: () -> Unit,
 ) {
     val navShape = RoundedCornerShape(8.dp)
@@ -6778,9 +6840,18 @@ private fun DesktopSidebarItem(
         modifier
             .fillMaxWidth()
             .clip(navShape)
-            .background(if (selected) DesktopTheme.palette.navSelectedSurface else Color.Transparent)
-            .then(selectedRim)
-            .desktopHoverFill(alpha = if (selected) 0.035f else 0.075f)
+            .background(
+                when {
+                    dropTargetHovered -> DesktopTheme.palette.navAccent.copy(alpha = 0.22f)
+                    selected -> DesktopTheme.palette.navSelectedSurface
+                    else -> Color.Transparent
+                },
+            )
+            .then(
+                if (dropTargetHovered) Modifier.border(1.dp, DesktopTheme.palette.navAccent, navShape)
+                else selectedRim,
+            )
+            .desktopHoverFill(alpha = if (selected || dropTargetHovered) 0.035f else 0.075f)
             .clickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
