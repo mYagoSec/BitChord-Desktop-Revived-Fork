@@ -8489,6 +8489,7 @@ private fun DesktopHistoryPage(
                     downloaded = it.videoId in downloadedIds,
                     downloadInProgress = it.videoId in downloadInProgress,
                     menu = menu,
+                    selectionCandidates = history,
                 )
             }
         }
@@ -9042,13 +9043,54 @@ private fun DesktopLibrarySongContent(
                 gridItems(songs, key = Song::videoId) { song ->
                     val artworkHoverInteraction = remember { MutableInteractionSource() }
                     val artworkHovered by artworkHoverInteraction.collectIsHoveredAsState()
-                    Column(Modifier.fillMaxWidth().hoverable(artworkHoverInteraction).desktopNoHoverClickable { onSongClick(song) }) {
-                        DesktopArtwork(
-                            song.thumbnailUrl,
-                            Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)),
-                            hoverMode = ArtworkHoverMode.DARKEN_ONLY,
-                            hovered = artworkHovered,
+                    val selectionHooks = LocalDesktopSongSelectionHooks.current
+                    val selected = selectionHooks?.isSelected?.invoke(song) == true
+                    val selectionToggle = selectionHooks?.let { hooks ->
+                        { hooks.onSelect(song, songs, control = true, shift = false) }
+                    }
+                    val rowClick = if (selectionHooks != null) {
+                        Modifier.desktopSongSelectionClick(
+                            onPlay = { onSongClick(song) },
+                            onSelect = { control, shift -> selectionHooks.onSelect(song, songs, control, shift) },
                         )
+                    } else {
+                        Modifier.desktopNoHoverClickable { onSongClick(song) }
+                    }
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .then(LocalDesktopSongDragModifier.current(song))
+                            .hoverable(artworkHoverInteraction)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) DesktopTheme.palette.navSelectedSurface else Color.Transparent)
+                            .then(rowClick),
+                    ) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp))) {
+                            DesktopArtwork(
+                                song.thumbnailUrl,
+                                Modifier.fillMaxSize(),
+                                hoverMode = ArtworkHoverMode.DARKEN_ONLY,
+                                hovered = artworkHovered,
+                            )
+                            if (selectionToggle != null && (artworkHovered || selected)) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(8.dp)
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.5f))
+                                        .clickable(onClick = selectionToggle),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (selected) {
+                                        Icon(DesktopIcons.Actions.CheckCircle, "Selected", tint = DesktopAccent, modifier = Modifier.size(18.dp))
+                                    } else {
+                                        Box(Modifier.size(16.dp).border(1.4.dp, Color.White.copy(alpha = 0.9f), CircleShape))
+                                    }
+                                }
+                            }
+                        }
                         Spacer(Modifier.height(8.dp))
                         Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                         Text(song.artist, color = DesktopSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -9071,6 +9113,7 @@ private fun DesktopLibrarySongContent(
                     onToggleLike = null,
                     downloaded = song.localPath != null,
                     menu = menu,
+                    selectionCandidates = songs,
                 )
             }
         }
