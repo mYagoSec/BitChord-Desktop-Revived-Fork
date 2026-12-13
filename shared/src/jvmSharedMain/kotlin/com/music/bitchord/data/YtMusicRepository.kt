@@ -549,7 +549,7 @@ object YtMusicRepository {
      * Finishes syncing the liked collection into [LikeState], following
      * [firstToken] page by page until the feed runs dry.
      *
-     * Unlike [songsPaged]'s [MAX_PAGES], this is deliberately unbounded: it
+     * Unlike [itemsPaged]'s [MAX_PAGES], this is deliberately unbounded: it
      * seeds only video ids (not the full [Song]s), so syncing a long Liked
      * Music library stays cheap, and stopping at a page cap would leave every
      * liked track past that page reading as "not liked" — the very symptom
