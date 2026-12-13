@@ -157,6 +157,8 @@ data class Song(
         playbackSource: String? = null,
         playbackSourceType: PlaybackSourceType? = null,
         playbackSourceId: String? = null,
+        /** Availability is newer than this legacy constructor; retain it for mixed old/new callers. */
+        isAvailable: Boolean = true,
     ) : this(
         videoId = videoId,
         title = title,
@@ -183,6 +185,7 @@ data class Song(
         playbackSource = playbackSource,
         playbackSourceType = playbackSourceType,
         playbackSourceId = playbackSourceId,
+        isAvailable = isAvailable,
     )
 }
 

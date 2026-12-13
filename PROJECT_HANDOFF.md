@@ -12,8 +12,8 @@
 - **Integration target branch:** `custom`
 - **Integration PR:** [#11 — Integration: custom desktop build with isolated data and playback improvements](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/pull/11)
 - **Snapshot date:** 2026-12-13
-- **HEAD at snapshot time:** `15479a38a2f414b8b52ba7a11e7cf93a4479da92`
-- **Latest commit at snapshot time:** `fix(playlists): hide unsupported actions for unavailable tracks`
+- **HEAD before this update:** `db510af6ccf1f371a88969cd3b98bdaf7ced3462` (documentation-only handoff commit)
+- **Current code change:** `fix(models): preserve availability in legacy Song constructor` (refresh the actual branch HEAD on GitHub; this handoff is committed with that code change).
 
 The integration branch is intentionally separate from `custom`. PR #11 is open and draft. **Do not merge it** until the Windows build is green, the user has tested the portable ZIP, and the accepted requirements have been reviewed. Do not modify the upstream repository.
 
@@ -29,18 +29,23 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 
 ## 3. Current build / CI state — highest priority
 
-### Latest run failed
+### Last confirmed failing baseline
 
 - **Workflow run:** [#49167178755](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49167178755)
 - **Commit tested:** `15479a38a2f414b8b52ba7a11e7cf93a4479da92`
-- **Result:** failed, not merely pending.
-- **Failure step:** `Windows desktop tests`, during `:desktopApp:compileKotlin`.
-- **Important compiler errors:**
+- **Result:** failed during `Windows desktop tests` at `:desktopApp:compileKotlin`.
+- **Compiler errors were in:**
   - `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopPersistence.kt:289`
   - `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopPlaylistDownloads.kt:320`
-  - Calls are passing `fromAutoplay` and `isAvailable` together, but the compiler reports that neither available `Song` constructor accepts that exact combination. The log shows two competing constructor signatures: one includes `isAvailable` but not `fromAutoplay`; another includes `fromAutoplay` but not `isAvailable`.
-- **Effect:** the app build, native/runtime packaging checks, ZIP creation, updater exercise, and artifact upload were skipped. There is no new portable ZIP from this run.
-- **Next coding task:** inspect the model declarations and the two serialization/deserialization call sites; understand why the constructors disagree; make the smallest correct compatibility fix; add/update tests where appropriate; commit; rerun the Windows workflow. Do not guess at a model change without inspecting the actual declarations and call sites.
+- Both readers used the legacy `Song(fromAutoplay = ...)` secondary constructor and also supplied the newer `isAvailable` parameter. The secondary constructor did not yet accept that newer parameter.
+- **Effect:** build, packaging checks, ZIP creation, updater exercise, and upload were skipped. That run produced no ZIP.
+
+### Fix committed in the current branch update
+
+- The legacy `Song` secondary constructor now accepts optional `isAvailable: Boolean = true` and forwards it to the primary constructor. This keeps old call sites source-compatible and preserves the availability flag when legacy playlist/download rows are decoded.
+- Added a shared model regression test verifying that the legacy constructor maps `fromAutoplay = true` to `QueueTier.AUTOPLAY` and retains `isAvailable = false`.
+- **Workflow run #49168317281** was triggered by the preceding documentation-only commit `db510af6ccf1f371a88969cd3b98bdaf7ced3462`; it still used the code with the known constructor mismatch and was in progress when this fix was prepared. Do not count it as validation of this fix.
+- A new Windows workflow should be triggered for the fix commit. Refresh the branch HEAD and Actions runs; only report success when a run whose head SHA includes this code change completes successfully. No new ZIP is confirmed at this snapshot.
 
 ### Previous green run (older code only)
 
@@ -53,6 +58,10 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 - `.github/workflows/check.yml` was simplified to run the Windows Portable ZIP workflow only.
 - Intended sequence: Windows tests → build portable app → verify Automix native runtime/on-demand model packaging → package portable ZIP → exercise in-place portable updater → upload portable ZIP.
 - Do not claim a release ZIP exists until a successful run for the current HEAD (or its exact tested descendant) has uploaded the artifact.
+
+### Current immediate next action
+
+Refresh GitHub Actions for the newest branch HEAD and confirm the Windows portable workflow result for the constructor compatibility fix. Do not start another feature until that run has completed. If successful, continue with the scrollbar track-click/page-jump behavior; if failed, diagnose its exact first failing step.
 
 ## 4. Approved feature scope and progress
 
@@ -146,7 +155,7 @@ Do not invent extra feature scope while finishing the approved list.
 
 ## 8. Recommended execution order
 
-1. **Restore a green build first.** Fix the `Song` constructor mismatch in `DesktopPersistence.kt` and `DesktopPlaylistDownloads.kt`; run Windows tests and the full portable workflow.
+1. **Restore a green build first.** The `Song` legacy-constructor compatibility fix is now committed with a regression test; confirm the Windows workflow for that exact code commit. If it fails, inspect the new logs before changing anything else.
 2. Finish scrollbar track-click/page-jump behavior and verify the statistics panel presentation/on-demand behavior.
 3. Complete large-playlist search behavior and JSON import/restore.
 4. Finish history detail/Undo feedback and strengthen failure/conflict tests.
