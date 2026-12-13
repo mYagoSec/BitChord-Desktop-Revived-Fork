@@ -4323,7 +4323,7 @@ internal fun BitChordDesktopApp(
             }
             if (decoded.isFailure) {
                 DesktopPlayerHost.showMessage(
-                    "Could not import playlist: \${decoded.exceptionOrNull()?.message ?: "Invalid backup file"}",
+                    "Could not import playlist: ${decoded.exceptionOrNull()?.message ?: "Invalid backup file"}",
                 )
                 return@launch
             }
@@ -4335,14 +4335,14 @@ internal fun BitChordDesktopApp(
             }
             if (saved.isFailure) {
                 DesktopPlayerHost.showMessage(
-                    "Could not save imported playlist: \${saved.exceptionOrNull()?.message ?: "Storage error"}",
+                    "Could not save imported playlist: ${saved.exceptionOrNull()?.message ?: "Storage error"}",
                 )
                 return@launch
             }
 
             playlists = updatedPlaylists
             DesktopPlayerHost.showMessage(
-                "Restored '\${backup.title}' with \${backup.songs.size} tracks to On device.",
+                "Restored '${backup.title}' with ${backup.songs.size} tracks to On device.",
             )
         }
     }

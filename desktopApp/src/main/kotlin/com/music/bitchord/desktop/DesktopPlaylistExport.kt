@@ -133,7 +133,7 @@ internal object DesktopPlaylistExport {
         val backup = json.decodeFromString<ExportFile>(content)
         require(backup.app == APP_ID) { "This is not a BitChord playlist backup." }
         require(backup.schemaVersion == SCHEMA_VERSION) {
-            "Unsupported BitChord backup version: \${backup.schemaVersion}."
+            "Unsupported BitChord backup version: ${backup.schemaVersion}."
         }
         require(backup.playlistId.isNotBlank()) { "The backup is missing its playlist ID." }
         require(backup.title.isNotBlank()) { "The backup is missing its playlist title." }
@@ -147,7 +147,7 @@ internal object DesktopPlaylistExport {
         }
 
         val songs = orderedTracks.mapIndexed { index, track ->
-            require(track.videoId.isNotBlank()) { "Track \${index + 1} is missing its video or local ID." }
+            require(track.videoId.isNotBlank()) { "Track ${index + 1} is missing its video or local ID." }
             Song(
                 videoId = track.videoId,
                 title = track.title,
@@ -169,7 +169,7 @@ internal object DesktopPlaylistExport {
                 sourceQuality = track.sourceQuality,
                 isExplicit = track.isExplicit,
                 playbackSource = track.playbackSource,
-                playbackSourceType = track.playbackSourceType?.let(PlaybackSourceType::valueOf),
+                playbackSourceType = track.playbackSourceType?.let { PlaybackSourceType.valueOf(it) },
                 playbackSourceId = track.playbackSourceId,
                 isAvailable = track.isAvailable,
             )
