@@ -29,23 +29,25 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 
 ## 3. Current build / CI state — highest priority
 
-### Last confirmed failing baseline
+### Latest successful Windows portable run
 
-- **Workflow run:** [#49167178755](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49167178755)
-- **Commit tested:** `15479a38a2f414b8b52ba7a11e7cf93a4479da92`
-- **Result:** failed during `Windows desktop tests` at `:desktopApp:compileKotlin`.
-- **Compiler errors were in:**
-  - `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopPersistence.kt:289`
-  - `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopPlaylistDownloads.kt:320`
-- Both readers used the legacy `Song(fromAutoplay = ...)` secondary constructor and also supplied the newer `isAvailable` parameter. The secondary constructor did not yet accept that newer parameter.
-- **Effect:** build, packaging checks, ZIP creation, updater exercise, and upload were skipped. That run produced no ZIP.
+- **Workflow run:** [#49169032765](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49169032765)
+- **Commit tested:** `5c2bd4eb40f61699911cab6db9a66b847488e7c1`
+- **Result:** completed successfully. Windows desktop tests, app build, native/runtime checks, portable ZIP packaging, in-place update helper test, and artifact upload all passed.
+- **Artifact:** `BitChord-Custom-Portable-dev-test`, approximately 279 MB (279,117,594 bytes), artifact ID `16699262647`. It expires on 2026-12-20.
+- This is the first full green portable workflow for the unavailable-track detector code and the Song legacy-constructor compatibility fix. It does not yet include the playlist-statistics header UI change being developed now.
 
-### Fix committed in the current branch update
+### Earlier failing runs (historical)
 
-- The legacy `Song` secondary constructor now accepts optional `isAvailable: Boolean = true` and forwards it to the primary constructor. This keeps old call sites source-compatible and preserves the availability flag when legacy playlist/download rows are decoded.
-- Added a shared model regression test verifying that the legacy constructor maps `fromAutoplay = true` to `QueueTier.AUTOPLAY` and retains `isAvailable = false`.
-- **Workflow run #49168317281** was triggered by the preceding documentation-only commit `db510af6ccf1f371a88969cd3b98bdaf7ced3462`; it still used the code with the known constructor mismatch and was in progress when this fix was prepared. Do not count it as validation of this fix.
-- A new Windows workflow should be triggered for the fix commit. Refresh the branch HEAD and Actions runs; only report success when a run whose head SHA includes this code change completes successfully. No new ZIP is confirmed at this snapshot.
+- [Run #49167178755](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49167178755) failed at `:desktopApp:compileKotlin` due to the legacy `Song(fromAutoplay = ...)` constructor not accepting the newer `isAvailable` parameter in `DesktopPersistence.kt` and `DesktopPlaylistDownloads.kt`.
+- [Run #49168317281](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49168317281) was triggered by the documentation-only handoff commit, before the constructor fix, and failed with that same known issue.
+- The issue was fixed in commit `5c2bd4eb40f61699911cab6db9a66b847488e7c1`: the compatibility constructor now accepts and forwards `isAvailable`; a regression test verifies that it also preserves legacy `fromAutoplay` behavior.
+
+### Workflow
+
+- `.github/workflows/check.yml` runs the Windows Portable ZIP workflow only.
+- Intended sequence: Windows tests → build portable app → verify Automix native runtime/on-demand model packaging → package portable ZIP → exercise in-place portable updater → upload portable ZIP.
+- Do not claim a ZIP exists for a later commit until its own workflow (or an exact tested descendant) has passed and uploaded the artifact.
 
 ### Previous green run (older code only)
 
@@ -61,7 +63,7 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 
 ### Current immediate next action
 
-Refresh GitHub Actions for the newest branch HEAD and confirm the Windows portable workflow result for the constructor compatibility fix. Do not start another feature until that run has completed. If successful, continue with the scrollbar track-click/page-jump behavior; if failed, diagnose its exact first failing step.
+Finish the compact inline playlist-statistics header layout described above, run the focused desktop tests and full Windows Portable ZIP workflow, then move to the next approved feature. Latest successful baseline is commit `5c2bd4e` / workflow #49169032765 with a ~279 MB artifact.
 
 ## 4. Approved feature scope and progress
 
@@ -95,8 +97,18 @@ Status labels:
 | Export and backup | Partial | JSON and CSV playlist export exist. JSON import/restore and reconstruction of playlists are not confirmed implemented. A playlist backup is metadata/playlist structure, not a backup of downloaded audio files. |
 | Duplicate-track finder | Implemented in branch | Duplicate grouping and a dialog to choose entries to remove exist; tests are present. Verify behavior with repeated songs that have distinct playlist-entry IDs. |
 | Drag/move tracks between playlists | Partial | Adding/copying to a destination exists. Safe move semantics (add destination successfully, then remove source, with recovery if either operation fails) remain to be implemented or explicitly resolved with the user. |
-| Optional playlist statistics | Partial / needs UI verification | Statistics code/panel and tests exist: track count, duration, unique tracks, artists, albums, duplicate groups and extra copies. Confirm optional/on-demand behavior and the requested right-side panel presentation. |
+| Optional playlist statistics | In progress — layout being corrected | The requested placement is a compact, always-visible summary on the **right side of the playlist header**, in the empty space beside the title/actions area. It is not a new right sidebar and must not replace or occupy the existing Now Playing / Lyrics / Artist / Credits / Queue sidebar. Show lightweight counts (tracks, duration, artists), animated hover feedback, and be truthful when only loaded pages are counted. The older dedicated statistics sidebar and overflow-menu entry are being removed. |
 | Improved playlist search | Partial | Local filtering by title/artist/album exists for currently loaded songs. Search should be reviewed for very large playlists and whether the user's expected results include pages that have not yet loaded. |
+
+### Latest user clarification — playlist statistics placement (2026-12-13)
+
+- User clarified that playlist statistics must **not** open in a separate side panel and must **not** occupy the existing BitChord playback sidebar.
+- On a wide desktop layout, place a compact statistics block on the far right of the playlist header. The left side keeps playlist artwork, title, privacy/metadata and existing controls; use the otherwise empty right side of this header.
+- Keep it visually small and polished, with pleasant hover feedback on each metric. Initial lightweight metrics: track count, duration, and artist count.
+- When the playlist is still loading, label the figures as loaded/partial and explain that they update as more pages load. Avoid running the expensive duplicate scan just to paint the always-visible header.
+- At narrower widths, allow the compact summary to wrap below the header instead of squeezing the title and buttons.
+- Keep the existing right-hand playback sidebar exclusively for Now Playing, lyrics, artist info, credits and queue.
+- Remove the old `PLAYLIST_STATS` side-panel mode and the old overflow-menu action; stats should be visible directly in the playlist header.
 
 ### C. Approved aesthetic improvements
 
@@ -107,7 +119,7 @@ These are approved, but not all are complete:
 - Smooth color transitions when changing playlists.
 - Album-cover hover glow / movement.
 - Change a playlist cover from inside the app and sync it back to YouTube Music.
-- Optional right-side playlist information/statistics panel.
+- Compact playlist statistics on the **right side of the playlist header**, in the otherwise empty header space near the search/overflow controls. Keep the existing playback sidebar for Now Playing, lyrics, artist information, credits and queue; do not create a second stats sidebar.
 - More polished multi-selection action bar.
 - Better notifications, especially Undo.
 - Scrollbar visual refinements.
@@ -155,7 +167,7 @@ Do not invent extra feature scope while finishing the approved list.
 
 ## 8. Recommended execution order
 
-1. **Restore a green build first.** The `Song` legacy-constructor compatibility fix is now committed with a regression test; confirm the Windows workflow for that exact code commit. If it fails, inspect the new logs before changing anything else.
+1. Implement and validate the compact playlist-statistics summary in the header's right-hand empty space, then confirm the Windows workflow for that change. The latest baseline commit `5c2bd4e` has a fully green Windows portable ZIP run.
 2. Finish scrollbar track-click/page-jump behavior and verify the statistics panel presentation/on-demand behavior.
 3. Complete large-playlist search behavior and JSON import/restore.
 4. Finish history detail/Undo feedback and strengthen failure/conflict tests.

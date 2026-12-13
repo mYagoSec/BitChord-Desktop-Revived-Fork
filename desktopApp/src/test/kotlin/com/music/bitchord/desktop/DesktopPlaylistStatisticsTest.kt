@@ -73,6 +73,24 @@ class DesktopPlaylistStatisticsTest {
     }
 
     @Test
+    fun compactHeaderSummaryCountsOccurrencesArtistsAndLoadedDuration() {
+        val songs = listOf(
+            song(
+                "track-one",
+                "Artist A",
+                artistCredits = listOf(ArtistRef("Artist A"), ArtistRef("Artist B")),
+            ).copy(durationText = "2:30"),
+            song("track-two", "artist a").copy(durationText = "3:15"),
+        )
+
+        val result = buildDesktopPlaylistHeaderStatistics(songs)
+
+        assertEquals(2, result.trackCount)
+        assertEquals(2, result.artistCount)
+        assertEquals(345L, result.totalDurationSeconds)
+    }
+
+    @Test
     fun ignoresBlankIdsAndUnknownMetadata() {
         val songs = listOf(
             song("", "", albumName = ""),

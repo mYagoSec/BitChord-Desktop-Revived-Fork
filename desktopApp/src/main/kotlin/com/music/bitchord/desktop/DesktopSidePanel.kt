@@ -43,7 +43,7 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 
 /** What the column beside the page is showing. */
-internal enum class DesktopSidePanel { LYRICS, QUEUE, DETAILS, PLAYLIST_STATS }
+internal enum class DesktopSidePanel { LYRICS, QUEUE, DETAILS }
 
 /**
  * Apple Music's right-hand sidebar: the lyrics or the queue in a column beside the page, while the
@@ -106,7 +106,6 @@ internal fun DesktopSidePanelColumn(
                                         DesktopSidePanel.LYRICS -> DesktopStrings["lyrics", "Lyrics"]
                                         DesktopSidePanel.DETAILS -> "Now playing"
                                         DesktopSidePanel.QUEUE -> "Queue"
-                                        DesktopSidePanel.PLAYLIST_STATS -> "Playlist statistics"
                                     },
                                     color = DesktopForeground,
                                     fontSize = 15.sp,
@@ -131,13 +130,11 @@ internal fun DesktopSidePanelColumn(
                                             DesktopSidePanel.LYRICS -> 18.dp
                                             DesktopSidePanel.DETAILS -> 0.dp
                                             DesktopSidePanel.QUEUE -> 14.dp
-                                            DesktopSidePanel.PLAYLIST_STATS -> 18.dp
                                         },
                                         end = when (which) {
                                             DesktopSidePanel.LYRICS -> 18.dp
                                             DesktopSidePanel.DETAILS -> 0.dp
                                             DesktopSidePanel.QUEUE -> 4.dp
-                                            DesktopSidePanel.PLAYLIST_STATS -> 18.dp
                                         },
                                         bottom = if (which == DesktopSidePanel.DETAILS) 0.dp else 14.dp,
                                     ),

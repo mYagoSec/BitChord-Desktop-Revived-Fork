@@ -2,14 +2,14 @@ package com.music.bitchord.desktop
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,7 +17,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.durationMillis
@@ -68,138 +70,169 @@ internal fun buildDesktopPlaylistStatistics(
     )
 }
 
+/** Lightweight header metrics. Deliberately avoids the duplicate scan, which has its own command. */
+internal data class DesktopPlaylistHeaderStatistics(
+    val trackCount: Int,
+    val artistCount: Int,
+    val totalDurationSeconds: Long,
+)
+
+internal fun buildDesktopPlaylistHeaderStatistics(songs: List<Song>): DesktopPlaylistHeaderStatistics {
+    val artists = HashSet<String>()
+    songs.forEach { song ->
+        val credited = song.artists.asSequence()
+            .map(ArtistRef::name)
+            .filter(String::isNotBlank)
+            .toList()
+        (credited.ifEmpty { listOf(song.artist) }).forEach { name ->
+            name.trim().takeIf(String::isNotBlank)?.let { artists += it.lowercase(Locale.ROOT) }
+        }
+    }
+    return DesktopPlaylistHeaderStatistics(
+        trackCount = songs.size,
+        artistCount = artists.size,
+        totalDurationSeconds = songs.sumOf { it.durationMillis() / 1_000L }.coerceAtLeast(0L),
+    )
+}
+
+/**
+ * Compact playlist metrics placed in the open right-hand space of the playlist header.
+ * On narrower windows the same metrics wrap below the header instead of squeezing the title.
+ */
 @Composable
-internal fun DesktopPlaylistStatisticsPanel(
-    playlistTitle: String,
+internal fun DesktopPlaylistStatisticsSummary(
     songs: List<Song>,
     isComplete: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val statistics = remember(songs) {
-        val seconds = songs.sumOf { it.durationMillis() / 1_000L }
-        buildDesktopPlaylistStatistics(songs, seconds)
-    }
+    val statistics = remember(songs) { buildDesktopPlaylistHeaderStatistics(songs) }
+    val panelShape = RoundedCornerShape(14.dp)
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            playlistTitle,
-            style = MaterialTheme.typography.titleMedium,
+            "PLAYLIST STATS",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
+            letterSpacing = 1.sp,
         )
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= 320.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PlaylistHeaderStatTile(
+                        label = if (isComplete) "Tracks" else "Loaded",
+                        value = statistics.trackCount.toString(),
+                        modifier = Modifier.weight(1f),
+                    )
+                    PlaylistHeaderStatTile(
+                        label = "Duration",
+                        value = formatPlaylistDuration(statistics.totalDurationSeconds),
+                        modifier = Modifier.weight(1f),
+                    )
+                    PlaylistHeaderStatTile(
+                        label = "Artists",
+                        value = statistics.artistCount.toString(),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    PlaylistHeaderStatLine(
+                        label = if (isComplete) "Tracks" else "Loaded tracks",
+                        value = statistics.trackCount.toString(),
+                    )
+                    PlaylistHeaderStatLine(
+                        label = "Duration",
+                        value = formatPlaylistDuration(statistics.totalDurationSeconds),
+                    )
+                    PlaylistHeaderStatLine(
+                        label = "Artists",
+                        value = statistics.artistCount.toString(),
+                    )
+                }
+            }
+        }
         if (!isComplete) {
             Text(
-                "Showing loaded tracks only. More entries are still being loaded.",
-                style = MaterialTheme.typography.bodySmall,
+                "Figures update as the remaining tracks load.",
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            PlaylistStatTile(
-                label = if (isComplete) "Tracks" else "Loaded tracks",
-                value = statistics.trackCount.toString(),
-                modifier = Modifier.weight(1f),
-            )
-            PlaylistStatTile(
-                label = "Duration",
-                value = formatPlaylistDuration(statistics.totalDurationSeconds),
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            PlaylistStatTile(
-                label = "Unique tracks",
-                value = statistics.uniqueTrackCount.toString(),
-                modifier = Modifier.weight(1f),
-            )
-            PlaylistStatTile(
-                label = "Artists",
-                value = statistics.artistCount.toString(),
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            PlaylistStatTile(
-                label = "Albums",
-                value = statistics.albumCount.toString(),
-                modifier = Modifier.weight(1f),
-            )
-            PlaylistStatTile(
-                label = "Duplicate groups",
-                value = statistics.duplicateGroups.toString(),
-                modifier = Modifier.weight(1f),
-            )
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Text(
-                "Extra copies",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                statistics.extraCopies.toString(),
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                "Repeated entries beyond the first copy of each track.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
 
 @Composable
-private fun PlaylistStatTile(
+private fun PlaylistHeaderStatTile(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
 ) {
+    val shape = RoundedCornerShape(10.dp)
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+            .desktopHoverLift(shape = shape, scale = 1.018f, elevation = 6.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f))
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Text(
             label,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         Text(
             value,
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun PlaylistHeaderStatLine(
+    label: String,
+    value: String,
+) {
+    val shape = RoundedCornerShape(9.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .desktopHoverLift(shape = shape, scale = 1.014f, elevation = 5.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            value,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

@@ -4878,14 +4878,13 @@ internal fun BitChordDesktopApp(
                         blurBackground = homePanelOverlaysFeed,
                         onClose = { overlays.sidePanel = null },
                     ) { which ->
-                        if (current == null && which != DesktopSidePanel.PLAYLIST_STATS) {
+                        if (current == null) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text(
                                     when (which) {
                                         DesktopSidePanel.LYRICS -> "Play a song to see its lyrics here."
                                         DesktopSidePanel.QUEUE -> "Nothing in Up Next"
                                         DesktopSidePanel.DETAILS -> "Play a song to see its details here."
-                                        DesktopSidePanel.PLAYLIST_STATS -> "Open a playlist to see its statistics."
                                     },
                                     color = DesktopSecondary,
                                 )
@@ -4893,21 +4892,6 @@ internal fun BitChordDesktopApp(
                             return@DesktopSidePanelColumn
                         }
                         when (which) {
-                            DesktopSidePanel.PLAYLIST_STATS -> {
-                                val statsCollection = openedCollection?.takeIf { it.type == BrowseType.PLAYLIST }
-                                if (statsCollection == null) {
-                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                        Text("Open a playlist to see its statistics.", color = DesktopSecondary)
-                                    }
-                                } else {
-                                    DesktopPlaylistStatisticsPanel(
-                                        playlistTitle = statsCollection.title,
-                                        songs = statsCollection.songs,
-                                        isComplete = statsCollection.continuation == null && !collectionLoadingMore,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
-                            }
                             DesktopSidePanel.LYRICS -> {
                                 val song = checkNotNull(current)
                                 LyricsSidePanel(
@@ -5984,7 +5968,6 @@ internal fun BitChordDesktopApp(
                             collection = openedCollection!!,
                             loadingMore = collectionLoadingMore,
                             onLoadMore = ::loadMoreCollectionSongs,
-                            onShowPlaylistStatistics = { overlays.sidePanel = DesktopSidePanel.PLAYLIST_STATS },
                             onRename = { overlays.rename = true }.takeIf { openedCollection?.owned == true },
                             onShare = openedCollection
                                 ?.takeIf { it.type == BrowseType.ALBUM || it.type == BrowseType.PLAYLIST }
@@ -9480,7 +9463,6 @@ private fun DesktopCollectionPage(
     collection: DesktopCollection,
     loadingMore: Boolean,
     onLoadMore: () -> Unit,
-    onShowPlaylistStatistics: () -> Unit,
     /** The three edits only a playlist's owner is offered. */
     onRename: (() -> Unit)?,
     onDelete: (() -> Unit)?,
@@ -10010,6 +9992,11 @@ private fun DesktopCollectionPage(
                     // Keep web-inspired proportions readable without assuming a screenshot scale.
                     // Move the actions below the header at narrow window widths.
                     val stacked = compactCollectionHeader && maxWidth < 520.dp
+                    val showPlaylistStatisticsBesideHeader =
+                        compactCollectionHeader && collection.type == BrowseType.PLAYLIST && maxWidth >= 1_100.dp
+                    val showPlaylistStatisticsBelowHeader =
+                        compactCollectionHeader && collection.type == BrowseType.PLAYLIST && !showPlaylistStatisticsBesideHeader
+                    val playlistStatisticsComplete = collection.continuation == null && !loadingMore
                     val artworkSize = when {
                         !compactCollectionHeader -> 286.dp
                         stacked -> 132.dp
@@ -10349,9 +10336,6 @@ private fun DesktopCollectionPage(
                                                     }
                                                 }
                                             } else null,
-                                            onShowStatistics = onShowPlaylistStatistics.takeIf {
-                                                collection.type == BrowseType.PLAYLIST
-                                            },
                                             onShowHistory = if (collection.type == BrowseType.PLAYLIST && collection.owned == true) {
                                                 {
                                                     refreshPlaylistHistory()
@@ -10459,7 +10443,25 @@ private fun DesktopCollectionPage(
                                     actions()
                                 }
                             }
+                            if (showPlaylistStatisticsBesideHeader) {
+                                Spacer(Modifier.width(20.dp))
+                                DesktopPlaylistStatisticsSummary(
+                                    songs = songs,
+                                    isComplete = playlistStatisticsComplete,
+                                    modifier = Modifier
+                                        .width(190.dp)
+                                        .heightIn(min = artworkSize)
+                                        .padding(top = 12.dp),
+                                )
+                            }
                         }
+                    }
+                    if (showPlaylistStatisticsBelowHeader) {
+                        DesktopPlaylistStatisticsSummary(
+                            songs = songs,
+                            isComplete = playlistStatisticsComplete,
+                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                        )
                     }
                 }
             }
