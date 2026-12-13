@@ -8,6 +8,7 @@ import com.music.bitchord.ui.components.LocalDesktopSongSelectionHooks
 import com.music.bitchord.ui.components.LocalShelfRowChrome
 import com.music.bitchord.ui.components.ShelfRowChrome
 import com.music.bitchord.ui.components.ShelfRow
+import com.music.bitchord.ui.components.contextClick
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.pointer.isBackPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
@@ -743,6 +744,7 @@ internal fun BitChordDesktopApp(
     var statsCountedSongs by remember { mutableStateOf<Set<String>>(emptySet()) }
     var playlistTarget by remember { mutableStateOf<Song?>(null) }
     var playlistBatchTarget by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var selectionContextMenuOpen by remember { mutableStateOf(false) }
     // One busy flag and one message for every playlist edit: only one of them can be in flight,
     // because each is driven by a dialog that is modal.
     var playlistBusy by remember { mutableStateOf(false) }
@@ -2796,7 +2798,14 @@ internal fun BitChordDesktopApp(
         }
     }
 
-    fun openMenu(song: Song) = pageMenu(song)
+    fun openMenu(song: Song) {
+        if (DesktopSongSelection.isSelected(song)) {
+            selectionContextMenuOpen = true
+        } else {
+            selectionContextMenuOpen = false
+            pageMenu(song)
+        }
+    }
 
     /** What the phone records for a search hit: the thing picked, not the words typed to find it. */
     fun recordSongSearch(song: Song) = DesktopSearchHistory.record(
@@ -5024,6 +5033,59 @@ internal fun BitChordDesktopApp(
                         }
                     }
                     val globallySelectedSongs = DesktopSongSelection.selectedSongs
+                    val canRemoveSelectedFromPlaylist = openedCollection
+                        ?.takeIf { it.type == BrowseType.PLAYLIST && it.owned }
+                        ?.let { collection ->
+                            globallySelectedSongs.isNotEmpty() && globallySelectedSongs.all { selected ->
+                                val entryId = selected.setVideoId
+                                !entryId.isNullOrBlank() && collection.songs.any { it.setVideoId == entryId }
+                            }
+                        } == true
+                    if (
+                        selectionContextMenuOpen &&
+                        globallySelectedSongs.isNotEmpty() &&
+                        !overlays.nowPlaying &&
+                        !shortcutBlockedByModal
+                    ) {
+                        DesktopSongSelectionMenu(
+                            selectedCount = globallySelectedSongs.size,
+                            canDownload = globallySelectedSongs.any {
+                                DesktopSearchClient.isVideoId(it.videoId) && it.unresolvedSpotifyTrack() == null
+                            },
+                            canRemoveFromPlaylist = canRemoveSelectedFromPlaylist,
+                            onPlay = {
+                                if (openedCollection?.type == BrowseType.PLAYLIST) {
+                                    playSpotifyOrYoutubeSongs(
+                                        globallySelectedSongs,
+                                        0,
+                                        openedCollection?.let(::collectionSource),
+                                    )
+                                } else {
+                                    playSongs(
+                                        globallySelectedSongs,
+                                        0,
+                                        openedCollection?.let(::collectionSource) ?: openedArtist?.let(::artistSource),
+                                    )
+                                }
+                            },
+                            onPlayNext = { enqueueSongs(globallySelectedSongs, next = true) },
+                            onAddToQueue = { enqueueSongs(globallySelectedSongs, next = false) },
+                            onAddToPlaylist = {
+                                playlistTarget = null
+                                playlistBatchTarget = globallySelectedSongs
+                                overlays.playlistDialog = true
+                            },
+                            onDownload = {
+                                globallySelectedSongs
+                                    .filter { DesktopSearchClient.isVideoId(it.videoId) && it.unresolvedSpotifyTrack() == null }
+                                    .distinctBy(Song::videoId)
+                                    .forEach(::downloadSong)
+                            },
+                            onRemoveFromPlaylist = { removeSongsFromOpenPlaylist(globallySelectedSongs) },
+                            onClearSelection = DesktopSongSelection::clear,
+                            onDismiss = { selectionContextMenuOpen = false },
+                        )
+                    }
                     if (
                         globallySelectedSongs.isNotEmpty() &&
                         openedCollection?.type != BrowseType.PLAYLIST &&
@@ -5812,6 +5874,7 @@ internal fun BitChordDesktopApp(
                             onLibraryChanged = ::reloadLibrary,
                             onStartMix = ::startRadio,
                             onQueueSongs = ::enqueueSongs,
+                            onContextMenu = ::openMenu,
                             songMenu = { track, index ->
                                 if (track.unresolvedSpotifyTrack() == null) {
                                     songMenu(
@@ -9266,6 +9329,7 @@ private fun DesktopCollectionPage(
     /** Throws the whole-collection download away; offered when a record exists. */
     onRemovePlaylistDownload: (() -> Unit)? = null,
     contentPadding: PaddingValues,
+    onContextMenu: ((Song) -> Unit)? = null,
 ) {
     var reorderMode by remember(collection.browseId) { mutableStateOf(false) }
     var reorderLoading by remember(collection.browseId) { mutableStateOf(false) }
@@ -10140,6 +10204,7 @@ private fun DesktopCollectionPage(
                     onToggleSelection = if (reorderMode) null else {
                         { DesktopSongSelection.select(song, shownSongs.map { it.value }, control = true, shift = false) }
                     },
+                    onContextMenu = onContextMenu.takeUnless { reorderMode },
                     menu = if (reorderMode) null else ({ songMenu(song, index) }),
                 )
             }
@@ -10245,6 +10310,7 @@ private fun DesktopCollectionSongRow(
     selected: Boolean = false,
     onSelectionClick: ((control: Boolean, shift: Boolean) -> Unit)? = null,
     onToggleSelection: (() -> Unit)? = null,
+    onContextMenu: ((Song) -> Unit)? = null,
     menu: (@Composable (Song) -> Unit)? = null,
 ) {
     val rowHoverInteraction = remember { MutableInteractionSource() }
@@ -10273,6 +10339,7 @@ private fun DesktopCollectionSongRow(
                     onSelect = { control, shift -> onSelectionClick?.invoke(control, shift) },
                 ),
             )
+            .contextClick(onContextMenu?.let { handler -> { handler(song) } })
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
