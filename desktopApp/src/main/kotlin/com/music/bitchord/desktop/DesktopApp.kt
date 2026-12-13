@@ -739,6 +739,7 @@ internal fun BitChordDesktopApp(
     var replaySummary by remember { mutableStateOf(DesktopReplaySummary()) }
     var statsCountedSongs by remember { mutableStateOf<Set<String>>(emptySet()) }
     var playlistTarget by remember { mutableStateOf<Song?>(null) }
+    var playlistBatchTarget by remember { mutableStateOf<List<Song>>(emptyList()) }
     // One busy flag and one message for every playlist edit: only one of them can be in flight,
     // because each is driven by a dialog that is modal.
     var playlistBusy by remember { mutableStateOf(false) }
@@ -1954,22 +1955,27 @@ internal fun BitChordDesktopApp(
     fun closePlaylistDialogs() {
         overlays.playlistDialog = false
         playlistTarget = null
+        playlistBatchTarget = emptyList()
         overlays.rename = false
         overlays.delete = false
         playlistError = null
         playlistBusy = false
     }
 
-    /** Creates a playlist — on the account when there is one, otherwise here. */
+    /** Creates a playlist — on the account when every selected track belongs there. */
     fun createPlaylist(title: String, privacy: PlaylistPrivacy) {
         if (deferUntilLibraryRestored { createPlaylist(title, privacy) }) return
         val name = title.trim()
         if (name.isBlank()) return
-        val seed = playlistTarget
-        // A track from another source cannot go in an account playlist, so the playlist made to
-        // hold it is one kept here.
-        if (!DesktopYouTubeAuth.isSignedIn || (seed != null && !DesktopSearchClient.isVideoId(seed.videoId))) {
-            playlists = playlists + DesktopPlaylist(title = name, songs = listOfNotNull(seed))
+        val seedSongs = playlistBatchTarget.ifEmpty { listOfNotNull(playlistTarget) }
+        val firstSeed = seedSongs.firstOrNull()
+        val canUseAccount = DesktopYouTubeAuth.isSignedIn &&
+            seedSongs.all { DesktopSearchClient.isVideoId(it.videoId) }
+
+        // A local/Spotify-only track cannot be inserted into a YouTube playlist. Keep the
+        // selected Song objects intact in a local playlist instead of discarding metadata.
+        if (!canUseAccount) {
+            playlists = playlists + DesktopPlaylist(title = name, songs = seedSongs)
             persistence.savePlaylists(playlists)
             closePlaylistDialogs()
             return
@@ -1977,22 +1983,21 @@ internal fun BitChordDesktopApp(
         playlistBusy = true
         playlistError = null
         scope.launch {
-            DesktopSearchClient.createPlaylist(name, privacy, listOfNotNull(seed?.videoId))
+            DesktopSearchClient.createPlaylist(name, privacy, seedSongs.map(Song::videoId))
                 .onSuccess { playlistId ->
                     closePlaylistDialogs()
                     editPlaylistShelf { items ->
                         val card = ShelfItem(
                             title = name,
-                            // Only what this request itself establishes: an unseeded playlist gets
-                            // a card of just its name rather than a guess at what the feed will
-                            // call it.
-                            subtitle = if (seed != null) "1 song" else "",
-                            thumbnailUrl = seed?.thumbnailUrl,
+                            subtitle = when (seedSongs.size) {
+                                0 -> ""
+                                1 -> "1 song"
+                                else -> "${seedSongs.size} songs"
+                            },
+                            thumbnailUrl = firstSeed?.thumbnailUrl,
                             videoId = null,
                             browseId = "VL$playlistId",
                         )
-                        // Leads the shelf because it is the newest, which is the order the feed
-                        // itself comes in.
                         listOf(card) + items.filterNot { it.browseId == card.browseId }
                     }
                     libraryStale = true
@@ -2018,23 +2023,36 @@ internal fun BitChordDesktopApp(
     }
 
     fun addToPlaylist(playlist: DesktopPlaylist) {
-        val song = playlistTarget ?: return
+        val selected = playlistBatchTarget.ifEmpty { listOfNotNull(playlistTarget) }
+        if (selected.isEmpty()) return
         playlists = playlists.map { current ->
-            if (current.id == playlist.id) current.copy(songs = (current.songs + song).distinctBy(Song::videoId)) else current
+            if (current.id == playlist.id) current.copy(songs = current.songs + selected) else current
         }
         persistence.savePlaylists(playlists)
         playlistTarget = null
+        playlistBatchTarget = emptyList()
+        overlays.playlistDialog = false
     }
 
     fun addToAccountPlaylist(playlist: UserPlaylist) {
-        val song = playlistTarget ?: return
+        val selected = playlistBatchTarget.ifEmpty { listOfNotNull(playlistTarget) }
+        if (selected.isEmpty()) return
+        val videoIds = selected.map(Song::videoId).filter(DesktopSearchClient::isVideoId)
+        if (videoIds.isEmpty()) {
+            playlistBusy = false
+            playlistError = "These tracks cannot be added to a YouTube Music playlist."
+            return
+        }
         playlistBusy = true
         playlistError = null
         scope.launch {
-            DesktopSearchClient.addToPlaylist(playlist.playlistId, listOf(song.videoId))
-                .onSuccess { closePlaylistDialogs() }
+            DesktopSearchClient.addToPlaylist(playlist.playlistId, videoIds)
+                .onSuccess {
+                    closePlaylistDialogs()
+                    libraryStale = true
+                }
                 .onFailure {
-                    DesktopTrackLog.log("playlist: could not add ${song.videoId}: ${it.message}")
+                    DesktopTrackLog.log("playlist: could not add ${videoIds.size} selected tracks: ${it.message}")
                     playlistBusy = false
                     playlistError = it.message ?: "Could not add to ${playlist.title}"
                 }
@@ -3632,26 +3650,34 @@ internal fun BitChordDesktopApp(
         }
     }
 
-    /** Takes one row back out of the playlist it is being read in. */
-    fun removeFromOpenPlaylist(song: Song) {
+    /** Removes one or several exact playlist entries, preserving repeated track occurrences. */
+    fun removeSongsFromOpenPlaylist(selected: List<Song>) {
         val collection = openedCollection ?: return
-        val setVideoId = song.setVideoId ?: return
+        val entries = selected.mapNotNull { song ->
+            song.setVideoId?.let { it to song.videoId }
+        }.distinctBy { it.first }
+        if (entries.isEmpty()) return
         scope.launch {
-            DesktopSearchClient.removeFromPlaylist(
-                collection.playlistId,
-                listOf(setVideoId to song.videoId),
-            ).onSuccess {
+            DesktopSearchClient.removeFromPlaylist(collection.playlistId, entries).onSuccess {
+                val removedIds = entries.mapTo(HashSet()) { it.first }
                 val current = openedCollection
                 if (current != null && current.browseId == collection.browseId) {
                     openedCollection = current.copy(
-                        songs = current.songs.filterNot { it.setVideoId == setVideoId },
+                        songs = current.songs.filterNot { it.setVideoId in removedIds },
                     )
                 }
-            }.onFailure {
-                DesktopTrackLog.log("playlist: could not remove ${song.videoId}: ${it.message}")
+                DesktopPlayerHost.showMessage(
+                    if (entries.size == 1) "Removed 1 song from ${collection.title}"
+                    else "Removed ${entries.size} songs from ${collection.title}",
+                )
+            }.onFailure { failure ->
+                DesktopTrackLog.log("playlist: could not remove ${entries.size} entries: ${failure.message}")
+                DesktopPlayerHost.showMessage("Could not remove selected songs from ${collection.title}")
             }
         }
     }
+
+    fun removeFromOpenPlaylist(song: Song) = removeSongsFromOpenPlaylist(listOf(song))
 
     /**
      * Fetch the signed-in account's library as soon as its session is restored. The sidebar needs
@@ -5077,11 +5103,12 @@ internal fun BitChordDesktopApp(
                     if (overlays.playlistDialog || playlistTarget != null) {
                         DesktopPlaylistDialog(
                             song = playlistTarget,
+                            selectedSongs = playlistBatchTarget,
                             accountPlaylists = accountPlaylists,
                             localPlaylists = playlists,
                             signedIn = youtubeSignedIn,
-                            canUseAccount = playlistTarget
-                                ?.let { DesktopSearchClient.isVideoId(it.videoId) } ?: true,
+                            canUseAccount = (playlistBatchTarget.ifEmpty { listOfNotNull(playlistTarget) })
+                                .all { DesktopSearchClient.isVideoId(it.videoId) },
                             busy = playlistBusy,
                             error = playlistError,
                             onPickAccount = ::addToAccountPlaylist,
@@ -5684,6 +5711,13 @@ internal fun BitChordDesktopApp(
                             onDelete = { overlays.delete = true }.takeIf { openedCollection?.owned == true },
                             onRemoveFromPlaylist = ::removeFromOpenPlaylist
                                 .takeIf { openedCollection?.owned == true },
+                            onRemoveSongsFromPlaylist = ::removeSongsFromOpenPlaylist
+                                .takeIf { openedCollection?.owned == true },
+                            onAddSongsToPlaylist = { selected ->
+                                playlistTarget = null
+                                playlistBatchTarget = selected
+                                overlays.playlistDialog = true
+                            },
                             onPlaylistReordered = { orderedSongs ->
                                 openedCollection = openedCollection?.copy(
                                     songs = orderedSongs,
