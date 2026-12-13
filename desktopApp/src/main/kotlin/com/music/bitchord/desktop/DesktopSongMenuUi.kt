@@ -98,6 +98,7 @@ internal data class DesktopSongActions(
     val onShare: (Song) -> Unit,
     val onRemoveHistory: ((Song) -> Unit)? = null,
     val onSwitchMediaVersion: (() -> Unit)? = null,
+    val onRemoveFromPlaylist: ((Song) -> Unit)? = null,
 )
 
 /** The "…" beside the player's heart, and the menu it opens. */
@@ -175,6 +176,7 @@ internal fun DesktopSongMenuFor(
         onSwitchMediaVersion = actions.onSwitchMediaVersion?.let { { it(); close() } },
         onDismiss = close,
         onRemoveHistory = actions.onRemoveHistory?.let { remove -> { remove(song); close() } },
+        onRemoveFromPlaylist = actions.onRemoveFromPlaylist?.let { remove -> { remove(song); close() } },
         miniPlayerActions = miniPlayerActions,
         onAutomixOverview = onAutomixOverview?.let { { it(); close() } },
         showSleepTimer = showSleepTimer,
@@ -210,6 +212,7 @@ internal fun DesktopSongMenu(
     onShare: () -> Unit,
     onDismiss: () -> Unit,
     onRemoveHistory: (() -> Unit)? = null,
+    onRemoveFromPlaylist: (() -> Unit)? = null,
     onSwitchMediaVersion: (() -> Unit)? = null,
     miniPlayerActions: DesktopMiniPlayerMenuActions? = null,
     onAutomixOverview: (() -> Unit)? = null,
@@ -334,6 +337,14 @@ internal fun DesktopSongMenu(
 
         onRemoveHistory?.let { remove ->
             DesktopMenuRow(DesktopIcons.Player.SleepTimer, "Remove from history", onClick = remove)
+            DesktopMenuDivider()
+        }
+        onRemoveFromPlaylist?.let { remove ->
+            DesktopMenuRow(
+                icon = DesktopIcons.Actions.RemoveCircle,
+                label = DesktopStrings["d_remove_from_playlist", "Remove from playlist"],
+                onClick = remove,
+            )
             DesktopMenuDivider()
         }
         onSwitchMediaVersion?.let { switch ->

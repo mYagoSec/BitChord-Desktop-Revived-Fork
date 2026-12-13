@@ -92,6 +92,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.scrollBy
@@ -146,6 +147,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -2523,10 +2525,12 @@ internal fun BitChordDesktopApp(
 
     /** The "…" a song row hangs off, built the same way on every page that offers one. */
     @Composable
-    fun songMenu(song: Song) = DesktopSongMenuAnchor(
+    fun songMenu(song: Song, onRemoveFromPlaylist: (() -> Unit)? = null) = DesktopSongMenuAnchor(
         song = song,
         liked = song.videoId in likedIds,
-        actions = songActionsFor(song),
+        actions = songActionsFor(song).copy(
+            onRemoveFromPlaylist = onRemoveFromPlaylist?.let { remove -> { _: Song -> remove() } },
+        ),
         onToggleLike = { toggleLike(song) },
         onRevertToOriginal = null,
         onUpgradeQuality = null,
@@ -3405,7 +3409,7 @@ internal fun BitChordDesktopApp(
                     val current = openedCollection
                     if (current != null && current.browseId == collection.browseId) {
                         openedCollection = current.copy(
-                            songs = (current.songs + songs).distinctBy(Song::videoId),
+                            songs = (current.songs + songs).distinctBy { it.setVideoId ?: it.videoId },
                             continuation = next,
                         )
                     }
@@ -5520,6 +5524,12 @@ internal fun BitChordDesktopApp(
                             onDelete = { overlays.delete = true }.takeIf { openedCollection?.owned == true },
                             onRemoveFromPlaylist = ::removeFromOpenPlaylist
                                 .takeIf { openedCollection?.owned == true },
+                            onPlaylistReordered = { orderedSongs ->
+                                openedCollection = openedCollection?.copy(
+                                    songs = orderedSongs,
+                                    continuation = null,
+                                )
+                            },
                             likedIds = likedIds,
                             onPlaySongs = { songs, index ->
                                 playSpotifyOrYoutubeSongs(songs, index, openedCollection?.let { collectionSource(it) })
@@ -5539,7 +5549,12 @@ internal fun BitChordDesktopApp(
                             onQueueSongs = ::enqueueSongs,
                             songMenu = { track, index ->
                                 if (track.unresolvedSpotifyTrack() == null) {
-                                    songMenu(track)
+                                    songMenu(
+                                        track,
+                                        onRemoveFromPlaylist = if (openedCollection?.owned == true && track.setVideoId != null) {
+                                            { removeFromOpenPlaylist(track) }
+                                        } else null,
+                                    )
                                 } else {
                                     DesktopSpotifyPendingSongMenu {
                                         openedCollection?.let { collection ->
@@ -8868,6 +8883,7 @@ private fun DesktopCollectionPage(
     /** Copies the release's own YouTube Music link; null for anything with no link to share. */
     onShare: (() -> Unit)?,
     onRemoveFromPlaylist: ((Song) -> Unit)?,
+    onPlaylistReordered: (List<Song>) -> Unit,
     likedIds: Set<String>,
     onPlaySongs: (List<Song>, Int) -> Unit,
     onShuffle: (List<Song>) -> Unit,
@@ -8891,20 +8907,145 @@ private fun DesktopCollectionPage(
     onRemovePlaylistDownload: (() -> Unit)? = null,
     contentPadding: PaddingValues,
 ) {
-    val songs = collection.songs
+    var reorderMode by remember(collection.browseId) { mutableStateOf(false) }
+    var reorderLoading by remember(collection.browseId) { mutableStateOf(false) }
+    var reorderSaving by remember(collection.browseId) { mutableStateOf(false) }
+    var reorderSongs by remember(collection.browseId) { mutableStateOf<List<Song>?>(null) }
+    var originalReorderIds by remember(collection.browseId) { mutableStateOf<List<String>?>(null) }
+    var reorderError by remember(collection.browseId) { mutableStateOf<String?>(null) }
+    val songs = reorderSongs ?: collection.songs
     // The phone's "search this list": a filter over the rows already loaded.
     var searching by remember(collection.browseId) { mutableStateOf(false) }
     var listQuery by remember(collection.browseId) { mutableStateOf("") }
-    val shownSongs = remember(songs, listQuery) {
+    var sortMenuOpen by remember(collection.browseId) { mutableStateOf(false) }
+    var sortMode by remember(collection.browseId) { mutableStateOf("default") }
+    val shownSongs = remember(songs, listQuery, sortMode, reorderMode) {
         val needle = listQuery.trim()
-        songs.withIndex().filter { (_, song) ->
-            needle.isBlank() || song.title.contains(needle, ignoreCase = true) ||
+        val filtered = songs.withIndex().filter { (_, song) ->
+            reorderMode || needle.isBlank() || song.title.contains(needle, ignoreCase = true) ||
                 song.artist.contains(needle, ignoreCase = true) ||
                 song.albumName.orEmpty().contains(needle, ignoreCase = true)
+        }
+        if (reorderMode) filtered else when (sortMode) {
+            "title-asc" -> filtered.sortedBy { (_, song) -> song.title.lowercase() }
+            "title-desc" -> filtered.sortedByDescending { (_, song) -> song.title.lowercase() }
+            else -> filtered
         }
     }
     var moreOpen by remember(collection.browseId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    fun movePlaylistSong(from: Int, to: Int) {
+        val current = reorderSongs ?: return
+        if (from !in current.indices || to !in current.indices || from == to) return
+        reorderSongs = current.toMutableList().apply {
+            val moved = removeAt(from)
+            add(to, moved)
+        }
+    }
+
+    fun beginPlaylistReorder() {
+        if (reorderLoading || reorderSaving || reorderMode) return
+        reorderLoading = true
+        reorderError = null
+        scope.launch {
+            DesktopSearchClient.playlistEntries(collection.browseId)
+                .onSuccess { entries ->
+                    val ids = entries.mapNotNull(Song::setVideoId)
+                    if (entries.isEmpty() || ids.size != entries.size || ids.any(String::isBlank) || ids.distinct().size != ids.size) {
+                        reorderError = "This playlist does not expose stable entry IDs for every track."
+                    } else {
+                        reorderSongs = entries
+                        originalReorderIds = ids
+                        sortMode = "default"
+                        sortMenuOpen = false
+                        searching = false
+                        listQuery = ""
+                        reorderMode = true
+                    }
+                }
+                .onFailure { failure ->
+                    reorderError = failure.message ?: "Could not load the complete playlist order."
+                }
+            reorderLoading = false
+        }
+    }
+
+    fun cancelPlaylistReorder() {
+        reorderMode = false
+        reorderSongs = null
+        originalReorderIds = null
+        reorderError = null
+    }
+
+    fun savePlaylistReorder() {
+        val before = originalReorderIds ?: return
+        val orderedSongs = reorderSongs ?: return
+        val target = orderedSongs.mapNotNull(Song::setVideoId)
+        if (target.size != orderedSongs.size || target.size != before.size ||
+            target.toSet() != before.toSet() || target.distinct().size != target.size
+        ) {
+            reorderError = "The playlist changed while it was being reordered. Reload it before saving."
+            return
+        }
+        if (target == before) {
+            onPlaylistReordered(orderedSongs)
+            cancelPlaylistReorder()
+            return
+        }
+        reorderSaving = true
+        reorderError = null
+        scope.launch {
+            // Check that another device has not changed the playlist since we loaded the drag list.
+            // Never submit positions calculated from a stale snapshot.
+            DesktopSearchClient.playlistEntries(collection.browseId)
+                .onSuccess { latestEntries ->
+                    val latestIds = latestEntries.mapNotNull(Song::setVideoId)
+                    if (latestIds != before) {
+                        reorderError = "This playlist changed elsewhere. Cancel and reopen Reorder to load its latest order."
+                    } else {
+                        val moveResult = DesktopSearchClient.reorderPlaylist(
+                            collection.playlistId,
+                            latestIds,
+                            target,
+                        )
+                        if (moveResult.isSuccess) {
+                            onPlaylistReordered(orderedSongs)
+                            cancelPlaylistReorder()
+                        } else {
+                            // A large reorder can be sent in batches. If a later batch fails,
+                            // earlier moves may already have reached YouTube. Re-read the real
+                            // order before offering a retry, so the next Save starts from reality.
+                            val moveFailure = moveResult.exceptionOrNull()
+                            DesktopSearchClient.playlistEntries(collection.browseId)
+                                .onSuccess { actualEntries ->
+                                    val actualIds = actualEntries.mapNotNull(Song::setVideoId)
+                                    val sameEntries = actualIds.size == target.size &&
+                                        actualIds.distinct().size == actualIds.size &&
+                                        actualIds.toSet() == target.toSet()
+                                    if (!sameEntries) {
+                                        reorderError = "The playlist changed while saving. Cancel and reopen Reorder to reload it."
+                                    } else if (actualIds == target) {
+                                        onPlaylistReordered(actualEntries)
+                                        cancelPlaylistReorder()
+                                    } else {
+                                        originalReorderIds = actualIds
+                                        reorderError = "Some moves were saved before the connection failed. Press Save order again to finish."
+                                    }
+                                }
+                                .onFailure { refreshFailure ->
+                                    reorderError = "The save could not be confirmed. Cancel and reopen Reorder before trying again. " +
+                                        (moveFailure?.message ?: refreshFailure.message.orEmpty())
+                                }
+                        }
+                    }
+                }
+                .onFailure { failure ->
+                    reorderError = failure.message ?: "Could not verify the playlist before saving."
+                }
+            reorderSaving = false
+        }
+    }
     val pinnedIds by DesktopAppUiHost.pinnedPlaylists.collectAsState()
     val playableSongs = remember(songs) { songs.filter { it.unresolvedSpotifyTrack() == null } }
     // A saved YouTube playlist/album can be toggled from its overflow. Spotify playlists
@@ -9135,30 +9276,35 @@ private fun DesktopCollectionPage(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             val buttonSize = if (compactCollectionHeader) 36.dp else 50.dp
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(if (compactCollectionHeader) 8.dp else 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                DesktopCircleButton(
-                                    BitChordIcons.Shuffle,
-                                    DesktopStrings["shuffle", "Shuffle"],
-                                    onClick = { onShuffle(songs) },
-                                    size = buttonSize,
-                                )
-                                DesktopPlayPill(
-                                    label = DesktopStrings["play", "Play"],
-                                    onClick = { if (songs.isNotEmpty()) onPlaySongs(songs, 0) },
-                                    iconOnly = !compactCollectionHeader,
-                                    size = buttonSize,
-                                    compact = compactCollectionHeader,
-                                )
-                                if (playableSongs.isNotEmpty()) {
+                            if (!reorderMode) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(if (compactCollectionHeader) 8.dp else 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
                                     DesktopCircleButton(
-                                        BitChordIcons.Download,
-                                        DesktopStrings["download", "Download"],
-                                        onClick = { onDownloadAll(playableSongs) },
+                                        BitChordIcons.Shuffle,
+                                        DesktopStrings["shuffle", "Shuffle"],
+                                        onClick = { onShuffle(songs) },
                                         size = buttonSize,
                                     )
+                                    DesktopPlayPill(
+                                        label = DesktopStrings["play", "Play"],
+                                        onClick = {
+                                            val visibleSongs = shownSongs.map { it.value }
+                                            if (visibleSongs.isNotEmpty()) onPlaySongs(visibleSongs, 0)
+                                        },
+                                        iconOnly = !compactCollectionHeader,
+                                        size = buttonSize,
+                                        compact = compactCollectionHeader,
+                                    )
+                                    if (playableSongs.isNotEmpty()) {
+                                        DesktopCircleButton(
+                                            BitChordIcons.Download,
+                                            DesktopStrings["download", "Download"],
+                                            onClick = { onDownloadAll(playableSongs) },
+                                            size = buttonSize,
+                                        )
+                                    }
                                 }
                             }
                             Spacer(Modifier.weight(1f))
@@ -9166,16 +9312,92 @@ private fun DesktopCollectionPage(
                                 horizontalArrangement = Arrangement.spacedBy(if (compactCollectionHeader) 8.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                DesktopCircleButton(
-                                    if (searching) DesktopIcons.Actions.Close else BitChordIcons.Search,
-                                    if (searching) DesktopStrings["close_search", "Close search"] else DesktopStrings["search_this_list", "Search this list"],
-                                    onClick = {
-                                        searching = !searching
-                                        if (!searching) listQuery = ""
-                                    },
-                                    size = buttonSize,
-                                )
-                                Box {
+                                if (collection.type == BrowseType.PLAYLIST && onRename != null && !collection.browseId.startsWith("spotify:playlist:") && songs.isNotEmpty()) {
+                                    if (reorderMode) {
+                                        TextButton(
+                                            onClick = ::cancelPlaylistReorder,
+                                            enabled = !reorderSaving,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        ) { Text("Cancel", color = DesktopSecondary) }
+                                        TextButton(
+                                            onClick = ::savePlaylistReorder,
+                                            enabled = !reorderSaving && !reorderLoading,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        ) {
+                                            Text(
+                                                if (reorderSaving) "Saving…" else "Save order",
+                                                color = if (reorderSaving) DesktopSecondary else DesktopAccent,
+                                            )
+                                        }
+                                    } else {
+                                        TextButton(
+                                            onClick = ::beginPlaylistReorder,
+                                            enabled = !reorderLoading,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        ) {
+                                            Text(
+                                                if (reorderLoading) "Loading…" else "Reorder",
+                                                color = DesktopSecondary,
+                                            )
+                                        }
+                                    }
+                                }
+                                if (!reorderMode && collection.type == BrowseType.PLAYLIST && songs.isNotEmpty()) {
+                                    Box {
+                                        TextButton(
+                                            onClick = { sortMenuOpen = true },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        ) {
+                                            Text(
+                                                when (sortMode) {
+                                                    "title-asc" -> "A–Z"
+                                                    "title-desc" -> "Z–A"
+                                                    else -> "Sort"
+                                                },
+                                                color = DesktopSecondary,
+                                                style = MaterialTheme.typography.labelMedium,
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = sortMenuOpen,
+                                            onDismissRequest = { sortMenuOpen = false },
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("Default order") },
+                                                onClick = {
+                                                    sortMode = "default"
+                                                    sortMenuOpen = false
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Title (A–Z)") },
+                                                onClick = {
+                                                    sortMode = "title-asc"
+                                                    sortMenuOpen = false
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Title (Z–A)") },
+                                                onClick = {
+                                                    sortMode = "title-desc"
+                                                    sortMenuOpen = false
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                                if (!reorderMode) {
+                                    DesktopCircleButton(
+                                        if (searching) DesktopIcons.Actions.Close else BitChordIcons.Search,
+                                        if (searching) DesktopStrings["close_search", "Close search"] else DesktopStrings["search_this_list", "Search this list"],
+                                        onClick = {
+                                            searching = !searching
+                                            if (!searching) listQuery = ""
+                                        },
+                                        size = buttonSize,
+                                    )
+                                }
+                                if (!reorderMode) Box {
                                     DesktopCircleButton(
                                         DesktopIcons.Actions.More,
                                         DesktopStrings["more", "More"],
@@ -9288,7 +9510,7 @@ private fun DesktopCollectionPage(
                     }
                 }
             }
-            if (searching) {
+            if (searching && !reorderMode) {
                 item(key = "collection-search") {
                     DesktopSearchField(
                         query = listQuery,
@@ -9299,7 +9521,29 @@ private fun DesktopCollectionPage(
                     )
                 }
             }
-            itemsIndexed(shownSongs, key = { _, (index, song) -> "${song.videoId}-$index" }) { position, (index, song) ->
+            if (reorderMode) {
+                item(key = "playlist-reorder-instruction") {
+                    Text(
+                        "Hold and drag a track by its handle to change the playlist order.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DesktopSecondary,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    )
+                }
+            }
+            reorderError?.let { message ->
+                item(key = "playlist-reorder-error") {
+                    Text(
+                        message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DesktopSecondary,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    )
+                }
+            }
+            itemsIndexed(shownSongs, key = { _, (index, song) ->
+                song.setVideoId?.let { "playlist-entry-$it" } ?: "${song.videoId}-$index"
+            }) { position, (index, song) ->
                 DesktopCollectionSongRow(
                     // Striped by place on screen, not track number, so a filtered list still
                     // alternates.
@@ -9307,17 +9551,21 @@ private fun DesktopCollectionPage(
                     song = song,
                     collectionType = collection.type,
                     liked = song.videoId in likedIds,
-                    onClick = { _ -> onPlaySongs(songs, index) },
+                    onClick = { _ -> onPlaySongs(shownSongs.map { it.value }, position) },
                     // Spotify placeholder ids cannot be liked, added or downloaded through
                     // YouTube Music. Those actions appear once a track has been matched.
-                    onToggleLike = onToggleLike.takeUnless { song.unresolvedSpotifyTrack() != null },
-                    onDownload = onDownload.takeUnless { song.unresolvedSpotifyTrack() != null },
-                    onAddToPlaylist = onAddToPlaylist.takeUnless { song.unresolvedSpotifyTrack() != null },
+                    onToggleLike = onToggleLike.takeUnless { reorderMode || song.unresolvedSpotifyTrack() != null },
+                    onDownload = onDownload.takeUnless { reorderMode || song.unresolvedSpotifyTrack() != null },
+                    onAddToPlaylist = onAddToPlaylist.takeUnless { reorderMode || song.unresolvedSpotifyTrack() != null },
                     downloaded = song.videoId in downloadedIds,
                     downloadInProgress = song.videoId in downloadInProgress,
-                    number = index + 1,
-                    onRemove = onRemoveFromPlaylist?.takeIf { song.setVideoId != null },
-                    menu = { songMenu(song, index) },
+                    number = if (sortMode == "default") index + 1 else position + 1,
+                    reorderable = reorderMode,
+                    reorderIndex = position,
+                    reorderItemCount = songs.size,
+                    onMove = ::movePlaylistSong,
+                    onRemove = onRemoveFromPlaylist?.takeIf { !reorderMode && song.setVideoId != null },
+                    menu = if (reorderMode) null else ({ songMenu(song, index) }),
                 )
             }
             if (collection.type == BrowseType.ALBUM && (songs.isNotEmpty() || appleAlbumInfo != null)) {
@@ -9353,7 +9601,7 @@ private fun DesktopCollectionPage(
                     }
                 }
             }
-            if (collection.continuation != null) {
+            if (collection.continuation != null && !reorderMode) {
                 // Reaching this row is what asks for the next page, the way the home feed pages.
                 item(key = "collection-more") {
                     LaunchedEffect(songs.size) { onLoadMore() }
@@ -9394,6 +9642,10 @@ private fun DesktopCollectionSongRow(
     downloaded: Boolean,
     downloadInProgress: Boolean,
     number: Int,
+    reorderable: Boolean = false,
+    reorderIndex: Int = number - 1,
+    reorderItemCount: Int = 0,
+    onMove: (Int, Int) -> Unit = { _, _ -> },
     /** Every other row is shaded, so a wide row can be followed across to its buttons. */
     striped: Boolean,
     /** Takes this row out of the playlist being read. */
@@ -9402,13 +9654,17 @@ private fun DesktopCollectionSongRow(
 ) {
     val rowHoverInteraction = remember { MutableInteractionSource() }
     val rowHovered by rowHoverInteraction.collectIsHoveredAsState()
+    val moveUpdated by rememberUpdatedState(onMove)
+    val reorderIndexUpdated by rememberUpdatedState(reorderIndex)
+    val reorderCountUpdated by rememberUpdatedState(reorderItemCount)
+    val reorderStepPx = with(LocalDensity.current) { 56.dp.toPx() }
     Row(
         Modifier
             .fillMaxWidth()
             .hoverable(rowHoverInteraction)
             .clip(RoundedCornerShape(6.dp))
             .background(if (striped) DesktopForeground.copy(alpha = 0.04f) else Color.Transparent)
-            .desktopNoHoverClickable { onClick(song) }
+            .then(if (reorderable) Modifier else Modifier.desktopNoHoverClickable { onClick(song) })
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -9420,7 +9676,44 @@ private fun DesktopCollectionSongRow(
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.labelSmall,
         )
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(if (reorderable) 6.dp else 12.dp))
+        if (reorderable) {
+            Icon(
+                DesktopIcons.Actions.DragHandle,
+                "Drag to reorder",
+                tint = DesktopSecondary,
+                modifier = Modifier
+                    .size(24.dp)
+                    .pointerInput(song.setVideoId) {
+                        var currentPosition = reorderIndexUpdated
+                        var accumulatedY = 0f
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = {
+                                accumulatedY = 0f
+                                currentPosition = reorderIndexUpdated
+                            },
+                            onDragEnd = {},
+                            onDragCancel = {},
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                accumulatedY += dragAmount.y
+                                val threshold = reorderStepPx / 2f
+                                while (accumulatedY >= threshold && currentPosition < reorderCountUpdated - 1) {
+                                    moveUpdated(currentPosition, currentPosition + 1)
+                                    currentPosition++
+                                    accumulatedY -= reorderStepPx
+                                }
+                                while (accumulatedY <= -threshold && currentPosition > 0) {
+                                    moveUpdated(currentPosition, currentPosition - 1)
+                                    currentPosition--
+                                    accumulatedY += reorderStepPx
+                                }
+                            },
+                        )
+                    },
+            )
+            Spacer(Modifier.width(6.dp))
+        }
         // No sleeve on an album's rows.
         if (collectionType != BrowseType.ALBUM) {
             DesktopArtwork(
@@ -9465,7 +9758,7 @@ private fun DesktopCollectionSongRow(
             style = MaterialTheme.typography.bodySmall,
         )
         Row(
-            Modifier.width(collectionActionsWidth(onRemove != null)),
+            Modifier.width(if (reorderable) 34.dp else collectionActionsWidth(onRemove != null)),
             horizontalArrangement = Arrangement.End,
         ) {
             onRemove?.let { remove ->

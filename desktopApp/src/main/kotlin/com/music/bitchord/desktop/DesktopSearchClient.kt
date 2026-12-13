@@ -129,6 +129,17 @@ object DesktopSearchClient {
     suspend fun removeFromPlaylist(playlistId: String, entries: List<Pair<String, String>>): Result<Unit> =
         YtMusicRepository.removeFromPlaylist(playlistId, entries)
 
+    /** Every current playlist row, fetched across pages with its stable set-video id. */
+    suspend fun playlistEntries(browseId: String): Result<List<Song>> =
+        YtMusicRepository.playlistEntries(browseId)
+
+    /** Persists a complete ordering of a playlist's set-video ids. */
+    suspend fun reorderPlaylist(
+        playlistId: String,
+        current: List<String>,
+        target: List<String>,
+    ): Result<Unit> = YtMusicRepository.reorderPlaylist(playlistId, current, target)
+
     suspend fun searchTypeahead(input: String): Result<List<SearchResult>> =
         YtMusicRepository.searchTypeahead(input).map { it.rows }
 
