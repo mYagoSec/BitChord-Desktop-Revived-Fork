@@ -125,6 +125,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
  */
 val LocalDesktopSongDragModifier = compositionLocalOf<(Song) -> Modifier> { { Modifier } }
 
+/** Desktop's multi-selection behavior, installed only by the Windows application. */
+data class DesktopSongSelectionHooks(
+    val isSelected: (Song) -> Boolean,
+    val onSelect: (Song, List<Song>, control: Boolean, shift: Boolean) -> Unit,
+)
+
+val LocalDesktopSongSelectionHooks = compositionLocalOf<DesktopSongSelectionHooks?> { null }
+
 /**
  * The left and right inset every page's content sits at — the artist page's
  * edge, which every other page now shares, so a track row, a card or a
@@ -491,8 +499,20 @@ fun SongRow(
     selected: Boolean = false,
     /** Search video rows keep SongRow interactions, but show their widescreen artwork at 16:9. */
     landscapeArtwork: Boolean = false,
+    /** Ordered rows in the current list, used for Shift-range selection. */
+    selectionCandidates: List<Song> = listOf(song),
 ) {
     val haptics = rememberHaptics()
+    val selectionHooks = LocalDesktopSongSelectionHooks.current
+    val desktopSelected = selectionHooks?.isSelected?.invoke(song) == true
+    val onModifiedClick = selectionHooks?.let { hooks ->
+        { control: Boolean, shift: Boolean ->
+            hooks.onSelect(song, selectionCandidates, control, shift)
+        }
+    }
+    val onSelectionToggle = selectionHooks?.let { hooks ->
+        { hooks.onSelect(song, selectionCandidates, control = true, shift = false) }
+    }
     val desktopDragModifier = LocalDesktopSongDragModifier.current(song)
     val rowModifier = modifier.then(desktopDragModifier)
     val swipeStateHolder = remember { mutableStateOf<SwipeToDismissBoxState?>(null) }
@@ -530,7 +550,9 @@ fun SongRow(
             isPlaying = isPlaying,
             activeTint = activeTint,
             searchPlayingStyle = searchPlayingStyle,
-            selected = selected,
+            selected = selected || desktopSelected,
+            onModifiedClick = onModifiedClick,
+            onSelectionToggle = onSelectionToggle,
             landscapeArtwork = landscapeArtwork,
         )
         return
@@ -578,7 +600,9 @@ fun SongRow(
             isPlaying = isPlaying,
             activeTint = activeTint,
             searchPlayingStyle = searchPlayingStyle,
-            selected = selected,
+            selected = selected || desktopSelected,
+            onModifiedClick = onModifiedClick,
+            onSelectionToggle = onSelectionToggle,
             landscapeArtwork = landscapeArtwork,
         )
     }
@@ -647,6 +671,8 @@ private fun SongRowContent(
     activeTint: Color = MaterialTheme.colorScheme.primary,
     searchPlayingStyle: Boolean = false,
     selected: Boolean = false,
+    onModifiedClick: ((control: Boolean, shift: Boolean) -> Unit)? = null,
+    onSelectionToggle: (() -> Unit)? = null,
     landscapeArtwork: Boolean = false,
 ) {
     val titleColor by animateColorAsState(
@@ -676,7 +702,12 @@ private fun SongRowContent(
             .hoverable(rowHoverInteraction)
             .alpha(if (unavailable) 0.45f else 1f)
             .background(activeBackground, RoundedCornerShape(8.dp))
-            .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress, hoverHighlight = false)
+            .longPressMenuClickable(
+                onClick = onClick,
+                onLongClick = onLongPress,
+                hoverHighlight = false,
+                onModifiedClick = onModifiedClick,
+            )
             .contextClick(onMore ?: onLongPress)
             .padding(horizontal = gutter, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -754,7 +785,32 @@ private fun SongRowContent(
         if (downloadedTint != null) {
             DownloadedBadge(song.videoId, downloadedTint)
         }
-        if (selected) {
+        if (onSelectionToggle != null && (rowHovered || selected)) {
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onSelectionToggle),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Icon(
+                        SfStyleIcons.CheckCircle,
+                        contentDescription = stringResource(Res.string.selected),
+                        tint = activeTint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                } else {
+                    Box(
+                        Modifier.size(16.dp).border(
+                            width = 1.4.dp,
+                            color = subtitleColor.copy(alpha = 0.88f),
+                            shape = CircleShape,
+                        ),
+                    )
+                }
+            }
+        } else if (selected) {
             Spacer(Modifier.width(8.dp))
             Icon(
                 SfStyleIcons.CheckCircle,

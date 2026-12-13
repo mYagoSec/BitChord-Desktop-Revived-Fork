@@ -476,6 +476,12 @@ private fun desktopMain(
                 val dragSongs = if (DesktopSongSelection.isSelected(song)) selected else listOf(song)
                 Modifier.desktopSongDragSource(dragSongs)
             },
+            LocalDesktopSongSelectionHooks provides DesktopSongSelectionHooks(
+                isSelected = DesktopSongSelection::isSelected,
+                onSelect = { song, candidates, control, shift ->
+                    DesktopSongSelection.select(song, candidates, control, shift)
+                },
+            ),
         ) {
             ProvideDesktopPresentationLifecycle(visible && !state.isMinimized) {
                 DesktopFlyoutHost {

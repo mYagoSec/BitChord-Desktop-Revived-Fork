@@ -7,6 +7,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.onClick
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.runtime.Composable
@@ -99,6 +102,8 @@ fun Modifier.longPressMenuClickable(
     enabled: Boolean = true,
     hoverShape: Shape = RoundedCornerShape(8.dp),
     hoverHighlight: Boolean = true,
+    /** Ctrl/Shift-click handler; regular clicks and holds keep their existing behavior. */
+    onModifiedClick: ((control: Boolean, shift: Boolean) -> Unit)? = null,
 ): Modifier {
     val capture = remember { HoldCapture() }
     val graphicsContext = LocalGraphicsContext.current
@@ -129,6 +134,14 @@ fun Modifier.longPressMenuClickable(
         .background(hoverBackground, hoverShape)
         .hoverable(hoverInteraction)
         .onPlaced { capture.coordinates = it }
+        .then(
+            onModifiedClick?.let { handler ->
+                Modifier.onClick(
+                    keyboardModifiers = { isCtrlPressed || isShiftPressed },
+                    onClick = { handler(isCtrlPressed, isShiftPressed) },
+                )
+            } ?: Modifier,
+        )
         .combinedClickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
