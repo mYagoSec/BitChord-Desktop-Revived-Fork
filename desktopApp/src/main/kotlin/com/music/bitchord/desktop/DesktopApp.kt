@@ -4754,13 +4754,14 @@ internal fun BitChordDesktopApp(
                         blurBackground = homePanelOverlaysFeed,
                         onClose = { overlays.sidePanel = null },
                     ) { which ->
-                        if (current == null) {
+                        if (current == null && which != DesktopSidePanel.PLAYLIST_STATS) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text(
                                     when (which) {
                                         DesktopSidePanel.LYRICS -> "Play a song to see its lyrics here."
                                         DesktopSidePanel.QUEUE -> "Nothing in Up Next"
                                         DesktopSidePanel.DETAILS -> "Play a song to see its details here."
+                                        DesktopSidePanel.PLAYLIST_STATS -> "Open a playlist to see its statistics."
                                     },
                                     color = DesktopSecondary,
                                 )
@@ -4768,6 +4769,21 @@ internal fun BitChordDesktopApp(
                             return@DesktopSidePanelColumn
                         }
                         when (which) {
+                            DesktopSidePanel.PLAYLIST_STATS -> {
+                                val statsCollection = openedCollection?.takeIf { it.type == BrowseType.PLAYLIST }
+                                if (statsCollection == null) {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        Text("Open a playlist to see its statistics.", color = DesktopSecondary)
+                                    }
+                                } else {
+                                    DesktopPlaylistStatisticsPanel(
+                                        playlistTitle = statsCollection.title,
+                                        songs = statsCollection.songs,
+                                        isComplete = statsCollection.continuation == null && !collectionLoadingMore,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                            }
                             DesktopSidePanel.LYRICS -> LyricsSidePanel(
                                 song = current,
                                 isPlaying = playback.isPlaying,
@@ -5838,6 +5854,7 @@ internal fun BitChordDesktopApp(
                             collection = openedCollection!!,
                             loadingMore = collectionLoadingMore,
                             onLoadMore = ::loadMoreCollectionSongs,
+                            onShowPlaylistStatistics = { overlays.sidePanel = DesktopSidePanel.PLAYLIST_STATS },
                             onRename = { overlays.rename = true }.takeIf { openedCollection?.owned == true },
                             onShare = openedCollection
                                 ?.takeIf { it.type == BrowseType.ALBUM || it.type == BrowseType.PLAYLIST }
@@ -9311,6 +9328,7 @@ private fun DesktopCollectionPage(
     collection: DesktopCollection,
     loadingMore: Boolean,
     onLoadMore: () -> Unit,
+    onShowPlaylistStatistics: () -> Unit,
     /** The three edits only a playlist's owner is offered. */
     onRename: (() -> Unit)?,
     onDelete: (() -> Unit)?,
@@ -10014,6 +10032,9 @@ private fun DesktopCollectionPage(
                                                     }
                                                 }
                                             } else null,
+                                            onShowStatistics = onShowPlaylistStatistics.takeIf {
+                                                collection.type == BrowseType.PLAYLIST
+                                            },
                                             onStartMix = playableSongs.firstOrNull()?.let { seed ->
                                                 { onStartMix(seed) }
                                             },

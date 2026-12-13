@@ -515,6 +515,7 @@ internal data class DesktopCollectionMenuActions(
     val onDownloadAll: (() -> Unit)?,
     val onShare: (() -> Unit)?,
     val onFindDuplicates: (() -> Unit)? = null,
+    val onShowStatistics: (() -> Unit)? = null,
     val onSaveToLibrary: (() -> Unit)? = null,
     val savedToLibrary: Boolean = false,
     val onPin: (() -> Unit)? = null,
@@ -541,6 +542,9 @@ internal fun DesktopCollectionContextMenu(
         DesktopMenuRow(BitChordIcons.Search, "Find in playlist") { onDismiss(); actions.onFind() }
         actions.onFindDuplicates?.let { find ->
             DesktopMenuRow(DesktopIcons.Actions.Copy, "Find duplicate tracks") { onDismiss(); find() }
+        }
+        actions.onShowStatistics?.let { show ->
+            DesktopMenuRow(DesktopIcons.Settings.BarChart, "Playlist statistics") { onDismiss(); show() }
         }
         actions.onStartMix?.let { mix ->
             DesktopMenuRow(DesktopIcons.Player.StartRadio, "Start mix") { onDismiss(); mix() }
