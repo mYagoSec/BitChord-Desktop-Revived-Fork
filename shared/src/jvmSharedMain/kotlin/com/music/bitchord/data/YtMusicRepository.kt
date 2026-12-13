@@ -787,7 +787,11 @@ object YtMusicRepository {
                 response = Innertube.browse("VL${playlistId.removePrefix("VL")}")
             }
         }
-        var page = 1
+        // Follow the server's continuation until it is exhausted. Do not cap playlists
+        // at an arbitrary page count: large personal libraries can legitimately contain
+        // thousands of entries. A repeated token indicates a looping response and must fail
+        // rather than silently presenting a truncated playlist as complete.
+        val seenTokens = HashSet<String>()
         while (true) {
             // Same shelf-scoping as pageOf: a playlist (Liked Music and the
             // Library Songs auto-playlist included) is read from its own
@@ -797,8 +801,11 @@ object YtMusicRepository {
                 out[it.setVideoId ?: it.videoId] = it
             }
             val token = shelf?.continuation ?: InnertubeParser.continuationToken(response)
-            if (token == null || page++ >= MAX_PAGES) break
-            response = runCatching { Innertube.browseContinuation(token) }.getOrNull() ?: break
+            if (token == null) break
+            if (!seenTokens.add(token)) error("playlist continuation repeated; refusing to report an incomplete listing")
+            // Let the request fail. Returning a partial list here would make callers believe
+            // the entire collection had loaded and could lead to destructive bulk operations.
+            response = Innertube.browseContinuation(token)
         }
         return out.values.toList()
     }
@@ -971,8 +978,8 @@ object YtMusicRepository {
      */
     suspend fun playlistEntries(browseId: String): Result<List<Song>> = call("entries:$browseId") {
         val out = LinkedHashMap<String, Song>()
+        val seenTokens = HashSet<String>()
         var response = Innertube.browse(browseId)
-        var page = 1
         while (true) {
             val shelf = InnertubeParser.parsePlaylistShelf(response) ?: break
             shelf.songs.forEach { song ->
@@ -982,9 +989,9 @@ object YtMusicRepository {
                 }
             }
             val token = shelf.continuation ?: break
-            // Same cap as [songsPaged] — a playlist past it can't be listed
-            // whole, and a partial list can't be reordered safely.
-            if (page++ >= MAX_PAGES) error("playlist too long to reorder")
+            // No fixed page cap: a playlist must be read completely before we offer to reorder
+            // it. Detect a repeated continuation so a server loop fails safely instead.
+            if (!seenTokens.add(token)) error("playlist continuation repeated; refusing to reorder an incomplete listing")
             response = Innertube.browseContinuation(token)
         }
         out.values.toList()
