@@ -9083,7 +9083,7 @@ private fun DesktopLibrarySongContent(
                     val selectionHooks = LocalDesktopSongSelectionHooks.current
                     val selected = selectionHooks?.isSelected?.invoke(song) == true
                     val selectionToggle = selectionHooks?.let { hooks ->
-                        { hooks.onSelect(song, songs, control = true, shift = false) }
+                        { hooks.onSelect(song, songs, true, false) }
                     }
                     val rowClick = if (selectionHooks != null) {
                         Modifier.desktopSongSelectionClick(
@@ -10781,7 +10781,6 @@ internal fun DesktopShelfCard(
 }
 
 @Composable
-@Composable
 private fun DesktopGlobalSongSelectionToolbar(
     selectedSongs: List<Song>,
     onPlay: () -> Unit,
@@ -10834,6 +10833,7 @@ private fun DesktopGlobalSongSelectionToolbar(
     }
 }
 
+@Composable
 private fun DesktopSongRow(
     song: Song,
     liked: Boolean,
