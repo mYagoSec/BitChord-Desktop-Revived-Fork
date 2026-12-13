@@ -9969,6 +9969,7 @@ private fun DesktopCollectionSongRow(
     Row(
         Modifier
             .fillMaxWidth()
+            .then(if (reorderable) Modifier else Modifier.desktopSongDragSource(listOf(song)))
             .hoverable(rowHoverInteraction)
             .clip(RoundedCornerShape(6.dp))
             .background(if (striped) DesktopForeground.copy(alpha = 0.04f) else Color.Transparent)
@@ -10484,6 +10485,7 @@ private fun DesktopSongRow(
     Row(
         Modifier
             .fillMaxWidth()
+            .desktopSongDragSource(listOf(song))
             .hoverable(rowHoverInteraction)
             .clip(RoundedCornerShape(10.dp))
             .background(if (DesktopTheme.isDark) DesktopGlass.copy(alpha = 0.38f) else DesktopTheme.palette.cardInsetFill)
