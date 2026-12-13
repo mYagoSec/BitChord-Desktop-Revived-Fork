@@ -127,6 +127,9 @@ object DesktopSearchClient {
     suspend fun addToPlaylist(playlistId: String, videoIds: List<String>): Result<Map<String, String>> =
         YtMusicRepository.addToPlaylist(playlistId, videoIds)
 
+    suspend fun addToPlaylistEntries(playlistId: String, videoIds: List<String>): Result<List<Pair<String, String>>> =
+        YtMusicRepository.addToPlaylistEntries(playlistId, videoIds)
+
     suspend fun removeFromPlaylist(playlistId: String, entries: List<Pair<String, String>>): Result<Unit> =
         YtMusicRepository.removeFromPlaylist(playlistId, entries)
 

@@ -1061,8 +1061,15 @@ object Innertube {
      * Absences are normal and not an error — the add still happened; only the
      * id for undoing it is unknown.
      */
-    suspend fun addToPlaylist(playlistId: String, videoIds: List<String>): Map<String, String> {
-        if (videoIds.isEmpty()) return emptyMap()
+    suspend fun addToPlaylist(playlistId: String, videoIds: List<String>): Map<String, String> =
+        addToPlaylistEntries(playlistId, videoIds).toMap()
+
+    /**
+     * Adds tracks and preserves one (videoId, setVideoId) pair per occurrence.
+     * Unlike the compatibility map above, this does not collapse repeated tracks.
+     */
+    suspend fun addToPlaylistEntries(playlistId: String, videoIds: List<String>): List<Pair<String, String>> {
+        if (videoIds.isEmpty()) return emptyList()
         val response = try {
             editPlaylist(playlistId) {
                 videoIds.forEach { videoId ->
@@ -1077,21 +1084,21 @@ object Innertube {
                 val retry = editPlaylist(playlistId) {
                     add(PlaylistEditResponse.addVideoAction(videoIds.single(), addAnyway = true))
                 }
-                return PlaylistEditResponse.addedEntries(retry)
+                return PlaylistEditResponse.addedEntryList(retry)
             }
 
             // One duplicate makes the whole batch fail. Retry each entry so that only the
             // duplicates receive YouTube Music's explicit "Add anyway" action.
-            val added = LinkedHashMap<String, String>()
+            val added = ArrayList<Pair<String, String>>(videoIds.size)
             for (videoId in videoIds) {
-                added.putAll(addPlaylistVideo(playlistId, videoId))
+                added += addPlaylistVideoEntries(playlistId, videoId)
             }
             return added
         }
-        return PlaylistEditResponse.addedEntries(response)
+        return PlaylistEditResponse.addedEntryList(response)
     }
 
-    private suspend fun addPlaylistVideo(playlistId: String, videoId: String): Map<String, String> {
+    private suspend fun addPlaylistVideoEntries(playlistId: String, videoId: String): List<Pair<String, String>> {
         val response = try {
             editPlaylist(playlistId) {
                 add(PlaylistEditResponse.addVideoAction(videoId))
@@ -1103,7 +1110,7 @@ object Innertube {
                 add(PlaylistEditResponse.addVideoAction(videoId, addAnyway = true))
             }
         }
-        return PlaylistEditResponse.addedEntries(response)
+        return PlaylistEditResponse.addedEntryList(response)
     }
 
     /**

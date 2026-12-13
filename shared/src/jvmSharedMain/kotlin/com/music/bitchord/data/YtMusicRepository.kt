@@ -957,6 +957,13 @@ object YtMusicRepository {
     ): Result<Map<String, String>> =
         call("playlist:add") { Innertube.addToPlaylist(playlistId, videoIds) }
 
+    /** Per-occurrence form for undo/history; repeated video IDs retain separate set-video IDs. */
+    suspend fun addToPlaylistEntries(
+        playlistId: String,
+        videoIds: List<String>,
+    ): Result<List<Pair<String, String>>> =
+        call("playlist:add:entries") { Innertube.addToPlaylistEntries(playlistId, videoIds) }
+
     /** [entries] are (setVideoId, videoId) pairs — see [Song.setVideoId]. */
     suspend fun removeFromPlaylist(
         playlistId: String,

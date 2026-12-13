@@ -37,8 +37,9 @@ internal object PlaylistEditResponse {
             ?.takeIf(String::isNotBlank)
     }
 
-    fun addedEntries(response: JsonObject): Map<String, String> {
-        val results = response["playlistEditResults"] as? JsonArray ?: return emptyMap()
+    /** Every returned playlist occurrence, retaining repeated video IDs as separate entries. */
+    fun addedEntryList(response: JsonObject): List<Pair<String, String>> {
+        val results = response["playlistEditResults"] as? JsonArray ?: return emptyList()
         return results.mapNotNull { result ->
             val added = (result as? JsonObject)
                 ?.get("playlistEditVideoAddedResultData") as? JsonObject
@@ -48,8 +49,12 @@ internal object PlaylistEditResponse {
             val setVideoId = (added["setVideoId"] as? JsonPrimitive)?.contentOrNull
                 ?: return@mapNotNull null
             videoId to setVideoId
-        }.toMap()
+        }
     }
+
+    /** Compatibility map for callers that do not need to distinguish duplicate occurrences. */
+    fun addedEntries(response: JsonObject): Map<String, String> =
+        addedEntryList(response).toMap()
 
     private fun containsAddAnywayAction(element: JsonElement, depth: Int): Boolean {
         if (depth <= 0) return false

@@ -109,5 +109,26 @@ class PlaylistEditResponseTest {
         ).jsonObject
 
         assertEquals(mapOf("video-1" to "entry-1"), PlaylistEditResponse.addedEntries(response))
+        assertEquals(listOf("video-1" to "entry-1"), PlaylistEditResponse.addedEntryList(response))
+    }
+
+    @Test
+    fun preservesSeparateEntryIdsWhenTheSameVideoIsAddedTwice() {
+        val response = Json.parseToJsonElement(
+            """
+            {
+              "playlistEditResults": [
+                {"playlistEditVideoAddedResultData":{"videoId":"same-video","setVideoId":"entry-one"}},
+                {"playlistEditVideoAddedResultData":{"videoId":"same-video","setVideoId":"entry-two"}}
+              ]
+            }
+            """.trimIndent(),
+        ).jsonObject
+
+        assertEquals(
+            listOf("same-video" to "entry-one", "same-video" to "entry-two"),
+            PlaylistEditResponse.addedEntryList(response),
+        )
+        assertEquals(mapOf("same-video" to "entry-two"), PlaylistEditResponse.addedEntries(response))
     }
 }
