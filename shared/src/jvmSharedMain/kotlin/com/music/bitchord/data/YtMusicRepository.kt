@@ -771,9 +771,9 @@ object YtMusicRepository {
      * Every track behind a browse id, following continuations.
      *
      * A playlist page returns its first ~100 rows and a token for the rest, so
-     * a long list otherwise arrives silently truncated. Capped at
-     * [MAX_PAGES] so a runaway feed can't hold the UI open forever, and a
-     * failed page keeps whatever was already collected.
+     * a long list otherwise arrives silently truncated. Follow continuations until
+     * the server reports that the listing is complete. A repeated token or failed
+     * page fails the operation rather than returning a misleading partial list.
      *
      * Holds its caller until the last page lands, so it belongs behind things
      * nobody is watching — the library sync, an artist's back catalogue. For
