@@ -15,7 +15,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.onClick
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
-import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onClick as semanticsOnClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -135,7 +135,7 @@ internal fun Modifier.desktopSongSelectionClick(
     onSelect: (control: Boolean, shift: Boolean) -> Unit,
 ): Modifier = this
     .semantics {
-        onClick(label = "Play song") {
+        semanticsOnClick(label = "Play song") {
             onPlay()
             true
         }

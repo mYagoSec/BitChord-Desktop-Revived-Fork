@@ -54,6 +54,19 @@ class DesktopSongSelectionTest {
     }
 
     @Test
+    fun `manual deselection cancels pending select all continuation`() {
+        val state = DesktopSongSelectionState()
+        val first = song("aaaaaaaaaaa", "entry-a")
+        val second = song("bbbbbbbbbbb", "entry-b")
+        val later = song("ccccccccccc", "entry-c")
+        val pageOne = listOf(first, second)
+        state.selectAll(pageOne, hasMorePages = true)
+        state.select(first, pageOne, control = true, shift = false)
+        state.includeLoadedPage(pageOne + later, hasMorePages = false)
+        assertEquals(listOf(second), state.selectedSongs)
+    }
+
+    @Test
     fun `duplicate tracks remain separately selectable by playlist entry id`() {
         val state = DesktopSongSelectionState()
         val first = song("aaaaaaaaaaa", "entry-first")

@@ -17,6 +17,8 @@ internal class DesktopSongSelectionState {
     fun isSelected(song: Song): Boolean = key(song) in selectedKeys
 
     fun select(song: Song, candidates: List<Song>, control: Boolean, shift: Boolean) {
+        // A deliberate manual change cancels the pending "select every future page" mode.
+        selectingAllPages = false
         val target = key(song)
         val anchor = anchorKey
         if (shift && anchor != null) {
