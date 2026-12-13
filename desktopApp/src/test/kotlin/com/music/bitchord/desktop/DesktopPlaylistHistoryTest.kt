@@ -141,4 +141,41 @@ class DesktopPlaylistHistoryTest {
             ),
         )
     }
+
+    @Test
+    fun addHistorySupportsStartingFromAnEmptyPlaylist() {
+        store.recordAdded(
+            playlistId = "empty-add",
+            playlistTitle = "Empty",
+            tracks = listOf(DesktopPlaylistHistoryTrack("new-entry", "video")),
+            beforeOrder = emptyList(),
+            afterOrder = listOf("new-entry"),
+        ).getOrThrow()
+
+        val entry = DesktopPlaylistHistoryStore(file).entries("empty-add").single()
+        assertTrue(entry.beforeOrder.isEmpty())
+        assertEquals(listOf("new-entry"), entry.afterOrder)
+    }
+
+    @Test
+    fun removeHistorySupportsRemovingEveryTrack() {
+        store.recordRemoved(
+            playlistId = "empty-remove",
+            playlistTitle = "One track",
+            tracks = listOf(DesktopPlaylistHistoryTrack("only-entry", "video")),
+            beforeOrder = listOf("only-entry"),
+            afterOrder = emptyList(),
+        ).getOrThrow()
+
+        val entry = DesktopPlaylistHistoryStore(file).entries("empty-remove").single()
+        assertEquals(listOf("only-entry"), entry.beforeOrder)
+        assertTrue(entry.afterOrder.isEmpty())
+        assertEquals(
+            listOf("restored-entry"),
+            restoredOrderAfterReadding(
+                entry,
+                listOf(DesktopPlaylistHistoryTrack("restored-entry", "video")),
+            ),
+        )
+    }
 }

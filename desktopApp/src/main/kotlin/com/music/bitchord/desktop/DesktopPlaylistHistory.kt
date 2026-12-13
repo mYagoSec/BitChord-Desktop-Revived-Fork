@@ -408,6 +408,8 @@ internal fun DesktopPlaylistHistoryDialog(
                                         when (entry.action) {
                                             DesktopPlaylistHistoryAction.RENAME -> "Playlist renamed"
                                             DesktopPlaylistHistoryAction.REORDER -> "Track order changed"
+                                            DesktopPlaylistHistoryAction.ADD -> "Tracks added"
+                                            DesktopPlaylistHistoryAction.REMOVE -> "Tracks removed"
                                         },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
