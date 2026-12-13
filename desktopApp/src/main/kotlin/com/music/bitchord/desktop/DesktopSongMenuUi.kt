@@ -725,6 +725,68 @@ private fun MenuCard(
     }
 }
 
+/** Context menu for an active multi-song selection. Uses the same desktop glass menu as every other action menu. */
+@Composable
+internal fun DesktopSongSelectionMenu(
+    selectedCount: Int,
+    canDownload: Boolean,
+    canRemoveFromPlaylist: Boolean,
+    onPlay: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onDownload: () -> Unit,
+    onRemoveFromPlaylist: () -> Unit,
+    onClearSelection: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    DesktopMenuSurface(onDismiss = onDismiss, maxHeight = 420.dp) {
+        Text(
+            if (selectedCount == 1) "1 song selected" else "$selectedCount songs selected",
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = DesktopSecondary,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+        )
+        DesktopMenuDivider()
+        DesktopMenuRow(DesktopIcons.Player.Play, "Play selected songs") {
+            onDismiss()
+            onPlay()
+        }
+        DesktopMenuRow(DesktopIcons.Actions.PlayNext, "Play next") {
+            onDismiss()
+            onPlayNext()
+        }
+        DesktopMenuRow(DesktopIcons.Player.Queue, "Add to queue") {
+            onDismiss()
+            onAddToQueue()
+        }
+        DesktopMenuRow(DesktopIcons.Actions.AddToPlaylist, "Add to playlist") {
+            onDismiss()
+            onAddToPlaylist()
+        }
+        if (canDownload) {
+            DesktopMenuDivider()
+            DesktopMenuRow(DesktopIcons.Actions.Download, "Download selected songs") {
+                onDismiss()
+                onDownload()
+            }
+        }
+        if (canRemoveFromPlaylist) {
+            DesktopMenuDivider()
+            DesktopMenuRow(DesktopIcons.Actions.RemoveFromPlaylist, "Remove from playlist") {
+                onDismiss()
+                onRemoveFromPlaylist()
+            }
+        }
+        DesktopMenuDivider()
+        DesktopMenuRow(DesktopIcons.Actions.Close, "Clear selection") {
+            onDismiss()
+            onClearSelection()
+        }
+    }
+}
+
 /** Where a menu hangs relative to the button that opened it. */
 private class DesktopMenuPosition : PopupPositionProvider {
 
