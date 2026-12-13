@@ -5034,7 +5034,7 @@ internal fun BitChordDesktopApp(
                     }
                     val globallySelectedSongs = DesktopSongSelection.selectedSongs
                     val canRemoveSelectedFromPlaylist = openedCollection
-                        ?.takeIf { it.type == BrowseType.PLAYLIST && it.owned }
+                        ?.takeIf { it.type == BrowseType.PLAYLIST && it.owned == true }
                         ?.let { collection ->
                             globallySelectedSongs.isNotEmpty() && globallySelectedSongs.all { selected ->
                                 val entryId = selected.setVideoId
