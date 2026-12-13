@@ -131,11 +131,13 @@ internal fun DesktopSidePanelColumn(
                                             DesktopSidePanel.LYRICS -> 18.dp
                                             DesktopSidePanel.DETAILS -> 0.dp
                                             DesktopSidePanel.QUEUE -> 14.dp
+                                            DesktopSidePanel.PLAYLIST_STATS -> 18.dp
                                         },
                                         end = when (which) {
                                             DesktopSidePanel.LYRICS -> 18.dp
                                             DesktopSidePanel.DETAILS -> 0.dp
                                             DesktopSidePanel.QUEUE -> 4.dp
+                                            DesktopSidePanel.PLAYLIST_STATS -> 18.dp
                                         },
                                         bottom = if (which == DesktopSidePanel.DETAILS) 0.dp else 14.dp,
                                     ),
