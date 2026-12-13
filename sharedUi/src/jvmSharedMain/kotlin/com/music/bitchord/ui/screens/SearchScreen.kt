@@ -105,6 +105,7 @@ import com.music.bitchord.ui.components.RowMoreButton
 import com.music.bitchord.ui.components.ROW_DIVIDER_INSET
 import com.music.bitchord.ui.components.SearchField
 import com.music.bitchord.ui.components.SongRow
+import com.music.bitchord.ui.components.LocalDesktopSongDragModifier
 import com.music.bitchord.ui.components.SearchPlayingBars
 import com.music.bitchord.ui.components.desktopPageGutter
 import com.music.bitchord.ui.components.desktopShelfCardCount
@@ -786,6 +787,7 @@ private fun TopResultCard(
             .clip(RoundedCornerShape(12.dp))
             .background(highlight)
             .hoverable(interaction)
+            .then(LocalDesktopSongDragModifier.current(song))
             .longPressMenuClickable(onClick = onPlay, onLongClick = onLongPress)
             .contextClick(onLongPress)
             .padding(14.dp),
@@ -1023,6 +1025,7 @@ private fun TypeaheadSongRow(
         modifier = Modifier
             .fillMaxWidth()
             .hoverable(rowHoverInteraction)
+            .then(LocalDesktopSongDragModifier.current(song))
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
             .contextClick(onLongPress)
             .padding(horizontal = desktopPageGutter(), vertical = 6.dp),
