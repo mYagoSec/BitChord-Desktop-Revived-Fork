@@ -91,15 +91,13 @@ internal fun DesktopPlaylistDialog(
             return@DesktopDialogFrame
         }
 
-        DesktopDialogHeading(
-            "Add to playlist",
-            when {
-                selectedSongs.size > 1 -> "${selectedSongs.size} selected songs"
-                selectedSongs.size == 1 -> "${selectedSongs.first().title} — ${selectedSongs.first().artist}"
-                song != null -> "${song.title} — ${song.artist}"
-                else -> "",
-            },
-        )
+        val subtitle = when {
+            selectedSongs.size > 1 -> "${selectedSongs.size} selected songs"
+            selectedSongs.size == 1 -> "${selectedSongs.first().title} — ${selectedSongs.first().artist}"
+            song != null -> "${song.title} — ${song.artist}"
+            else -> ""
+        }
+        DesktopDialogHeading("Add to playlist", subtitle)
         error?.let { DesktopDialogError(it) }
         DialogAction(BitChordIcons.Plus, "New playlist", enabled = !busy) { creating = true }
 
