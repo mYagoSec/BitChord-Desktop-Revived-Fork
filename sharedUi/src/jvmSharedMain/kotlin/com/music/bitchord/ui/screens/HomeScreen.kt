@@ -459,6 +459,20 @@ private fun RecentShelf(
     viewType: LibraryViewType,
     onViewTypeToggle: () -> Unit,
 ) {
+    val interactionSongs = remember(shelf.items) {
+        shelf.items.mapNotNull { item ->
+            item.videoId?.takeIf(String::isNotBlank)?.let { videoId ->
+                Song(
+                    videoId = videoId,
+                    title = item.title,
+                    artist = item.subtitle,
+                    thumbnailUrl = item.thumbnailUrl,
+                    isVideo = item.isVideo,
+                )
+            }
+        }
+    }
+    val interactionSongsById = remember(interactionSongs) { interactionSongs.associateBy(Song::videoId) }
     val desktop = LocalDesktopCompactHeadings.current
     val gutter = if (desktop) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
     val bottomPadding = if (desktop) DESKTOP_SECTION_BOTTOM_PADDING else 26.dp
@@ -487,6 +501,8 @@ private fun RecentShelf(
                                     isCurrent = item.matchesCurrentlyPlaying(currentSong),
                                     isPlaying = item.matchesCurrentlyPlaying(currentSong) && isPlaying,
                                     showDivider = desktop && idx < column.lastIndex,
+                                    song = item.videoId?.let(interactionSongsById::get),
+                                    selectionCandidates = interactionSongs,
                                 )
                             }
                         }
@@ -590,6 +606,8 @@ private fun RecentTrackRow(
     isCurrent: Boolean,
     isPlaying: Boolean,
     showDivider: Boolean = false,
+    song: Song? = null,
+    selectionCandidates: List<Song> = emptyList(),
 ) {
     CompactTrackRow(
         title = item.title,
@@ -601,6 +619,8 @@ private fun RecentTrackRow(
         isPlaying = isPlaying,
         isVideo = item.isVideo,
         showDivider = showDivider,
+        song = song,
+        selectionCandidates = selectionCandidates,
     )
 }
 
