@@ -10616,8 +10616,9 @@ private fun DesktopCollectionPage(
                     onToggleSelection = if (reorderMode) null else {
                         { DesktopSongSelection.select(song, shownSongs.map { it.value }, control = true, shift = false) }
                     },
-                    onContextMenu = onContextMenu.takeUnless { reorderMode },
-                    menu = if (reorderMode) null else ({ songMenu(song, index) }),
+                    onContextMenu = onContextMenu.takeIf { song.isAvailable && !reorderMode },
+                    // The direct remove control stays available on greyed-out playlist entries.
+                    menu = if (reorderMode || !song.isAvailable) null else ({ songMenu(song, index) }),
                 )
             }
             if (collection.type == BrowseType.ALBUM && (songs.isNotEmpty() || appleAlbumInfo != null)) {
