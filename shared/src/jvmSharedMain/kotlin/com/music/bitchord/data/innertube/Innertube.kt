@@ -1042,7 +1042,7 @@ object Innertube {
         }
         val status = response["status"]?.jsonPrimitive?.contentOrNull
         if (status != null && status != "STATUS_SUCCEEDED") {
-            error("YouTube Music refused the edit ($status)")
+            throw PlaylistEditRefusedException(status, response)
         }
         return response
     }
@@ -1062,27 +1062,48 @@ object Innertube {
      * id for undoing it is unknown.
      */
     suspend fun addToPlaylist(playlistId: String, videoIds: List<String>): Map<String, String> {
-        val response = editPlaylist(playlistId) {
-            videoIds.forEach { videoId ->
-                addJsonObject {
-                    put("action", "ACTION_ADD_VIDEO")
-                    put("addedVideoId", videoId)
+        if (videoIds.isEmpty()) return emptyMap()
+        val response = try {
+            editPlaylist(playlistId) {
+                videoIds.forEach { videoId ->
+                    add(PlaylistEditResponse.addVideoAction(videoId))
                 }
             }
-        }
-        return (response["playlistEditResults"] as? JsonArray)
-            .orEmpty()
-            .mapNotNull { result ->
-                val added = (result as? JsonObject)
-                    ?.get("playlistEditVideoAddedResultData") as? JsonObject
-                    ?: return@mapNotNull null
-                val videoId = (added["videoId"] as? JsonPrimitive)?.contentOrNull
-                    ?: return@mapNotNull null
-                val setVideoId = (added["setVideoId"] as? JsonPrimitive)?.contentOrNull
-                    ?: return@mapNotNull null
-                videoId to setVideoId
+        } catch (failure: PlaylistEditRefusedException) {
+            if (!PlaylistEditResponse.offersAddAnyway(failure.response)) throw failure
+
+            Log.i(TAG, "YouTube Music marked a playlist batch as containing an existing track; retrying entries individually")
+            if (videoIds.size == 1) {
+                val retry = editPlaylist(playlistId) {
+                    add(PlaylistEditResponse.addVideoAction(videoIds.single(), addAnyway = true))
+                }
+                return PlaylistEditResponse.addedEntries(retry)
             }
-            .toMap()
+
+            // One duplicate makes the whole batch fail. Retry each entry so that only the
+            // duplicates receive YouTube Music's explicit "Add anyway" action.
+            val added = LinkedHashMap<String, String>()
+            for (videoId in videoIds) {
+                added.putAll(addPlaylistVideo(playlistId, videoId))
+            }
+            return added
+        }
+        return PlaylistEditResponse.addedEntries(response)
+    }
+
+    private suspend fun addPlaylistVideo(playlistId: String, videoId: String): Map<String, String> {
+        val response = try {
+            editPlaylist(playlistId) {
+                add(PlaylistEditResponse.addVideoAction(videoId))
+            }
+        } catch (failure: PlaylistEditRefusedException) {
+            if (!PlaylistEditResponse.offersAddAnyway(failure.response)) throw failure
+            Log.i(TAG, "YouTube Music already has '$videoId' in the playlist; retrying its Add anyway action")
+            editPlaylist(playlistId) {
+                add(PlaylistEditResponse.addVideoAction(videoId, addAnyway = true))
+            }
+        }
+        return PlaylistEditResponse.addedEntries(response)
     }
 
     /**
