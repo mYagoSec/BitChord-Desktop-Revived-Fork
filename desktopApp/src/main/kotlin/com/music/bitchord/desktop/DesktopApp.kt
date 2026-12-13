@@ -9103,6 +9103,8 @@ private fun DesktopCollectionPage(
     /** Copies the release's own YouTube Music link; null for anything with no link to share. */
     onShare: (() -> Unit)?,
     onRemoveFromPlaylist: ((Song) -> Unit)?,
+    onRemoveSongsFromPlaylist: ((List<Song>) -> Unit)?,
+    onAddSongsToPlaylist: (List<Song>) -> Unit,
     onPlaylistReordered: (List<Song>) -> Unit,
     onSetPlaylistVideoOrder: (PlaylistVideoOrder) -> Unit,
     serverSortMode: PlaylistVideoOrder?,
