@@ -107,12 +107,6 @@ import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.Song
 
 
-/**
- * Desktop installs its native drag-and-drop source here. The shared row stays
- * platform-neutral, while every song row rendered by the desktop can be
- * dragged into its playlist sidebar. Android keeps the no-op default.
- */
-val LocalDesktopSongDragModifier = compositionLocalOf<(Song) -> Modifier> { { Modifier } }
 import com.music.bitchord.data.model.isMatchPending
 import com.music.bitchord.data.model.isMatchMissing
 import androidx.compose.ui.draw.alpha
@@ -123,6 +117,13 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.vector.ImageVector
+
+/**
+ * Desktop installs its native drag-and-drop source here. The shared row stays
+ * platform-neutral, while every song row rendered by the desktop can be
+ * dragged into its playlist sidebar. Android keeps the no-op default.
+ */
+val LocalDesktopSongDragModifier = compositionLocalOf<(Song) -> Modifier> { { Modifier } }
 
 /**
  * The left and right inset every page's content sits at — the artist page's
