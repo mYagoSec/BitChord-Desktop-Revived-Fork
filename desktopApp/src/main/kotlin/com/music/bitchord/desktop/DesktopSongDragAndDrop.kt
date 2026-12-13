@@ -1,0 +1,122 @@
+package com.music.bitchord.desktop
+
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.DragAndDropTransferAction
+import androidx.compose.ui.draganddrop.DragAndDropTransferData
+import androidx.compose.ui.draganddrop.DragAndDropTransferable
+import androidx.compose.ui.draganddrop.awtTransferable
+import androidx.compose.ui.draganddrop.dragAndDropSource
+import androidx.compose.ui.draganddrop.dragAndDropTarget
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import com.music.bitchord.data.model.Song
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.StringSelection
+import java.awt.datatransfer.Transferable
+import java.util.UUID
+
+/**
+ * Same-process payload registry: the native transfer carries only an opaque token,
+ * while the complete Song objects stay in memory. This preserves source-specific
+ * metadata (Spotify/local paths, artwork, playlist-entry ids) without serializing
+ * implementation details into the OS clipboard.
+ */
+internal object DesktopSongDragRegistry {
+    private const val PREFIX = "BITCHORD_CUSTOM_SONGS:"
+    private const val MAX_PENDING = 128
+    private val lock = Any()
+    private val pending = LinkedHashMap<String, List<Song>>()
+
+    fun register(songs: List<Song>): String {
+        val token = UUID.randomUUID().toString()
+        synchronized(lock) {
+            pending[token] = songs.toList()
+            while (pending.size > MAX_PENDING) {
+                pending.remove(pending.keys.first())
+            }
+        }
+        return PREFIX + token
+    }
+
+    fun accepts(transferable: Transferable): Boolean {
+        val token = tokenFrom(transferable) ?: return false
+        return synchronized(lock) { token in pending }
+    }
+
+    fun take(transferable: Transferable): List<Song>? {
+        val token = tokenFrom(transferable) ?: return null
+        return synchronized(lock) { pending.remove(token) }
+    }
+
+    fun discard(payload: String) {
+        val token = payload.removePrefix(PREFIX).takeIf { payload.startsWith(PREFIX) } ?: return
+        synchronized(lock) { pending.remove(token) }
+    }
+
+    private fun tokenFrom(transferable: Transferable): String? = runCatching {
+        if (!transferable.isDataFlavorSupported(DataFlavor.stringFlavor)) return null
+        val payload = transferable.getTransferData(DataFlavor.stringFlavor) as? String ?: return null
+        if (!payload.startsWith(PREFIX)) return null
+        payload.removePrefix(PREFIX).takeIf(String::isNotBlank)
+    }.getOrNull()
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+internal fun Modifier.desktopSongDragSource(songs: List<Song>): Modifier = composed {
+    val currentSongs by rememberUpdatedState(songs)
+    this.dragAndDropSource { offset ->
+        val payload = DesktopSongDragRegistry.register(currentSongs)
+        DragAndDropTransferData(
+            transferable = DragAndDropTransferable(StringSelection(payload)),
+            supportedActions = listOf(DragAndDropTransferAction.Copy),
+            dragDecorationOffset = offset,
+            onTransferCompleted = { DesktopSongDragRegistry.discard(payload) },
+        )
+    }
+}
+
+/** A playlist sidebar row accepts only BitChord's own in-process song payload. */
+@OptIn(ExperimentalComposeUiApi::class)
+internal fun Modifier.desktopSongDropTarget(
+    onDrop: (List<Song>) -> Unit,
+    onHoverChanged: (Boolean) -> Unit,
+): Modifier = composed {
+    val currentOnDrop by rememberUpdatedState(onDrop)
+    val currentOnHoverChanged by rememberUpdatedState(onHoverChanged)
+    val target = remember {
+        object : DragAndDropTarget {
+            override fun onStarted(event: DragAndDropEvent) {
+                currentOnHoverChanged(true)
+            }
+
+            override fun onEntered(event: DragAndDropEvent) {
+                currentOnHoverChanged(true)
+            }
+
+            override fun onExited(event: DragAndDropEvent) {
+                currentOnHoverChanged(false)
+            }
+
+            override fun onEnded(event: DragAndDropEvent) {
+                currentOnHoverChanged(false)
+            }
+
+            override fun onDrop(event: DragAndDropEvent): Boolean {
+                currentOnHoverChanged(false)
+                val songs = DesktopSongDragRegistry.take(event.awtTransferable) ?: return false
+                if (songs.isEmpty()) return false
+                currentOnDrop(songs)
+                return true
+            }
+        }
+    }
+    this.dragAndDropTarget(
+        shouldStartDragAndDrop = { event -> DesktopSongDragRegistry.accepts(event.awtTransferable) },
+        target = target,
+    )
+}
