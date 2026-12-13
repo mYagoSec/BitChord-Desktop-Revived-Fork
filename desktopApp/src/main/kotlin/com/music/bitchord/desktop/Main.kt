@@ -3,6 +3,9 @@ package com.music.bitchord.desktop
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import com.music.bitchord.ui.LocalLyricAnimationAllowed
+import com.music.bitchord.ui.components.LocalDesktopSongDragModifier
+import com.music.bitchord.data.model.Song
+import androidx.compose.ui.Modifier
 import com.music.bitchord.ui.ProvideDesktopPresentationLifecycle
 import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.bitchord.data.DebugLog
@@ -468,6 +471,7 @@ private fun desktopMain(
             LocalDesktopSystemDensity provides captionSystemDensity,
             LocalLyricAnimationAllowed provides lyricsAnimationAllowed,
             LocalDesktopWindowActions provides windowActions,
+            LocalDesktopSongDragModifier provides { song: Song -> Modifier.desktopSongDragSource(listOf(song)) },
         ) {
             ProvideDesktopPresentationLifecycle(visible && !state.isMinimized) {
                 DesktopFlyoutHost {
