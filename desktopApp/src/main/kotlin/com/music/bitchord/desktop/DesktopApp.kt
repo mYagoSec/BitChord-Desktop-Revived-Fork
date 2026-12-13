@@ -2042,6 +2042,84 @@ internal fun BitChordDesktopApp(
         DesktopSongSelection.clear()
     }
 
+    /**
+     * Adds to an account playlist and records the exact newly-created set-video IDs.
+     * The before/after snapshots must agree apart from the additions; otherwise history is
+     * skipped rather than attributing another device's concurrent edits to this action.
+     */
+    suspend fun addToAccountPlaylistWithHistory(
+        playlistId: String,
+        playlistTitle: String,
+        selectedSongs: List<Song>,
+    ): Result<Unit> {
+        val validSongs = selectedSongs.filter { DesktopSearchClient.isVideoId(it.videoId) }
+        if (validSongs.isEmpty()) {
+            return Result.failure(IllegalArgumentException("These tracks cannot be added to a YouTube Music playlist."))
+        }
+        val browseId = "VL$playlistId"
+        val before = DesktopSearchClient.playlistEntries(browseId).getOrNull()
+        val addedResult = DesktopSearchClient.addToPlaylistEntries(
+            playlistId,
+            validSongs.map(Song::videoId),
+        )
+        if (addedResult.isFailure) {
+            return Result.failure(addedResult.exceptionOrNull() ?: IllegalStateException("Could not add tracks to the playlist."))
+        }
+
+        val addedPairs = addedResult.getOrThrow()
+        val after = DesktopSearchClient.playlistEntries(browseId).getOrNull()
+        if (before == null || after == null) {
+            DesktopTrackLog.log("playlist history: add succeeded for $playlistId but its before/after snapshot could not be read")
+            return Result.success(Unit)
+        }
+
+        val beforeIds = before.mapNotNull { it.setVideoId?.takeIf(String::isNotBlank) }
+        val afterIds = after.mapNotNull { it.setVideoId?.takeIf(String::isNotBlank) }
+        val addedIds = addedPairs.map { it.second }
+        val addedIdSet = addedIds.toSet()
+        val afterByEntryId = after.associateBy { it.setVideoId }
+        val addedSongs = addedPairs.mapNotNull { (videoId, entryId) ->
+            afterByEntryId[entryId]?.takeIf { it.videoId == videoId }
+        }
+        val responseMatchesRequest = addedPairs.size == validSongs.size &&
+            addedIds.all(String::isNotBlank) &&
+            addedIdSet.size == addedIds.size &&
+            addedPairs.groupingBy { it.first }.eachCount() ==
+                validSongs.groupingBy(Song::videoId).eachCount()
+        val snapshotsMatch = beforeIds.size == before.size &&
+            beforeIds.size == beforeIds.distinct().size &&
+            afterIds.size == after.size &&
+            afterIds.size == afterIds.distinct().size &&
+            afterIds.filterNot { it in addedIdSet } == beforeIds &&
+            addedSongs.size == addedPairs.size
+
+        if (responseMatchesRequest && snapshotsMatch) {
+            DesktopPlaylistHistory.recordAdded(
+                playlistId = playlistId,
+                playlistTitle = playlistTitle,
+                tracks = addedSongs.map { song ->
+                    DesktopPlaylistHistoryTrack(
+                        entryId = song.setVideoId.orEmpty(),
+                        videoId = song.videoId,
+                        title = song.title,
+                        artist = song.artist,
+                    )
+                },
+                beforeOrder = beforeIds,
+                afterOrder = afterIds,
+            ).onFailure { failure ->
+                DesktopTrackLog.log("playlist history: could not record add to $playlistId: ${failure.message}")
+            }
+        } else {
+            DesktopTrackLog.log("playlist history: skipped add record for $playlistId because entry IDs or the playlist snapshot did not match")
+        }
+
+        if (openedCollection?.browseId == browseId) {
+            openedCollection = openedCollection?.copy(songs = after, continuation = null)
+        }
+        return Result.success(Unit)
+    }
+
     fun addToAccountPlaylist(playlist: UserPlaylist) {
         val selected = playlistBatchTarget.ifEmpty { listOfNotNull(playlistTarget) }
         if (selected.isEmpty()) return
@@ -2054,7 +2132,7 @@ internal fun BitChordDesktopApp(
         playlistBusy = true
         playlistError = null
         scope.launch {
-            DesktopSearchClient.addToPlaylist(playlist.playlistId, videoIds)
+            addToAccountPlaylistWithHistory(playlist.playlistId, playlist.title, selected)
                 .onSuccess {
                     closePlaylistDialogs()
                     DesktopSongSelection.clear()
@@ -2079,16 +2157,10 @@ internal fun BitChordDesktopApp(
         if (deferUntilLibraryRestored { addSongsToAccountPlaylist(playlist, droppedSongs) }) return
         DesktopPlayerHost.showMessage("Adding ${videoIds.size} songs to ${playlist.title}…")
         scope.launch {
-            DesktopSearchClient.addToPlaylist(browseId.removePrefix("VL"), videoIds)
+            addToAccountPlaylistWithHistory(browseId.removePrefix("VL"), playlist.title, droppedSongs)
                 .onSuccess {
                     libraryStale = true
                     DesktopPlayerHost.showMessage("Added ${videoIds.size} songs to ${playlist.title}")
-                    if (openedCollection?.browseId == browseId) {
-                        DesktopSearchClient.browse(browseId)
-                            .onSuccess { updated ->
-                                if (openedCollection?.browseId == browseId) openedCollection = updated
-                            }
-                    }
                 }
                 .onFailure { failure ->
                     DesktopTrackLog.log("playlist: drag-add failed for $browseId: ${failure.message}")
@@ -3677,20 +3749,57 @@ internal fun BitChordDesktopApp(
         }
     }
 
-    /** Removes one or several exact playlist entries, preserving repeated track occurrences. */
+    /** Removes exact playlist entries and records the snapshots needed for a safe undo. */
     fun removeSongsFromOpenPlaylist(selected: List<Song>) {
         val collection = openedCollection ?: return
         val entries = selected.mapNotNull { song ->
-            song.setVideoId?.let { it to song.videoId }
+            song.setVideoId?.takeIf(String::isNotBlank)?.let { it to song.videoId }
         }.distinctBy { it.first }
         if (entries.isEmpty()) return
+
+        val beforeSongs = collection.songs
+        val beforeOrder = beforeSongs.mapNotNull { it.setVideoId?.takeIf(String::isNotBlank) }
+        val removedIds = entries.mapTo(HashSet()) { it.first }
+        val removedSongs = beforeSongs.filter { it.setVideoId in removedIds }
+        val canRecord = beforeOrder.size == beforeSongs.size &&
+            beforeOrder.size == beforeOrder.distinct().size &&
+            removedSongs.size == entries.size
+
         scope.launch {
             DesktopSearchClient.removeFromPlaylist(collection.playlistId, entries).onSuccess {
-                val removedIds = entries.mapTo(HashSet()) { it.first }
+                val afterSongs = DesktopSearchClient.playlistEntries(collection.browseId).getOrNull()
+                if (canRecord && afterSongs != null) {
+                    val afterOrder = afterSongs.mapNotNull { it.setVideoId?.takeIf(String::isNotBlank) }
+                    val expectedAfterOrder = beforeOrder.filterNot { it in removedIds }
+                    if (afterOrder.size == afterSongs.size && afterOrder == expectedAfterOrder) {
+                        DesktopPlaylistHistory.recordRemoved(
+                            playlistId = collection.playlistId,
+                            playlistTitle = collection.title,
+                            tracks = removedSongs.map { song ->
+                                DesktopPlaylistHistoryTrack(
+                                    entryId = song.setVideoId.orEmpty(),
+                                    videoId = song.videoId,
+                                    title = song.title,
+                                    artist = song.artist,
+                                )
+                            },
+                            beforeOrder = beforeOrder,
+                            afterOrder = afterOrder,
+                        ).onFailure { failure ->
+                            DesktopTrackLog.log("playlist history: could not record removal from ${collection.playlistId}: ${failure.message}")
+                        }
+                    } else {
+                        DesktopTrackLog.log("playlist history: skipped removal record for ${collection.playlistId}; the refreshed listing differs from the expected removal")
+                    }
+                } else {
+                    DesktopTrackLog.log("playlist history: removal succeeded for ${collection.playlistId} but could not be confirmed")
+                }
+
                 val current = openedCollection
                 if (current != null && current.browseId == collection.browseId) {
                     openedCollection = current.copy(
-                        songs = current.songs.filterNot { it.setVideoId in removedIds },
+                        songs = afterSongs ?: beforeSongs.filterNot { it.setVideoId in removedIds },
+                        continuation = null,
                     )
                 }
                 DesktopSongSelection.clear()
@@ -5886,19 +5995,16 @@ internal fun BitChordDesktopApp(
                                 playlistBatchTarget = selected
                                 overlays.playlistDialog = true
                             },
-                            onPlaylistTitleChanged = { beforeTitle, afterTitle ->
-                                val active = openedCollection
-                                if (active != null) {
-                                    DesktopPlaylistHistory.recordRename(
-                                        playlistId = active.playlistId,
-                                        playlistTitle = afterTitle,
-                                        beforeTitle = beforeTitle,
-                                        afterTitle = afterTitle,
-                                    ).onFailure { failure ->
-                                        DesktopTrackLog.log("playlist history: could not record rename undo: ${failure.message}")
-                                    }
-                                    updateOpenPlaylistTitle(active.browseId, afterTitle)
+                            onPlaylistTitleRestored = { restoredTitle ->
+                                openedCollection?.let { active ->
+                                    updateOpenPlaylistTitle(active.browseId, restoredTitle)
                                 }
+                            },
+                            onPlaylistOrderRestored = { orderedSongs ->
+                                openedCollection = openedCollection?.copy(
+                                    songs = orderedSongs,
+                                    continuation = null,
+                                )
                             },
                             onPlaylistReordered = { beforeOrder, orderedSongs ->
                                 val active = openedCollection
@@ -9379,7 +9485,8 @@ private fun DesktopCollectionPage(
     onRemoveFromPlaylist: ((Song) -> Unit)?,
     onRemoveSongsFromPlaylist: ((List<Song>) -> Unit)?,
     onAddSongsToPlaylist: (List<Song>) -> Unit,
-    onPlaylistTitleChanged: (String, String) -> Unit,
+    onPlaylistTitleRestored: (String) -> Unit,
+    onPlaylistOrderRestored: (List<Song>) -> Unit,
     onPlaylistReordered: (List<String>, List<Song>) -> Unit,
     onSetPlaylistVideoOrder: (PlaylistVideoOrder) -> Unit,
     serverSortMode: PlaylistVideoOrder?,
@@ -9479,15 +9586,18 @@ private fun DesktopCollectionPage(
                         val restoredTitle = entry.beforeTitle
                             ?: error("This history entry is missing the previous playlist name.")
                         val current = DesktopSearchClient.browse(collection.browseId).getOrThrow()
-                        check(current.title == expectedTitle) {
-                            "The playlist name changed outside BitChord. Nothing was undone."
+                        when (current.title) {
+                            expectedTitle -> {
+                                DesktopSearchClient.renamePlaylist(collection.playlistId, restoredTitle).getOrThrow()
+                                val confirmed = DesktopSearchClient.browse(collection.browseId).getOrThrow()
+                                check(confirmed.title == restoredTitle) {
+                                    "BitChord could not confirm the restored playlist name. Reload the playlist before trying again."
+                                }
+                            }
+                            restoredTitle -> Unit // A previous attempt succeeded; only its confirmation was interrupted.
+                            else -> error("The playlist name changed outside BitChord. Nothing was undone.")
                         }
-                        DesktopSearchClient.renamePlaylist(collection.playlistId, restoredTitle).getOrThrow()
-                        val confirmed = DesktopSearchClient.browse(collection.browseId).getOrThrow()
-                        check(confirmed.title == restoredTitle) {
-                            "BitChord could not confirm the restored playlist name. Reload the playlist before trying again."
-                        }
-                        onPlaylistTitleChanged(expectedTitle, restoredTitle)
+                        onPlaylistTitleRestored(restoredTitle)
                     }
                     DesktopPlaylistHistoryAction.REORDER -> {
                         val latest = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
@@ -9495,23 +9605,99 @@ private fun DesktopCollectionPage(
                             song.setVideoId?.takeIf(String::isNotBlank)
                                 ?: error("The playlist no longer exposes stable entry IDs. Nothing was reordered.")
                         }
-                        check(canUndoPlaylistHistoryOrder(currentOrder, entry.afterOrder)) {
-                            "The playlist order changed elsewhere. Reload it; this history entry was not applied."
+                        when {
+                            currentOrder == entry.beforeOrder -> onPlaylistOrderRestored(latest)
+                            canUndoPlaylistHistoryOrder(currentOrder, entry.afterOrder) -> {
+                                DesktopSearchClient.reorderPlaylist(
+                                    collection.playlistId,
+                                    currentOrder,
+                                    entry.beforeOrder,
+                                ).getOrThrow()
+                                val confirmed = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                                val confirmedOrder = confirmed.map { song ->
+                                    song.setVideoId?.takeIf(String::isNotBlank)
+                                        ?: error("The restored playlist order could not be verified.")
+                                }
+                                check(confirmedOrder == entry.beforeOrder) {
+                                    "BitChord could not confirm the restored order. Reload the playlist before trying again."
+                                }
+                                onPlaylistOrderRestored(confirmed)
+                            }
+                            else -> error("The playlist order changed elsewhere. Reload it; this history entry was not applied.")
                         }
-                        DesktopSearchClient.reorderPlaylist(
-                            collection.playlistId,
-                            currentOrder,
-                            entry.beforeOrder,
-                        ).getOrThrow()
-                        val confirmed = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
-                        val confirmedOrder = confirmed.map { song ->
+                    }
+                    DesktopPlaylistHistoryAction.ADD -> {
+                        val latest = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                        val currentOrder = latest.map { song ->
                             song.setVideoId?.takeIf(String::isNotBlank)
-                                ?: error("The restored playlist order could not be verified.")
+                                ?: error("The playlist no longer exposes stable entry IDs. Nothing was removed.")
                         }
-                        check(confirmedOrder == entry.beforeOrder) {
-                            "BitChord could not confirm the restored order. Reload the playlist before trying again."
+                        when {
+                            currentOrder == entry.beforeOrder -> onPlaylistOrderRestored(latest)
+                            currentOrder == entry.afterOrder -> {
+                                check(entry.tracks.isNotEmpty()) { "This addition history entry has no removable track IDs." }
+                                DesktopSearchClient.removeFromPlaylist(
+                                    collection.playlistId,
+                                    entry.tracks.map { it.entryId to it.videoId },
+                                ).getOrThrow()
+                                val confirmed = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                                val confirmedOrder = confirmed.map { song ->
+                                    song.setVideoId?.takeIf(String::isNotBlank)
+                                        ?: error("The updated playlist could not be verified.")
+                                }
+                                check(confirmedOrder == entry.beforeOrder) {
+                                    "BitChord could not confirm the removed tracks. Reload the playlist before trying again."
+                                }
+                                onPlaylistOrderRestored(confirmed)
+                            }
+                            else -> error("The playlist changed elsewhere. Nothing was removed.")
                         }
-                        onPlaylistReordered(entry.afterOrder, confirmed)
+                    }
+                    DesktopPlaylistHistoryAction.REMOVE -> {
+                        val latest = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                        var currentOrder = latest.map { song ->
+                            song.setVideoId?.takeIf(String::isNotBlank)
+                                ?: error("The playlist no longer exposes stable entry IDs. Nothing was restored.")
+                        }
+                        var currentSongs = latest
+                        var currentHistoryTracks = latest.map { song ->
+                            DesktopPlaylistHistoryTrack(song.setVideoId.orEmpty(), song.videoId, song.title, song.artist)
+                        }
+
+                        if (currentOrder == entry.afterOrder) {
+                            check(entry.tracks.isNotEmpty()) { "This removal history entry has no songs to restore." }
+                            DesktopSearchClient.addToPlaylistEntries(
+                                collection.playlistId,
+                                entry.tracks.map(DesktopPlaylistHistoryTrack::videoId),
+                            ).getOrThrow()
+                            currentSongs = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                            currentHistoryTracks = currentSongs.map { song ->
+                                DesktopPlaylistHistoryTrack(song.setVideoId.orEmpty(), song.videoId, song.title, song.artist)
+                            }
+                            currentOrder = currentSongs.map { song ->
+                                song.setVideoId?.takeIf(String::isNotBlank)
+                                    ?: error("The restored tracks do not have stable playlist entry IDs.")
+                            }
+                        }
+
+                        val restoredOrder = restoredOrderAfterReadding(entry, currentHistoryTracks)
+                            ?: error("The playlist changed elsewhere, or the restored tracks could not be identified safely.")
+                        if (currentOrder != restoredOrder) {
+                            DesktopSearchClient.reorderPlaylist(
+                                collection.playlistId,
+                                currentOrder,
+                                restoredOrder,
+                            ).getOrThrow()
+                            currentSongs = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                            val confirmedOrder = currentSongs.map { song ->
+                                song.setVideoId?.takeIf(String::isNotBlank)
+                                    ?: error("The restored playlist order could not be verified.")
+                            }
+                            check(confirmedOrder == restoredOrder) {
+                                "BitChord could not confirm the restored playlist order. Reload the playlist before trying again."
+                            }
+                        }
+                        onPlaylistOrderRestored(currentSongs)
                     }
                 }
                 DesktopPlaylistHistory.markUndone(collection.playlistId, entry.id).getOrThrow()
