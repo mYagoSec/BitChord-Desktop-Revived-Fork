@@ -5023,6 +5023,43 @@ internal fun BitChordDesktopApp(
                             )
                         }
                     }
+                    val globallySelectedSongs = DesktopSongSelection.selectedSongs
+                    if (
+                        globallySelectedSongs.isNotEmpty() &&
+                        openedCollection?.type != BrowseType.PLAYLIST &&
+                        !overlays.nowPlaying &&
+                        !shortcutBlockedByModal
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                            DesktopGlobalSongSelectionToolbar(
+                                selectedSongs = globallySelectedSongs,
+                                onPlay = {
+                                    playSongs(
+                                        globallySelectedSongs,
+                                        0,
+                                        openedCollection?.let(::collectionSource) ?: openedArtist?.let(::artistSource),
+                                    )
+                                },
+                                onPlayNext = { enqueueSongs(globallySelectedSongs, next = true) },
+                                onAddToQueue = { enqueueSongs(globallySelectedSongs, next = false) },
+                                onAddToPlaylist = {
+                                    playlistTarget = null
+                                    playlistBatchTarget = globallySelectedSongs
+                                    overlays.playlistDialog = true
+                                },
+                                onDownload = {
+                                    globallySelectedSongs
+                                        .filter { DesktopSearchClient.isVideoId(it.videoId) && it.unresolvedSpotifyTrack() == null }
+                                        .forEach(::downloadSong)
+                                },
+                                onClear = DesktopSongSelection::clear,
+                                canDownload = globallySelectedSongs.any {
+                                    DesktopSearchClient.isVideoId(it.videoId) && it.unresolvedSpotifyTrack() == null
+                                },
+                                modifier = Modifier.padding(bottom = 112.dp),
+                            )
+                        }
+                    }
                     DesktopConnectPairApprovalDialog()
                     if (overlays.accounts) {
                         DesktopAccountSelector(
@@ -10744,6 +10781,59 @@ internal fun DesktopShelfCard(
 }
 
 @Composable
+@Composable
+private fun DesktopGlobalSongSelectionToolbar(
+    selectedSongs: List<Song>,
+    onPlay: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onDownload: () -> Unit,
+    onClear: () -> Unit,
+    canDownload: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier
+            .widthIn(max = 720.dp)
+            .fillMaxWidth(0.94f)
+            .clip(RoundedCornerShape(14.dp))
+            .background(DesktopTheme.palette.navSelectedSurface)
+            .border(1.dp, desktopChromeDivider(), RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            "${selectedSongs.size} selected",
+            color = DesktopForeground,
+            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f),
+        )
+        DesktopToolbarButton(onClick = onPlay, size = 34.dp) {
+            Icon(DesktopIcons.Player.Play, "Play selected songs", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+        }
+        DesktopToolbarButton(onClick = onPlayNext, size = 34.dp) {
+            Icon(DesktopIcons.Actions.PlayNext, "Play selected songs next", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+        }
+        DesktopToolbarButton(onClick = onAddToQueue, size = 34.dp) {
+            Icon(DesktopIcons.Player.Queue, "Add selected songs to queue", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+        }
+        DesktopToolbarButton(onClick = onAddToPlaylist, size = 34.dp) {
+            Icon(DesktopIcons.Actions.AddToPlaylist, "Add selected songs to a playlist", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+        }
+        if (canDownload) {
+            DesktopToolbarButton(onClick = onDownload, size = 34.dp) {
+                Icon(DesktopIcons.Actions.Download, "Download selected songs", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+            }
+        }
+        DesktopToolbarButton(onClick = onClear, size = 34.dp) {
+            Icon(DesktopIcons.Actions.Close, "Clear song selection", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+        }
+    }
+}
+
 private fun DesktopSongRow(
     song: Song,
     liked: Boolean,
