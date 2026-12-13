@@ -2068,50 +2068,54 @@ internal fun BitChordDesktopApp(
 
         val addedPairs = addedResult.getOrThrow()
         val after = DesktopSearchClient.playlistEntries(browseId).getOrNull()
-        if (before == null || after == null) {
-            DesktopTrackLog.log("playlist history: add succeeded for $playlistId but its before/after snapshot could not be read")
+        if (after == null) {
+            DesktopTrackLog.log("playlist history: add succeeded for $playlistId but the updated listing could not be read")
             return Result.success(Unit)
         }
 
-        val beforeIds = before.mapNotNull { it.setVideoId?.takeIf(String::isNotBlank) }
-        val afterIds = after.mapNotNull { it.setVideoId?.takeIf(String::isNotBlank) }
-        val addedIds = addedPairs.map { it.second }
-        val addedIdSet = addedIds.toSet()
-        val afterByEntryId = after.associateBy { it.setVideoId }
-        val addedSongs = addedPairs.mapNotNull { (videoId, entryId) ->
-            afterByEntryId[entryId]?.takeIf { it.videoId == videoId }
-        }
-        val responseMatchesRequest = addedPairs.size == validSongs.size &&
-            addedIds.all(String::isNotBlank) &&
-            addedIdSet.size == addedIds.size &&
-            addedPairs.groupingBy { it.first }.eachCount() ==
-                validSongs.groupingBy(Song::videoId).eachCount()
-        val snapshotsMatch = beforeIds.size == before.size &&
-            beforeIds.size == beforeIds.distinct().size &&
-            afterIds.size == after.size &&
-            afterIds.size == afterIds.distinct().size &&
-            afterIds.filterNot { it in addedIdSet } == beforeIds &&
-            addedSongs.size == addedPairs.size
-
-        if (responseMatchesRequest && snapshotsMatch) {
-            DesktopPlaylistHistory.recordAdded(
-                playlistId = playlistId,
-                playlistTitle = playlistTitle,
-                tracks = addedSongs.map { song ->
-                    DesktopPlaylistHistoryTrack(
-                        entryId = song.setVideoId.orEmpty(),
-                        videoId = song.videoId,
-                        title = song.title,
-                        artist = song.artist,
-                    )
-                },
-                beforeOrder = beforeIds,
-                afterOrder = afterIds,
-            ).onFailure { failure ->
-                DesktopTrackLog.log("playlist history: could not record add to $playlistId: ${failure.message}")
-            }
+        if (before == null) {
+            DesktopTrackLog.log("playlist history: add succeeded for $playlistId but the previous listing could not be read; skipped its undo record")
         } else {
-            DesktopTrackLog.log("playlist history: skipped add record for $playlistId because entry IDs or the playlist snapshot did not match")
+            val beforeIds = before.mapNotNull { it.setVideoId?.takeIf(String::isNotBlank) }
+            val afterIds = after.mapNotNull { it.setVideoId?.takeIf(String::isNotBlank) }
+            val addedIds = addedPairs.map { it.second }
+            val addedIdSet = addedIds.toSet()
+            val afterByEntryId = after.associateBy { it.setVideoId }
+            val addedSongs = addedPairs.mapNotNull { (videoId, entryId) ->
+                afterByEntryId[entryId]?.takeIf { it.videoId == videoId }
+            }
+            val responseMatchesRequest = addedPairs.size == validSongs.size &&
+                addedIds.all(String::isNotBlank) &&
+                addedIdSet.size == addedIds.size &&
+                addedPairs.groupingBy { it.first }.eachCount() ==
+                    validSongs.groupingBy(Song::videoId).eachCount()
+            val snapshotsMatch = beforeIds.size == before.size &&
+                beforeIds.size == beforeIds.distinct().size &&
+                afterIds.size == after.size &&
+                afterIds.size == afterIds.distinct().size &&
+                afterIds.filterNot { it in addedIdSet } == beforeIds &&
+                addedSongs.size == addedPairs.size
+
+            if (responseMatchesRequest && snapshotsMatch) {
+                DesktopPlaylistHistory.recordAdded(
+                    playlistId = playlistId,
+                    playlistTitle = playlistTitle,
+                    tracks = addedSongs.map { song ->
+                        DesktopPlaylistHistoryTrack(
+                            entryId = song.setVideoId.orEmpty(),
+                            videoId = song.videoId,
+                            title = song.title,
+                            artist = song.artist,
+                        )
+                    },
+                    beforeOrder = beforeIds,
+                    afterOrder = afterIds,
+                ).onFailure { failure ->
+                    DesktopTrackLog.log("playlist history: could not record add to $playlistId: ${failure.message}")
+                }
+            } else {
+                DesktopTrackLog.log("playlist history: skipped add record for $playlistId because entry IDs or the playlist snapshot did not match")
+            }
         }
 
         if (openedCollection?.browseId == browseId) {

@@ -181,7 +181,9 @@ internal class DesktopPlaylistHistoryStore(private val file: Path) {
         beforeOrder: List<String>,
         afterOrder: List<String>,
     ): Result<Unit> {
-        if (!validTrackSnapshots(tracks) || !validOrder(beforeOrder) || !validOrder(afterOrder)) {
+        if (playlistId.isBlank() || !validTrackSnapshots(tracks) ||
+            !validOrder(beforeOrder, allowEmpty = true) || !validOrder(afterOrder)
+        ) {
             return Result.failure(IllegalArgumentException("The added playlist entries could not be identified safely."))
         }
         val addedIds = tracks.mapTo(HashSet()) { it.entryId }
@@ -212,7 +214,9 @@ internal class DesktopPlaylistHistoryStore(private val file: Path) {
         beforeOrder: List<String>,
         afterOrder: List<String>,
     ): Result<Unit> {
-        if (!validTrackSnapshots(tracks) || !validOrder(beforeOrder) || !validOrder(afterOrder)) {
+        if (playlistId.isBlank() || !validTrackSnapshots(tracks) ||
+            !validOrder(beforeOrder) || !validOrder(afterOrder, allowEmpty = true)
+        ) {
             return Result.failure(IllegalArgumentException("The removed playlist entries could not be identified safely."))
         }
         val removedIds = tracks.mapTo(HashSet()) { it.entryId }
@@ -235,8 +239,10 @@ internal class DesktopPlaylistHistoryStore(private val file: Path) {
         )
     }
 
-    private fun validOrder(order: List<String>): Boolean =
-        order.isNotEmpty() && order.all(String::isNotBlank) && order.size == order.distinct().size
+    private fun validOrder(order: List<String>, allowEmpty: Boolean = false): Boolean =
+        (allowEmpty || order.isNotEmpty()) &&
+            order.all(String::isNotBlank) &&
+            order.size == order.distinct().size
 
     private fun validTrackSnapshots(tracks: List<DesktopPlaylistHistoryTrack>): Boolean =
         tracks.isNotEmpty() &&
