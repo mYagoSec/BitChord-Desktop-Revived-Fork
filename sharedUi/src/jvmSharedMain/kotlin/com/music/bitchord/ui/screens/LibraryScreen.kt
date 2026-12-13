@@ -69,9 +69,6 @@ import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.LibraryPage
 import com.music.bitchord.data.model.ShelfItem
 
-
-/** Optional desktop-only target styling for playlist cards in Library. */
-val LocalDesktopPlaylistDropModifier = compositionLocalOf<@Composable (ShelfItem) -> Modifier> { { Modifier } }
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.settings.LibrarySort
 import com.music.bitchord.ui.AppUi
@@ -88,6 +85,10 @@ import com.music.bitchord.ui.components.SHELF_CARD_WIDTH
 import com.music.bitchord.ui.components.desktopShelfCardCount
 import com.music.bitchord.ui.components.libraryGrid
 import com.music.bitchord.ui.components.librarySkeleton
+
+
+/** Optional desktop-only target styling for playlist cards in Library. */
+val LocalDesktopPlaylistDropModifier = compositionLocalOf<@Composable (ShelfItem) -> Modifier> { { Modifier } }
 
 /**
  * The signed-in library: the saved collections, as shelves of cards.
