@@ -689,16 +689,38 @@ object InnertubeParser {
      * One track row. [fallback] is what the page it came from is billed to —
      * see [pageCredit] — and is used only where the row itself says nothing.
      */
+    private fun JsonObject.playlistRemovalEntry(): Pair<String, String>? =
+        o("menu")
+            ?.o("menuRenderer")
+            ?.a("items")
+            ?.firstNotNullOfOrNull { item ->
+                val service = item.o("menuServiceItemRenderer") ?: return@firstNotNullOfOrNull null
+                val endpoint = service.o("serviceEndpoint").o("playlistEditEndpoint")
+                val action = endpoint.a("actions")?.firstOrNull()
+                    ?.takeIf { it.s("action") == "ACTION_REMOVE_VIDEO" }
+                    ?: return@firstNotNullOfOrNull null
+                val setVideoId = action.s("setVideoId")?.takeIf(String::isNotBlank)
+                    ?: return@firstNotNullOfOrNull null
+                val videoId = action.s("removedVideoId")?.takeIf(String::isNotBlank)
+                    ?: return@firstNotNullOfOrNull null
+                setVideoId to videoId
+            }
+
     private fun parseResponsiveListItem(
         renderer: JsonObject?,
         fallback: Credits = Credits(),
     ): Song? {
         if (renderer == null) return null
+        // Greyed-out entries no longer have a play button or watch endpoint.
+        // Their playlist removal command still identifies the exact occurrence,
+        // including its video ID, so retain it instead of silently dropping the row.
+        val removalEntry = renderer.playlistRemovalEntry()
         val videoId = renderer.o("playlistItemData").s("videoId")
             ?: renderer.o("overlay")
                 .o("musicItemThumbnailOverlayRenderer").o("content")
                 .o("musicPlayButtonRenderer").o("playNavigationEndpoint")
                 .o("watchEndpoint").s("videoId")
+            ?: removalEntry?.second
             ?: return null
 
         val columns = renderer.a("flexColumns").orEmpty()
@@ -766,7 +788,11 @@ object InnertubeParser {
             // Only playlist rows carry one; on an album or a search hit this
             // is simply absent, which is what makes "remove from playlist"
             // offer itself exactly where it means something.
-            setVideoId = renderer.o("playlistItemData").s("playlistSetVideoId")?.takeIf { it.isNotBlank() },
+            setVideoId = renderer.o("playlistItemData").s("playlistSetVideoId")
+                ?.takeIf { it.isNotBlank() } ?: removalEntry?.first,
+            // YouTube marks unavailable playlist entries explicitly; absence of the flag
+            // means the row remains available (or the response doesn't provide a verdict).
+            isAvailable = renderer.s("musicItemRendererDisplayPolicy") != "MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT",
             // The row type word is the clean signal when present ("All" tab);
             // otherwise a music-video upload gives itself away with widescreen
             // art where a catalogue track has square album cover art.
