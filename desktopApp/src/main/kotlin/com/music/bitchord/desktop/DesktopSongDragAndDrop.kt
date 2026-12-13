@@ -140,7 +140,7 @@ internal fun Modifier.desktopSongSelectionClick(
             true
         }
     }
-    .onClick(keyboardModifiers = { !isCtrlPressed && !isShiftPressed }, onClick = onPlay)
-    .onClick(keyboardModifiers = { isCtrlPressed && isShiftPressed }) { onSelect(true, true) }
-    .onClick(keyboardModifiers = { isCtrlPressed && !isShiftPressed }) { onSelect(true, false) }
-    .onClick(keyboardModifiers = { isShiftPressed && !isCtrlPressed }) { onSelect(false, true) }
+    .onClick(keyboardModifiers = { !it.isCtrlPressed && !it.isShiftPressed }, onClick = onPlay)
+    .onClick(keyboardModifiers = { it.isCtrlPressed && it.isShiftPressed }) { onSelect(true, true) }
+    .onClick(keyboardModifiers = { it.isCtrlPressed && !it.isShiftPressed }) { onSelect(true, false) }
+    .onClick(keyboardModifiers = { it.isShiftPressed && !it.isCtrlPressed }) { onSelect(false, true) }

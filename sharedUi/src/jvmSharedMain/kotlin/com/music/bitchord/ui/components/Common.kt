@@ -511,7 +511,7 @@ fun SongRow(
         }
     }
     val onSelectionToggle = selectionHooks?.let { hooks ->
-        { hooks.onSelect(song, selectionCandidates, control = true, shift = false) }
+        { hooks.onSelect(song, selectionCandidates, true, false) }
     }
     val desktopDragModifier = LocalDesktopSongDragModifier.current(song)
     val rowModifier = modifier.then(desktopDragModifier)

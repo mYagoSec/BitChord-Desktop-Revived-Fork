@@ -136,10 +136,19 @@ fun Modifier.longPressMenuClickable(
         .onPlaced { capture.coordinates = it }
         .then(
             onModifiedClick?.let { handler ->
-                Modifier.onClick(
-                    keyboardModifiers = { isCtrlPressed || isShiftPressed },
-                    onClick = { handler(isCtrlPressed, isShiftPressed) },
-                )
+                Modifier
+                    .onClick(
+                        keyboardModifiers = { it.isCtrlPressed && it.isShiftPressed },
+                        onClick = { handler(true, true) },
+                    )
+                    .onClick(
+                        keyboardModifiers = { it.isCtrlPressed && !it.isShiftPressed },
+                        onClick = { handler(true, false) },
+                    )
+                    .onClick(
+                        keyboardModifiers = { it.isShiftPressed && !it.isCtrlPressed },
+                        onClick = { handler(false, true) },
+                    )
             } ?: Modifier,
         )
         .combinedClickable(

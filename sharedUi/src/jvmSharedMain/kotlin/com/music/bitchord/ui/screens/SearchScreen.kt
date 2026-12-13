@@ -25,6 +25,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -798,7 +799,7 @@ private fun TopResultCard(
         { control: Boolean, shift: Boolean -> hooks.onSelect(song, selectionCandidates, control, shift) }
     }
     val onSelectionToggle = selectionHooks?.let { hooks ->
-        { hooks.onSelect(song, selectionCandidates, control = true, shift = false) }
+        { hooks.onSelect(song, selectionCandidates, true, false) }
     }
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -1079,7 +1080,7 @@ private fun TypeaheadSongRow(
         { control: Boolean, shift: Boolean -> hooks.onSelect(song, selectionCandidates, control, shift) }
     }
     val onSelectionToggle = selectionHooks?.let { hooks ->
-        { hooks.onSelect(song, selectionCandidates, control = true, shift = false) }
+        { hooks.onSelect(song, selectionCandidates, true, false) }
     }
     val rowHoverInteraction = remember { MutableInteractionSource() }
     val rowHovered by rowHoverInteraction.collectIsHoveredAsState()
