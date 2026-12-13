@@ -11,6 +11,7 @@ import com.music.bitchord.ui.components.ShelfRow
 import com.music.bitchord.ui.components.contextClick
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.pointer.isBackPressed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -9933,28 +9934,36 @@ private fun DesktopCollectionPage(
                     scrollbarVerticalInsetPx,
                     scrollbarMinimumThumbHeightPx,
                 ) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(
-                            requireUnconsumed = false,
-                            pass = PointerEventPass.Initial,
-                        )
-                        val trackTop = scrollbarVerticalInsetPx
-                        val trackBottom = size.height - scrollbarVerticalInsetPx
-                        val onScrollbarTrack = down.position.x >= size.width - scrollbarTrackWidthPx &&
-                            down.position.y in trackTop..trackBottom
-                        if (onScrollbarTrack) {
-                            val layout = collectionListState.layoutInfo
-                            val target = collectionScrollbarPageTargetIndex(
-                                totalItemCount = layout.totalItemsCount,
-                                firstVisibleItemIndex = collectionListState.firstVisibleItemIndex,
-                                visibleItemCount = layout.visibleItemsInfo.size,
-                                pointerY = down.position.y - trackTop,
-                                trackHeight = trackBottom - trackTop,
-                                minimumThumbHeight = scrollbarMinimumThumbHeightPx,
-                            )
-                            if (target != null) {
-                                down.consume()
-                                collectionListState.animateScrollToItem(target)
+                    coroutineScope {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull() ?: continue
+                                // Only a quick primary-button click pages the list. Middle-click
+                                // autoscroll and right-click/context actions pass through untouched.
+                                if (event.type != PointerEventType.Press || !event.buttons.isPrimaryPressed) {
+                                    continue
+                                }
+                                val trackTop = scrollbarVerticalInsetPx
+                                val trackBottom = size.height - scrollbarVerticalInsetPx
+                                val onScrollbarTrack =
+                                    change.position.x >= size.width - scrollbarTrackWidthPx &&
+                                        change.position.y in trackTop..trackBottom
+                                if (!onScrollbarTrack) continue
+
+                                val layout = collectionListState.layoutInfo
+                                val target = collectionScrollbarPageTargetIndex(
+                                    totalItemCount = layout.totalItemsCount,
+                                    firstVisibleItemIndex = collectionListState.firstVisibleItemIndex,
+                                    visibleItemCount = layout.visibleItemsInfo.size,
+                                    pointerY = change.position.y - trackTop,
+                                    trackHeight = trackBottom - trackTop,
+                                    minimumThumbHeight = scrollbarMinimumThumbHeightPx,
+                                )
+                                if (target != null) {
+                                    change.consume()
+                                    launch { collectionListState.animateScrollToItem(target) }
+                                }
                             }
                         }
                     }
