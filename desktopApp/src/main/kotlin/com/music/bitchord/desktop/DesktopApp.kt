@@ -9586,7 +9586,7 @@ private fun DesktopCollectionPage(
         BrowseType.ARTIST -> "Artist"
         BrowseType.OTHER -> "Collection"
     }
-    val totalSeconds = songs.sumOf { it.durationText.durationMillis() / 1_000L }
+    val totalSeconds = remember(songs) { songs.sumOf { it.durationText.durationMillis() / 1_000L } }
     val metadata = buildList {
         add(appleAlbumInfo?.genre ?: typeLabel)
         subtitleParts.firstOrNull { it.matches(Regex("\\d{4}")) }?.let(::add)
