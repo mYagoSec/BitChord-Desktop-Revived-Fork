@@ -31,6 +31,7 @@ internal object DesktopWindowsMedia {
         val onNext: () -> Unit,
         val onPrevious: () -> Unit,
         val onStop: () -> Unit,
+        val onSeek: (Long) -> Unit,
     )
 
     private val available: Boolean by lazy {
@@ -81,6 +82,20 @@ internal object DesktopWindowsMedia {
         }
     }
 
+    /**
+     * Publishes just the timeline. Position changes often, while title/artwork do not; keeping
+     * this separate avoids reloading the thumbnail every time the playhead advances.
+     */
+    fun publishPosition(state: DesktopPlaybackState) {
+        if (!started.get()) return
+        runCatching {
+            nativeUpdatePosition(
+                state.positionMs.coerceAtLeast(0L),
+                state.durationMs.coerceAtLeast(0L),
+            )
+        }
+    }
+
     /** Called from the native side when a media key or the shell's card is used. */
     @JvmStatic
     fun onButton(button: Int) {
@@ -94,6 +109,12 @@ internal object DesktopWindowsMedia {
         }
     }
 
+    /** The shell's seek bar sends an absolute position in milliseconds. */
+    @JvmStatic
+    fun onSeek(positionMs: Long) {
+        controller?.onSeek?.invoke(positionMs.coerceAtLeast(0L))
+    }
+
     private external fun nativeStart(): Boolean
     private external fun nativeStop()
     private external fun nativeUpdate(
@@ -105,6 +126,8 @@ internal object DesktopWindowsMedia {
         positionMs: Long,
         durationMs: Long,
     )
+
+    private external fun nativeUpdatePosition(positionMs: Long, durationMs: Long)
 
     private const val LIBRARY = "bitchord_smtc"
 
