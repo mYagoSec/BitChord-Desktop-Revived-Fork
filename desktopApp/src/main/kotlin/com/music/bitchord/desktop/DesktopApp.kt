@@ -9379,6 +9379,11 @@ private fun DesktopCollectionPage(
         }
     }
     var moreOpen by remember(collection.browseId) { mutableStateOf(false) }
+    var duplicateDialogOpen by remember(collection.browseId) { mutableStateOf(false) }
+    var duplicateScanRequested by remember(collection.browseId) { mutableStateOf(false) }
+    val duplicateGroups = remember(songs, duplicateScanRequested) {
+        if (duplicateScanRequested) findPlaylistDuplicateGroups(songs) else emptyList()
+    }
     val scope = rememberCoroutineScope()
 
     fun exportPlaylist(format: DesktopPlaylistExport.Format) {
@@ -9997,6 +10002,18 @@ private fun DesktopCollectionPage(
                                                 searching = !searching
                                                 if (!searching) listQuery = ""
                                             },
+                                            onFindDuplicates = if (collection.type == BrowseType.PLAYLIST) {
+                                                {
+                                                    if (collection.continuation != null || loadingMore) {
+                                                        DesktopPlayerHost.showMessage(
+                                                            "Wait for the playlist to finish loading before checking duplicates.",
+                                                        )
+                                                    } else {
+                                                        duplicateScanRequested = true
+                                                        duplicateDialogOpen = true
+                                                    }
+                                                }
+                                            } else null,
                                             onStartMix = playableSongs.firstOrNull()?.let { seed ->
                                                 { onStartMix(seed) }
                                             },
@@ -10292,6 +10309,17 @@ private fun DesktopCollectionPage(
                     .padding(vertical = 8.dp),
             )
         }
+    }
+    if (duplicateDialogOpen) {
+        DesktopPlaylistDuplicatesDialog(
+            groups = duplicateGroups,
+            canRemove = onRemoveSongsFromPlaylist != null,
+            onDismiss = { duplicateDialogOpen = false },
+            onRemove = { selected ->
+                duplicateDialogOpen = false
+                onRemoveSongsFromPlaylist?.invoke(selected)
+            },
+        )
     }
 }
 
