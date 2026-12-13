@@ -4,6 +4,7 @@ import com.music.bitchord.desktop.icons.DesktopIcons
 
 import androidx.compose.foundation.lazy.LazyListState
 import com.music.bitchord.ui.components.LocalDesktopSongDragModifier
+import com.music.bitchord.ui.components.LocalDesktopSongSelectionHooks
 import com.music.bitchord.ui.components.LocalShelfRowChrome
 import com.music.bitchord.ui.components.ShelfRowChrome
 import com.music.bitchord.ui.components.ShelfRow
@@ -10687,20 +10688,53 @@ private fun DesktopSongRow(
     number: Int? = null,
     /** The row's own "…", when the page has a menu to give it. */
     menu: (@Composable (Song) -> Unit)? = null,
+    selectionCandidates: List<Song> = listOf(song),
 ) {
     val rowHoverInteraction = remember { MutableInteractionSource() }
     val rowHovered by rowHoverInteraction.collectIsHoveredAsState()
+    val selectionHooks = LocalDesktopSongSelectionHooks.current
+    val selected = selectionHooks?.isSelected?.invoke(song) == true
+    val onSelectionToggle = selectionHooks?.let { hooks ->
+        { hooks.onSelect(song, selectionCandidates, control = true, shift = false) }
+    }
+    val selectionClick = if (selectionHooks != null) {
+        Modifier.desktopSongSelectionClick(
+            onPlay = { onClick(song) },
+            onSelect = { control, shift ->
+                selectionHooks.onSelect(song, selectionCandidates, control, shift)
+            },
+        )
+    } else {
+        Modifier.desktopNoHoverClickable { onClick(song) }
+    }
     Row(
         Modifier
             .fillMaxWidth()
             .then(LocalDesktopSongDragModifier.current(song))
             .hoverable(rowHoverInteraction)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (DesktopTheme.isDark) DesktopGlass.copy(alpha = 0.38f) else DesktopTheme.palette.cardInsetFill)
-            .desktopNoHoverClickable { onClick(song) }
+            .background(
+                if (selected) DesktopTheme.palette.navSelectedSurface
+                else if (DesktopTheme.isDark) DesktopGlass.copy(alpha = 0.38f)
+                else DesktopTheme.palette.cardInsetFill,
+            )
+            .then(selectionClick)
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (onSelectionToggle != null && (rowHovered || selected)) {
+            Box(
+                Modifier.size(30.dp).clip(CircleShape).clickable(onClick = onSelectionToggle),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Icon(DesktopIcons.Actions.CheckCircle, "Selected", tint = DesktopAccent, modifier = Modifier.size(18.dp))
+                } else {
+                    Box(Modifier.size(16.dp).border(1.4.dp, DesktopSecondary, CircleShape))
+                }
+            }
+            Spacer(Modifier.width(4.dp))
+        }
         if (number != null) {
             Text(
                 "$number",

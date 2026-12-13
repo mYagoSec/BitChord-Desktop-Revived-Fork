@@ -667,6 +667,7 @@ private fun SearchAllFeatured(
                     onPlay = { onTopResultPlay(topSong) },
                     onPlaylist = { onTopResultPlaylist(topSong) },
                     onLongPress = { onSongLongPress(topSong) },
+                    selectionCandidates = tracks,
                 )
                 SearchAllSongsSection(
                     songs = songs,
@@ -687,6 +688,7 @@ private fun SearchAllFeatured(
                         onPlay = { onTopResultPlay(topSong) },
                         onPlaylist = { onTopResultPlaylist(topSong) },
                         onLongPress = { onSongLongPress(topSong) },
+                    selectionCandidates = tracks,
                     )
                 }
                 if (songs.isNotEmpty()) {
@@ -728,6 +730,7 @@ private fun SearchTopResultSection(
     onPlaylist: () -> Unit,
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
+    selectionCandidates: List<Song> = listOf(song),
 ) {
     val gutter = desktopPageGutter()
     Column(modifier) {
@@ -738,6 +741,7 @@ private fun SearchTopResultSection(
             onPlay = onPlay,
             onPlaylist = onPlaylist,
             onLongPress = onLongPress,
+            selectionCandidates = selectionCandidates,
         )
     }
 }
@@ -786,7 +790,16 @@ private fun TopResultCard(
     onPlay: () -> Unit,
     onPlaylist: () -> Unit,
     onLongPress: () -> Unit,
+    selectionCandidates: List<Song> = listOf(song),
 ) {
+    val selectionHooks = LocalDesktopSongSelectionHooks.current
+    val selected = selectionHooks?.isSelected?.invoke(song) == true
+    val onModifiedClick = selectionHooks?.let { hooks ->
+        { control: Boolean, shift: Boolean -> hooks.onSelect(song, selectionCandidates, control, shift) }
+    }
+    val onSelectionToggle = selectionHooks?.let { hooks ->
+        { hooks.onSelect(song, selectionCandidates, control = true, shift = false) }
+    }
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val highlight by animateColorAsState(
@@ -800,10 +813,14 @@ private fun TopResultCard(
             .fillMaxWidth()
             .padding(top = 6.dp, bottom = 10.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(highlight)
+            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.13f) else highlight)
             .hoverable(interaction)
             .then(LocalDesktopSongDragModifier.current(song))
-            .longPressMenuClickable(onClick = onPlay, onLongClick = onLongPress)
+            .longPressMenuClickable(
+                onClick = onPlay,
+                onLongClick = onLongPress,
+                onModifiedClick = onModifiedClick,
+            )
             .contextClick(onLongPress)
             .padding(14.dp),
     ) {
@@ -842,6 +859,18 @@ private fun TopResultCard(
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (onSelectionToggle != null && (hovered || selected)) {
+                Box(
+                    Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onSelectionToggle),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (selected) {
+                        Icon(SfStyleIcons.CheckCircle, "Selected", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    } else {
+                        Box(Modifier.size(16.dp).border(1.4.dp, MaterialTheme.colorScheme.onSurfaceVariant, CircleShape))
+                    }
+                }
+            }
             IconButton(onClick = onPlaylist) {
                 Icon(
                     SfStyleIcons.PlaylistAdd,
