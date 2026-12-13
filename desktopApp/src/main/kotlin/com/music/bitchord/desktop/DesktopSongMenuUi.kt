@@ -526,6 +526,8 @@ internal data class DesktopCollectionMenuActions(
     val playlistStale: Boolean = false,
     /** Throws the whole-collection download away; offered when one exists. */
     val onRemovePlaylistDownload: (() -> Unit)? = null,
+    val onExportJson: (() -> Unit)? = null,
+    val onExportCsv: (() -> Unit)? = null,
 )
 
 @Composable
@@ -574,6 +576,21 @@ internal fun DesktopCollectionContextMenu(
         }
         actions.onShare?.let { share ->
             DesktopMenuRow(DesktopIcons.Actions.Share, "Share") { onDismiss(); share() }
+        }
+        if (actions.onExportJson != null || actions.onExportCsv != null) {
+            DesktopMenuDivider()
+            actions.onExportJson?.let { export ->
+                DesktopMenuRow(DesktopIcons.Actions.Download, "Export playlist as JSON") {
+                    onDismiss()
+                    export()
+                }
+            }
+            actions.onExportCsv?.let { export ->
+                DesktopMenuRow(DesktopIcons.Actions.Download, "Export playlist as CSV") {
+                    onDismiss()
+                    export()
+                }
+            }
         }
         if (actions.onRename != null || actions.onDelete != null) {
             DesktopMenuDivider()

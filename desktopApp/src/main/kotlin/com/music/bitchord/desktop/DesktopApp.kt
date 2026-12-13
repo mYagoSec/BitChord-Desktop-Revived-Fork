@@ -9196,6 +9196,42 @@ private fun DesktopCollectionPage(
     var moreOpen by remember(collection.browseId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
+    fun exportPlaylist(format: DesktopPlaylistExport.Format) {
+        if (collection.type != BrowseType.PLAYLIST) return
+        scope.launch {
+            DesktopPlayerHost.showMessage("Preparing playlist export…")
+            val exportSongs = if (collection.browseId.startsWith("VL")) {
+                DesktopSearchClient.playlistEntries(collection.browseId)
+            } else {
+                Result.success(songs)
+            }
+            val tracks = exportSongs.getOrNull()
+            if (tracks == null) {
+                DesktopPlayerHost.showMessage(
+                    "Could not load the complete playlist: ${exportSongs.exceptionOrNull()?.message ?: "Unknown error"}",
+                )
+                return@launch
+            }
+            val target = DesktopPlaylistExport.chooseDestination(collection.title, format) ?: return@launch
+            val written = runCatching {
+                withContext(Dispatchers.IO) {
+                    DesktopPlaylistExport.write(
+                        target = target,
+                        format = format,
+                        playlistId = collection.browseId,
+                        title = collection.title,
+                        songs = tracks,
+                    )
+                }
+            }
+            written.onSuccess {
+                DesktopPlayerHost.showMessage("Exported ${tracks.size} songs to ${target.fileName}")
+            }.onFailure { failure ->
+                DesktopPlayerHost.showMessage("Could not export playlist: ${failure.message ?: "Unknown error"}")
+            }
+        }
+    }
+
     // Automatically follow every continuation when a collection opens. Remember the token
     // before requesting it so a failed page does not create an automatic retry loop; the
     // footer remains available as an explicit retry path.
@@ -9793,6 +9829,12 @@ private fun DesktopCollectionPage(
                                             },
                                             playlistStale = playlistStale,
                                             onRemovePlaylistDownload = onRemovePlaylistDownload,
+                                            onExportJson = if (collection.type == BrowseType.PLAYLIST) {
+                                                { exportPlaylist(DesktopPlaylistExport.Format.JSON) }
+                                            } else null,
+                                            onExportCsv = if (collection.type == BrowseType.PLAYLIST) {
+                                                { exportPlaylist(DesktopPlaylistExport.Format.CSV) }
+                                            } else null,
                                             onShare = onShare,
                                             onSaveToLibrary = libraryState?.let { status ->
                                                 {
