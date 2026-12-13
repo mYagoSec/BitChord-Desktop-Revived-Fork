@@ -98,6 +98,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -9916,8 +9918,48 @@ private fun DesktopCollectionPage(
         if (totalSeconds > 0) add(formatCollectionDuration(totalSeconds))
     }.joinToString(" · ")
     val collectionListState = remember(collection.browseId) { LazyListState() }
+    val scrollbarTrackWidthPx = with(LocalDensity.current) { 18.dp.toPx() }
+    val scrollbarVerticalInsetPx = with(LocalDensity.current) { 8.dp.toPx() }
+    val scrollbarMinimumThumbHeightPx = with(LocalDensity.current) { 24.dp.toPx() }
     DesktopPageScaffold(contentPadding) {
-        Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                // A quick click on the empty scrollbar track moves one viewport. The native
+                // scrollbar still owns presses on its thumb, so dragging remains unchanged.
+                .pointerInput(
+                    collectionListState,
+                    scrollbarTrackWidthPx,
+                    scrollbarVerticalInsetPx,
+                    scrollbarMinimumThumbHeightPx,
+                ) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(
+                            requireUnconsumed = false,
+                            pass = PointerEventPass.Initial,
+                        )
+                        val trackTop = scrollbarVerticalInsetPx
+                        val trackBottom = size.height - scrollbarVerticalInsetPx
+                        val onScrollbarTrack = down.position.x >= size.width - scrollbarTrackWidthPx &&
+                            down.position.y in trackTop..trackBottom
+                        if (onScrollbarTrack) {
+                            val layout = collectionListState.layoutInfo
+                            val target = collectionScrollbarPageTargetIndex(
+                                totalItemCount = layout.totalItemsCount,
+                                firstVisibleItemIndex = collectionListState.firstVisibleItemIndex,
+                                visibleItemCount = layout.visibleItemsInfo.size,
+                                pointerY = down.position.y - trackTop,
+                                trackHeight = trackBottom - trackTop,
+                                minimumThumbHeight = scrollbarMinimumThumbHeightPx,
+                            )
+                            if (target != null) {
+                                down.consume()
+                                collectionListState.animateScrollToItem(target)
+                            }
+                        }
+                    }
+                },
+        ) {
             LazyColumn(
                 state = collectionListState,
                 modifier = Modifier
