@@ -2562,6 +2562,178 @@ internal fun BitChordDesktopApp(
         }
     }
 
+    /** Restores both ends of a playlist move; safe to retry after partial network completion. */
+    suspend fun undoPlaylistMove(entry: DesktopPlaylistHistoryEntry): Result<Unit> = runCatching {
+        val move = entry.move ?: error("This move is missing its source and destination snapshots.")
+
+        fun decodeLocal(id: String, snapshot: String?, label: String): DesktopPlaylist {
+            val restored = persistence.decodePlaylistSnapshot(snapshot.orEmpty())
+                ?: error("The saved $label playlist snapshot could not be read.")
+            check(restored.id == id) { "The saved $label playlist snapshot belongs to another playlist." }
+            return restored
+        }
+
+        fun currentLocal(id: String, label: String): DesktopPlaylist =
+            playlists.firstOrNull { it.id == id } ?: error("The $label playlist no longer exists.")
+
+        val sourceLocalBefore = if (move.sourceKind == DesktopPlaylistHistoryEndpointKind.LOCAL) {
+            decodeLocal(move.sourcePlaylistId, move.sourceBeforeSnapshot, "source")
+        } else null
+        val sourceLocalAfter = if (move.sourceKind == DesktopPlaylistHistoryEndpointKind.LOCAL) {
+            decodeLocal(move.sourcePlaylistId, move.sourceAfterSnapshot, "source")
+        } else null
+        val destinationLocalBefore = if (move.destinationKind == DesktopPlaylistHistoryEndpointKind.LOCAL) {
+            decodeLocal(move.destinationPlaylistId, move.destinationBeforeSnapshot, "destination")
+        } else null
+        val destinationLocalAfter = if (move.destinationKind == DesktopPlaylistHistoryEndpointKind.LOCAL) {
+            decodeLocal(move.destinationPlaylistId, move.destinationAfterSnapshot, "destination")
+        } else null
+
+        val sourceLocalNeedsRestore = if (sourceLocalBefore != null && sourceLocalAfter != null) {
+            val current = persistence.encodePlaylistSnapshot(currentLocal(move.sourcePlaylistId, "source"))
+            when (current) {
+                persistence.encodePlaylistSnapshot(sourceLocalBefore) -> false
+                persistence.encodePlaylistSnapshot(sourceLocalAfter) -> true
+                else -> error("The source playlist changed after the move. Nothing was undone.")
+            }
+        } else false
+        val destinationLocalNeedsRestore = if (destinationLocalBefore != null && destinationLocalAfter != null) {
+            val current = persistence.encodePlaylistSnapshot(currentLocal(move.destinationPlaylistId, "destination"))
+            when (current) {
+                persistence.encodePlaylistSnapshot(destinationLocalBefore) -> false
+                persistence.encodePlaylistSnapshot(destinationLocalAfter) -> true
+                else -> error("The destination playlist changed after the move. Nothing was undone.")
+            }
+        } else false
+
+        // Preflight the account destination before restoring anything to the source.
+        var destinationRows: List<Song>? = null
+        var destinationRemovalPairs: List<Pair<String, String>> = emptyList()
+        if (move.destinationKind == DesktopPlaylistHistoryEndpointKind.ACCOUNT) {
+            destinationRows = DesktopSearchClient.playlistEntries("VL$" + move.destinationPlaylistId).getOrThrow()
+            destinationRemovalPairs = planAccountPlaylistMoveDestinationRemoval(
+                destinationBeforeOrder = move.destinationBeforeOrder,
+                destinationAfterOrder = move.destinationAfterOrder,
+                destinationTracks = move.destinationTracks,
+                currentSongs = destinationRows!!,
+            ) ?: error("The destination playlist changed outside BitChord. Nothing was undone.")
+        }
+
+        // Restore the account source first. Missing entries are appended, then moved back
+        // to their exact former positions. The plan can resume an interrupted partial add.
+        var sourceRows: List<Song>? = null
+        if (move.sourceKind == DesktopPlaylistHistoryEndpointKind.ACCOUNT) {
+            sourceRows = DesktopSearchClient.playlistEntries("VL$" + move.sourcePlaylistId).getOrThrow()
+            var plan = planAccountPlaylistMoveSourceRestore(
+                sourceBeforeOrder = move.sourceBeforeOrder,
+                sourceAfterOrder = move.sourceAfterOrder,
+                sourceTracks = move.sourceTracks,
+                currentSongs = sourceRows!!,
+            ) ?: error("The source playlist changed outside BitChord. Nothing was undone.")
+
+            if (plan.missingTracks.isNotEmpty()) {
+                val added = DesktopSearchClient.addToPlaylistEntries(
+                    move.sourcePlaylistId,
+                    plan.missingTracks.map(DesktopPlaylistHistoryTrack::videoId),
+                ).getOrThrow()
+                check(added.size == plan.missingTracks.size &&
+                    added.map { it.second }.all(String::isNotBlank) &&
+                    added.map { it.second }.distinct().size == added.size &&
+                    added.groupingBy { it.first }.eachCount() ==
+                        plan.missingTracks.groupingBy(DesktopPlaylistHistoryTrack::videoId).eachCount()
+                ) {
+                    "YouTube did not confirm all restored source tracks. The destination was left untouched; retry Undo to finish."
+                }
+                sourceRows = DesktopSearchClient.playlistEntries("VL$" + move.sourcePlaylistId).getOrThrow()
+                plan = planAccountPlaylistMoveSourceRestore(
+                    sourceBeforeOrder = move.sourceBeforeOrder,
+                    sourceAfterOrder = move.sourceAfterOrder,
+                    sourceTracks = move.sourceTracks,
+                    currentSongs = sourceRows!!,
+                ) ?: error("The restored source tracks could not be identified safely. The destination was left untouched; retry Undo.")
+                check(plan.missingTracks.isEmpty()) {
+                    "Some source tracks are still missing. The destination was left untouched; retry Undo to finish."
+                }
+            }
+
+            val targetOrder = plan.targetOrder
+                ?: error("The original source order could not be reconstructed safely.")
+            val currentOrder = sourceRows!!.map { it.setVideoId.orEmpty() }
+            if (currentOrder != targetOrder) {
+                DesktopSearchClient.reorderPlaylist(move.sourcePlaylistId, currentOrder, targetOrder).getOrThrow()
+                sourceRows = DesktopSearchClient.playlistEntries("VL$" + move.sourcePlaylistId).getOrThrow()
+                val confirmed = sourceRows!!.map { song ->
+                    song.setVideoId?.takeIf(String::isNotBlank)
+                        ?: error("The restored source playlist could not be verified.")
+                }
+                check(confirmed == targetOrder) {
+                    "BitChord could not confirm the restored source order. The destination was left untouched; retry Undo."
+                }
+            }
+        }
+
+        // A local source is restored before a remote destination is touched.
+        if (sourceLocalNeedsRestore && sourceLocalBefore != null) {
+            val updated = playlists.map { current ->
+                if (current.id == move.sourcePlaylistId) sourceLocalBefore else current
+            }
+            persistence.savePlaylists(updated)
+            playlists = updated
+        }
+
+        // Remove only the exact remaining destination entries created by this move.
+        if (move.destinationKind == DesktopPlaylistHistoryEndpointKind.ACCOUNT) {
+            if (destinationRemovalPairs.isNotEmpty()) {
+                DesktopSearchClient.removeFromPlaylist(move.destinationPlaylistId, destinationRemovalPairs).getOrThrow()
+                destinationRows = DesktopSearchClient.playlistEntries("VL$" + move.destinationPlaylistId).getOrThrow()
+            }
+            val confirmed = destinationRows!!.map { song ->
+                song.setVideoId?.takeIf(String::isNotBlank)
+                    ?: error("The restored destination playlist could not be verified.")
+            }
+            check(confirmed == move.destinationBeforeOrder) {
+                "BitChord could not confirm the destination rollback. Retry Undo to finish."
+            }
+        }
+
+        // A local destination is changed only after the source has been restored.
+        if (destinationLocalNeedsRestore && destinationLocalBefore != null) {
+            val updated = playlists.map { current ->
+                if (current.id == move.destinationPlaylistId) destinationLocalBefore else current
+            }
+            persistence.savePlaylists(updated)
+            playlists = updated
+        }
+
+        sourceRows?.let { rows ->
+            openedCollection?.takeIf { it.browseId == "VL$" + move.sourcePlaylistId }?.let { open ->
+                openedCollection = open.copy(songs = rows, continuation = null)
+            }
+        }
+        destinationRows?.let { rows ->
+            openedCollection?.takeIf { it.browseId == "VL$" + move.destinationPlaylistId }?.let { open ->
+                openedCollection = open.copy(songs = rows, continuation = null)
+            }
+        }
+        if (move.sourceKind == DesktopPlaylistHistoryEndpointKind.LOCAL) {
+            openedCollection?.takeIf { it.browseId == move.sourcePlaylistId }?.let { open ->
+                openedCollection = open.copy(
+                    songs = playlists.firstOrNull { it.id == move.sourcePlaylistId }?.songs.orEmpty(),
+                    continuation = null,
+                )
+            }
+        }
+        if (move.destinationKind == DesktopPlaylistHistoryEndpointKind.LOCAL) {
+            openedCollection?.takeIf { it.browseId == move.destinationPlaylistId }?.let { open ->
+                openedCollection = open.copy(
+                    songs = playlists.firstOrNull { it.id == move.destinationPlaylistId }?.songs.orEmpty(),
+                    continuation = null,
+                )
+            }
+        }
+        libraryStale = true
+    }
+
     playbackEngine = playbackService.engine
     // Party reconciliation stays alive in tray/PiP; there is never a second PartySync on restore.
     val partySync = playbackService.partySync
@@ -6415,6 +6587,7 @@ internal fun BitChordDesktopApp(
                                     updateOpenPlaylistTitle(active.browseId, restoredTitle)
                                 }
                             },
+                            onUndoMove = ::undoPlaylistMove,
                             onPlaylistOrderRestored = { orderedSongs ->
                                 openedCollection = openedCollection?.copy(
                                     songs = orderedSongs,
@@ -10072,6 +10245,7 @@ private fun DesktopCollectionPage(
     onRemoveSongsFromPlaylist: ((List<Song>) -> Unit)?,
     onAddSongsToPlaylist: (List<Song>) -> Unit,
     onPlaylistTitleRestored: (String) -> Unit,
+    onUndoMove: suspend (DesktopPlaylistHistoryEntry) -> Result<Unit>,
     onPlaylistOrderRestored: (List<Song>) -> Unit,
     onPlaylistReordered: (List<String>, List<Song>) -> Unit,
     onSetPlaylistVideoOrder: (PlaylistVideoOrder) -> Unit,
@@ -10163,7 +10337,9 @@ private fun DesktopCollectionPage(
     val latestUndoNotice by DesktopPlaylistHistory.latestUndoNotice.collectAsState()
     val activeUndoNotice = latestUndoNotice?.takeIf { notice ->
         val age = (System.currentTimeMillis() - notice.createdAtEpochMs).coerceAtLeast(0L)
-        notice.playlistId == collection.playlistId &&
+        (notice.playlistId == collection.playlistId ||
+            notice.move?.sourcePlaylistId == collection.playlistId ||
+            notice.move?.destinationPlaylistId == collection.playlistId) &&
             notice.undoneAtEpochMs == null &&
             (age < PLAYLIST_UNDO_NOTICE_DURATION_MS || historyBusyId == notice.id || undoNoticeError != null)
     }
@@ -10214,6 +10390,9 @@ private fun DesktopCollectionPage(
         scope.launch {
             try {
                 when (entry.action) {
+                    DesktopPlaylistHistoryAction.MOVE -> {
+                        onUndoMove(entry).getOrThrow()
+                    }
                     DesktopPlaylistHistoryAction.RENAME -> {
                         val expectedTitle = entry.afterTitle
                             ?: error("This history entry is missing the newer playlist name.")
