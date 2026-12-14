@@ -725,7 +725,7 @@ fun CompactTrackRow(
             }
             if (selectionToggle != null && (rowHovered || selected)) {
                 Box(
-                    Modifier.size(30.dp).clip(CircleShape)
+                    Modifier.size(25.dp).clip(CircleShape)
                         .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
                         .clickable(onClick = selectionToggle),
                     contentAlignment = Alignment.Center,
@@ -735,11 +735,11 @@ fun CompactTrackRow(
                             SfStyleIcons.CheckCircle,
                             "Selected",
                             tint = Color.White,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(15.dp),
                         )
                     } else {
                         Box(
-                            Modifier.size(16.dp).border(
+                            Modifier.size(13.dp).border(
                                 width = 1.4.dp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 shape = CircleShape,
@@ -1055,7 +1055,7 @@ private fun HeroShelf(
     isPlaying: Boolean = false,
     onShelfOpen: ((HomeShelf) -> Unit)? = null,
 ) {
-    val openShelf = onShelfOpen?.takeIf { shelf.moreBrowseId != null }?.let { callback -> { callback(shelf) } }
+    val openShelf = onShelfOpen?.takeIf { shelf.moreBrowseId != null || shelf.items.isNotEmpty() }?.let { callback -> { callback(shelf) } }
     val desktop = LocalDesktopCompactHeadings.current
     val gutter = if (desktop) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
     val spacing = if (desktop) DESKTOP_SHELF_SPACING else 14.dp
@@ -1175,7 +1175,7 @@ internal fun Shelf(
     isPlaying: Boolean = false,
     onShelfOpen: ((HomeShelf) -> Unit)? = null,
 ) {
-    val openShelf = onShelfOpen?.takeIf { shelf.moreBrowseId != null }?.let { callback -> { callback(shelf) } }
+    val openShelf = onShelfOpen?.takeIf { shelf.moreBrowseId != null || shelf.items.isNotEmpty() }?.let { callback -> { callback(shelf) } }
     val desktop = LocalDesktopCompactHeadings.current
     val gutter = if (desktop) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
     val spacing = if (desktop) DESKTOP_SHELF_SPACING else 14.dp

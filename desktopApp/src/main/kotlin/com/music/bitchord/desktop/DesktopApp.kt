@@ -15,6 +15,7 @@ import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.scrollDelta
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableStateListOf
 import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
@@ -103,6 +104,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -1016,6 +1018,8 @@ internal fun BitChordDesktopApp(
     var collectionError by remember { mutableStateOf<String?>(null) }
     var collectionReloads by remember { mutableStateOf(0) }
     var openedBrowse by remember { mutableStateOf<DesktopBrowseTarget?>(null) }
+    // Shelves without a server-side See All route still open their loaded items in a browse page.
+    var openedLocalShelf by remember { mutableStateOf<HomeShelf?>(null) }
     var browseState by remember { mutableStateOf<UiState<List<HomeShelf>>>(UiState.Loading) }
     var browseReloads by remember { mutableStateOf(0) }
     // The artist page is its own destination rather than a collection with a different header.
@@ -1413,6 +1417,7 @@ internal fun BitChordDesktopApp(
         playlistServerSortModes = emptyMap()
         openedArtist = null
         openedBrowse = null
+        openedLocalShelf = null
         overlays.replay = false
         overlays.settingsPage = null
         collectionError = null
@@ -2866,6 +2871,7 @@ internal fun BitChordDesktopApp(
         if (openedArtist == target && artistState is UiState.Success) return
         openedCollection = null
         openedBrowse = null
+        openedLocalShelf = null
         overlays.replay = false
         overlays.settingsPage = null
         openedArtist = target
@@ -2990,6 +2996,7 @@ internal fun BitChordDesktopApp(
     fun openBrowseShelf(browseId: String, title: String, params: String? = null) {
         openedArtist = null
         openedCollection = null
+        openedLocalShelf = null
         selectedMoodGenre = null
         libraryShowAll = null
         overlays.replay = false
@@ -3000,7 +3007,24 @@ internal fun BitChordDesktopApp(
     }
 
     fun openShelfDestination(shelf: HomeShelf) {
-        val browseId = shelf.moreBrowseId ?: return
+        val browseId = shelf.moreBrowseId
+        if (browseId == null) {
+            if (shelf.items.isEmpty()) return
+            // Use the feed's actual items when it has no server-provided destination.
+            // This keeps the heading useful without fabricating an Innertube browse id.
+            openedArtist = null
+            openedCollection = null
+            openedBrowse = null
+            selectedMoodGenre = null
+            libraryShowAll = null
+            overlays.replay = false
+            overlays.settingsPage = null
+            openedLocalShelf = shelf
+            browseState = UiState.Success(listOf(shelf))
+            browseReloads++
+            return
+        }
+        openedLocalShelf = null
         val fallback = BrowseItem(
             browseId = browseId,
             title = shelf.title,
@@ -4926,6 +4950,8 @@ internal fun BitChordDesktopApp(
                         localPlaylists = playlists,
                         openedCollectionId = openedCollection?.browseId,
                         accountName = activeAccount?.name?.takeIf(String::isNotBlank) ?: "Sign in",
+                        accountIdentity = "$activeAccountId/$activeProfileId",
+                        youtubeSignedIn = youtubeSignedIn,
                         accountAvatar = activeAccount?.avatar
                             ?: activeAccount?.profiles?.firstOrNull()?.avatar,
                         // Account switching belongs in the sidebar for both player layouts.
@@ -6122,12 +6148,12 @@ internal fun BitChordDesktopApp(
                             onOpenArtist = ::openArtistByName,
                             contentPadding = contentPadding,
                         )
-                        openedBrowse != null -> DesktopShelfBrowsePage(
-                            title = openedBrowse!!.title,
+                        (openedBrowse != null || openedLocalShelf != null) -> DesktopShelfBrowsePage(
+                            title = openedBrowse?.title ?: openedLocalShelf?.title.orEmpty(),
                             state = browseState,
-                            onItemClick = { item -> openShelfItem(item, openedBrowse?.title) },
+                            onItemClick = { item -> openShelfItem(item, openedBrowse?.title ?: openedLocalShelf?.title) },
                             onItemLongPress = { item -> if (item.videoId != null) openMenu(item.toSong()) },
-                            onRetry = { browseReloads++ },
+                            onRetry = { if (openedBrowse != null) browseReloads++ },
                             contentPadding = sharedPagePadding,
                         )
                         openedArtist != null -> DesktopArtistPage(
@@ -7106,6 +7132,8 @@ private fun DesktopSidebar(
     localPlaylists: List<DesktopPlaylist>,
     openedCollectionId: String?,
     accountName: String,
+    accountIdentity: String,
+    youtubeSignedIn: Boolean,
     accountAvatar: String?,
     showAccountInSidebar: Boolean,
     onOpenAccounts: () -> Unit,
@@ -7116,6 +7144,41 @@ private fun DesktopSidebar(
     onDropLocalPlaylist: (DesktopPlaylist, DesktopSongDragPayload) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    var showCreatedOnly by remember(accountIdentity) { mutableStateOf(false) }
+    var ownedPlaylistIds by remember(accountIdentity) { mutableStateOf<Set<String>>(emptySet()) }
+    var ownershipCheckedKey by remember(accountIdentity) { mutableStateOf<String?>(null) }
+    var ownershipLoading by remember(accountIdentity) { mutableStateOf(false) }
+    var ownershipError by remember(accountIdentity) { mutableStateOf<String?>(null) }
+    val candidateBrowseIds = remember(accountPlaylists) {
+        accountPlaylists.mapNotNull { it.browseId }.filter { it.startsWith("VL") }.distinct()
+    }
+    val ownershipRequestKey = remember(accountIdentity, candidateBrowseIds) {
+        "$accountIdentity|${candidateBrowseIds.sorted().joinToString("|")}"
+    }
+    LaunchedEffect(showCreatedOnly, ownershipRequestKey, youtubeSignedIn) {
+        if (showCreatedOnly && youtubeSignedIn && candidateBrowseIds.isNotEmpty() &&
+            ownershipCheckedKey != ownershipRequestKey
+        ) {
+            ownershipLoading = true
+            ownershipError = null
+            YtMusicRepository.ownedPlaylistBrowseIds(candidateBrowseIds).fold(
+                onSuccess = { ids ->
+                    ownedPlaylistIds = ids
+                    ownershipCheckedKey = ownershipRequestKey
+                },
+                onFailure = { failure ->
+                    ownershipError = failure.message ?: "Could not verify playlist ownership"
+                    ownershipCheckedKey = ownershipRequestKey
+                },
+            )
+            ownershipLoading = false
+        }
+    }
+    val visibleAccountPlaylists = if (showCreatedOnly) {
+        accountPlaylists.filter { it.browseId in ownedPlaylistIds }
+    } else accountPlaylists
+    val visibleLocalPlaylists = if (showCreatedOnly) emptyList() else localPlaylists
+    val showPlaylistCovers = DesktopContentPreferences.showPlaylistCoversInSidebar
     val width by animateDpAsState(
         targetValue = if (collapsed) 72.dp else 220.dp,
         animationSpec = tween(durationMillis = 180),
@@ -7249,6 +7312,27 @@ private fun DesktopSidebar(
             Spacer(Modifier.height(6.dp))
             HorizontalDivider(color = desktopChromeDivider())
             Spacer(Modifier.height(12.dp))
+            if (!collapsed) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip(
+                        selected = !showCreatedOnly,
+                        onClick = { showCreatedOnly = false },
+                        label = { Text("All") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    FilterChip(
+                        selected = showCreatedOnly,
+                        onClick = { showCreatedOnly = true },
+                        enabled = youtubeSignedIn,
+                        label = { Text(if (ownershipLoading) "Checking…" else "Made by me") },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
             val playlistNavState = rememberLazyListState()
             if (collapsed) {
                 DesktopSidebarItem(DesktopIcons.Actions.PlaylistPlay, "Browse playlists", false, collapsed = true) {
@@ -7266,12 +7350,30 @@ private fun DesktopSidebar(
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     LazyColumn(
                         state = playlistNavState,
-                        modifier = Modifier.fillMaxSize().desktopTopScrollFade(playlistNavState),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(playlistNavState) {
+                                val scrollScope = this
+                                coroutineScope {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                                            if (event.type != PointerEventType.Scroll || !DesktopSongDragRegistry.isDragging) continue
+                                            val change = event.changes.firstOrNull() ?: continue
+                                            val delta = change.scrollDelta.y
+                                            if (delta != 0f) {
+                                                change.consume()
+                                                scrollScope.launch { playlistNavState.scrollBy(delta * 1.35f) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            .desktopTopScrollFade(playlistNavState),
                         contentPadding = PaddingValues(top = 20.dp, bottom = 20.dp),
                     ) {
-                items(accountPlaylists, key = { "account:${it.browseId}" }) { playlist ->
+                items(visibleAccountPlaylists, key = { "account:${it.browseId}" }) { playlist ->
                     var dropHovered by remember(playlist.browseId) { mutableStateOf(false) }
-                    var dropActive by remember(playlist.browseId) { mutableStateOf(false) }
                     DesktopSidebarItem(
                         DesktopIcons.Actions.PlaylistPlay,
                         playlist.title,
@@ -7279,15 +7381,14 @@ private fun DesktopSidebar(
                         modifier = Modifier.desktopSongDropTarget(
                             onDrop = { payload -> onDropAccountPlaylist(playlist, payload) },
                             onHoverChanged = { dropHovered = it },
-                            onDragActiveChanged = { dropActive = it },
                         ),
                         dropTargetHovered = dropHovered,
-                        dropTargetActive = dropActive || DesktopSongDragRegistry.isDragging,
+                        dropTargetActive = dropHovered,
+                        thumbnailUrl = playlist.thumbnailUrl.takeIf { showPlaylistCovers },
                     ) { onOpenAccountPlaylist(playlist) }
                 }
-                items(localPlaylists, key = { "local:${it.id}" }) { playlist ->
+                items(visibleLocalPlaylists, key = { "local:${it.id}" }) { playlist ->
                     var dropHovered by remember(playlist.id) { mutableStateOf(false) }
-                    var dropActive by remember(playlist.id) { mutableStateOf(false) }
                     DesktopSidebarItem(
                         DesktopIcons.Actions.PlaylistPlay,
                         playlist.title,
@@ -7295,16 +7396,21 @@ private fun DesktopSidebar(
                         modifier = Modifier.desktopSongDropTarget(
                             onDrop = { payload -> onDropLocalPlaylist(playlist, payload) },
                             onHoverChanged = { dropHovered = it },
-                            onDragActiveChanged = { dropActive = it },
                         ),
                         dropTargetHovered = dropHovered,
-                        dropTargetActive = dropActive || DesktopSongDragRegistry.isDragging,
+                        dropTargetActive = dropHovered,
+                        thumbnailUrl = playlist.songs.firstOrNull()?.thumbnailUrl.takeIf { showPlaylistCovers },
                     ) { onOpenLocalPlaylist(playlist) }
                 }
-                if (accountPlaylists.isEmpty() && localPlaylists.isEmpty()) {
+                if (visibleAccountPlaylists.isEmpty() && visibleLocalPlaylists.isEmpty()) {
                     item {
                         Text(
-                            "Your playlists will appear here",
+                            when {
+                                showCreatedOnly && ownershipLoading -> "Checking playlist ownership…"
+                                showCreatedOnly && ownershipError != null -> ownershipError!!
+                                showCreatedOnly -> "No playlists created by you were found"
+                                else -> "Your playlists will appear here"
+                            },
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
                             color = DesktopSecondary.copy(alpha = 0.68f),
                             style = MaterialTheme.typography.bodySmall,
@@ -7383,6 +7489,7 @@ private fun DesktopSidebarItem(
     selected: Boolean,
     collapsed: Boolean = false,
     logo: org.jetbrains.compose.resources.DrawableResource? = null,
+    thumbnailUrl: String? = null,
     modifier: Modifier = Modifier,
     dropTargetHovered: Boolean = false,
     dropTargetActive: Boolean = false,
@@ -7425,6 +7532,8 @@ private fun DesktopSidebarItem(
                 )
                 if (logo != null) {
                     Icon(painterResource(logo), label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(20.dp))
+                } else if (thumbnailUrl != null) {
+                    DesktopArtwork(thumbnailUrl, Modifier.size(20.dp).clip(RoundedCornerShape(5.dp)), px = ROW_ART_PX)
                 } else {
                     Icon(icon, label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(20.dp))
                 }
@@ -7464,6 +7573,8 @@ private fun DesktopSidebarItem(
         Spacer(Modifier.width(6.dp))
         if (logo != null) {
             Icon(painterResource(logo), label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(18.dp))
+        } else if (thumbnailUrl != null) {
+            DesktopArtwork(thumbnailUrl, Modifier.size(18.dp).clip(RoundedCornerShape(5.dp)), px = ROW_ART_PX)
         } else {
             Icon(icon, label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(18.dp))
         }
@@ -9626,7 +9737,7 @@ private fun DesktopLibrarySongContent(
                                     Modifier
                                         .align(Alignment.TopEnd)
                                         .padding(8.dp)
-                                        .size(34.dp)
+                                        .size(28.dp)
                                         .clip(CircleShape)
                                         .background(Color.Black.copy(alpha = 0.5f))
                                         .clickable(onClick = selectionToggle),
@@ -9634,13 +9745,13 @@ private fun DesktopLibrarySongContent(
                                 ) {
                                     if (selected) {
                                         Box(
-                                            Modifier.size(19.dp).clip(CircleShape).background(DesktopTheme.palette.navAccent),
+                                            Modifier.size(16.dp).clip(CircleShape).background(DesktopTheme.palette.navAccent),
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Icon(DesktopIcons.Actions.CheckCircle, "Selected", tint = Color.White, modifier = Modifier.size(16.dp))
                                         }
                                     } else {
-                                        Box(Modifier.size(16.dp).border(1.4.dp, Color.White.copy(alpha = 0.9f), CircleShape))
+                                        Box(Modifier.size(13.dp).border(1.4.dp, Color.White.copy(alpha = 0.9f), CircleShape))
                                     }
                                 }
                             }
@@ -10905,55 +11016,37 @@ private fun DesktopCollectionPage(
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(1f),
                         )
-                        DesktopToolbarButton(
-                            onClick = { onPlaySongs(playableSelectedTracks, 0) },
-                            enabled = playableSelectedTracks.isNotEmpty(),
-                            size = 32.dp,
-                        ) {
-                            Icon(DesktopIcons.Player.Play, "Play selected songs", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+                        DesktopSelectionToolbarButton("Play selected songs", { onPlaySongs(playableSelectedTracks, 0) }, size = 32.dp) {
+                            Icon(DesktopIcons.Player.Play, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
                         }
-                        DesktopToolbarButton(
-                            onClick = { onQueueSongs(playableSelectedTracks, true) },
-                            enabled = playableSelectedTracks.isNotEmpty(),
-                            size = 32.dp,
-                        ) {
-                            Icon(DesktopIcons.Actions.PlayNext, "Play selected songs next", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+                        DesktopSelectionToolbarButton("Play selected songs next", { onQueueSongs(playableSelectedTracks, true) }, size = 32.dp) {
+                            Icon(DesktopIcons.Actions.PlayNext, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
                         }
-                        DesktopToolbarButton(
-                            onClick = { onQueueSongs(playableSelectedTracks, false) },
-                            enabled = playableSelectedTracks.isNotEmpty(),
-                            size = 32.dp,
-                        ) {
-                            Icon(DesktopIcons.Player.Queue, "Add selected songs to queue", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+                        DesktopSelectionToolbarButton("Add selected songs to queue", { onQueueSongs(playableSelectedTracks, false) }, size = 32.dp) {
+                            Icon(DesktopIcons.Player.Queue, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
                         }
-                        DesktopToolbarButton(
-                            onClick = { onAddSongsToPlaylist(playableSelectedTracks) },
-                            enabled = playableSelectedTracks.isNotEmpty(),
-                            size = 32.dp,
-                        ) {
-                            Icon(DesktopIcons.Actions.AddToPlaylist, "Add selected songs to a playlist", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+                        DesktopSelectionToolbarButton("Add selected songs to a playlist", { onAddSongsToPlaylist(playableSelectedTracks) }, size = 32.dp) {
+                            Icon(DesktopIcons.Actions.AddToPlaylist, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
                         }
-                        DesktopToolbarButton(
-                            onClick = {
+                        DesktopSelectionToolbarButton(
+                            "Download selected songs",
+                            {
                                 playableSelectedTracks
                                     .filter { DesktopSearchClient.isVideoId(it.videoId) && it.unresolvedSpotifyTrack() == null }
                                     .distinctBy(Song::videoId)
                                     .forEach(onDownload)
                             },
-                            enabled = playableSelectedTracks.any {
-                                DesktopSearchClient.isVideoId(it.videoId) && it.unresolvedSpotifyTrack() == null
-                            },
                             size = 32.dp,
                         ) {
-                            Icon(DesktopIcons.Actions.Download, "Download selected songs", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+                            Icon(DesktopIcons.Actions.Download, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
                         }
                         if (onRemoveSongsFromPlaylist != null && selectedTracks.all { it.setVideoId != null }) {
-                            DesktopToolbarButton(onClick = { onRemoveSongsFromPlaylist(selectedTracks) }, size = 32.dp) {
-                                Icon(DesktopIcons.Actions.RemoveFromPlaylist, "Remove selected songs from playlist", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+                            DesktopSelectionToolbarButton("Remove selected songs from playlist", { onRemoveSongsFromPlaylist(selectedTracks) }, size = 32.dp) {
+                                Icon(DesktopIcons.Actions.RemoveFromPlaylist, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
                             }
                         }
-                        DesktopToolbarButton(onClick = DesktopSongSelection::clear, size = 32.dp) {
-                            Icon(DesktopIcons.Actions.Close, "Clear song selection", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+                        DesktopSelectionToolbarButton("Clear song selection", DesktopSongSelection::clear, size = 32.dp) {
+                            Icon(DesktopIcons.Actions.Close, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
                         }
                     }
                 }
@@ -10978,7 +11071,9 @@ private fun DesktopCollectionPage(
                         anchorIndex = index,
                     )
                 }
-                val dragModifier = if (dragOrigin != null) {
+                val dragModifier = if (reorderMode) {
+                    Modifier
+                } else if (dragOrigin != null) {
                     Modifier.desktopSongDragSource(draggedSongs, dragOrigin)
                 } else {
                     LocalDesktopSongDragModifier.current(song)
@@ -11250,6 +11345,36 @@ private fun DesktopCollectionSongRow(
                 else Modifier,
             )
             .then(
+                if (reorderable) Modifier.pointerInput(song.setVideoId) {
+                    var currentPosition = reorderIndexUpdated
+                    var accumulatedY = 0f
+                    detectDragGestures(
+                        onDragStart = {
+                            accumulatedY = 0f
+                            currentPosition = reorderIndexUpdated
+                        },
+                        onDragEnd = {},
+                        onDragCancel = {},
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            accumulatedY += dragAmount.y
+                            val threshold = reorderStepPx / 2f
+                            while (accumulatedY >= threshold && currentPosition < reorderCountUpdated - 1) {
+                                moveUpdated(currentPosition, currentPosition + 1)
+                                currentPosition++
+                                accumulatedY -= reorderStepPx
+                            }
+                            while (accumulatedY <= -threshold && currentPosition > 0) {
+                                moveUpdated(currentPosition, currentPosition - 1)
+                                currentPosition--
+                                accumulatedY += reorderStepPx
+                            }
+                        },
+                    )
+                }
+                else -> dragModifier
+            )
+            .then(
                 if (reorderable) Modifier
                 else Modifier.desktopSongSelectionClick(
                     onPlay = { onClick(song) },
@@ -11289,46 +11414,6 @@ private fun DesktopCollectionSongRow(
             style = MaterialTheme.typography.labelSmall,
         )
         Spacer(Modifier.width(if (reorderable) 6.dp else 12.dp))
-        if (reorderable) {
-            Icon(
-                DesktopIcons.Actions.DragHandle,
-                "Drag to reorder",
-                tint = DesktopSecondary,
-                modifier = Modifier
-                    .size(24.dp)
-                    .pointerInput(song.setVideoId) {
-                        var currentPosition = reorderIndexUpdated
-                        var accumulatedY = 0f
-                        detectDragGesturesAfterLongPress(
-                            onDragStart = {
-                                accumulatedY = 0f
-                                currentPosition = reorderIndexUpdated
-                            },
-                            onDragEnd = {},
-                            onDragCancel = {},
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                accumulatedY += dragAmount.y
-                                val threshold = reorderStepPx / 2f
-                                while (accumulatedY >= threshold && currentPosition < reorderCountUpdated - 1) {
-                                    moveUpdated(currentPosition, currentPosition + 1)
-                                    currentPosition++
-                                    accumulatedY -= reorderStepPx
-                                }
-                                while (accumulatedY <= -threshold && currentPosition > 0) {
-                                    moveUpdated(currentPosition, currentPosition - 1)
-                                    currentPosition--
-                                    accumulatedY += reorderStepPx
-                                }
-                            },
-                        )
-                    },
-            )
-            Spacer(Modifier.width(6.dp))
-        } else if (rowHovered) {
-            DesktopPlaylistDragHandle(dragModifier)
-            Spacer(Modifier.width(4.dp))
-        }
         // No sleeve on an album's rows.
         if (collectionType != BrowseType.ALBUM) {
             DesktopArtwork(
@@ -11587,7 +11672,7 @@ private fun DesktopShelf(
     onOpenMore: ((HomeShelf) -> Unit)? = null,
 ) {
     Column(Modifier.padding(bottom = DESKTOP_SECTION_BOTTOM_PADDING)) {
-        val canOpenMore = shelf.moreBrowseId != null && onOpenMore != null
+        val canOpenMore = (shelf.moreBrowseId != null || shelf.items.isNotEmpty()) && onOpenMore != null
         SectionTitle(
             shelf.title,
             shelf.subtitle,
@@ -11853,6 +11938,7 @@ private fun DesktopGlobalSongSelectionToolbar(
 private fun DesktopSelectionToolbarButton(
     label: String,
     onClick: () -> Unit,
+    size: Dp = 34.dp,
     content: @Composable () -> Unit,
 ) {
     TooltipBox(
@@ -11860,7 +11946,7 @@ private fun DesktopSelectionToolbarButton(
         tooltip = { PlainTooltip { Text(label) } },
         state = rememberTooltipState(),
     ) {
-        DesktopToolbarButton(onClick = onClick, size = 34.dp) { content() }
+        DesktopToolbarButton(onClick = onClick, size = size) { content() }
     }
 }
 
@@ -11915,18 +12001,18 @@ private fun DesktopSongRow(
     ) {
         if (onSelectionToggle != null && (rowHovered || selected)) {
             Box(
-                Modifier.size(30.dp).clip(CircleShape).clickable(onClick = onSelectionToggle),
+                Modifier.size(25.dp).clip(CircleShape).clickable(onClick = onSelectionToggle),
                 contentAlignment = Alignment.Center,
             ) {
                 if (selected) {
                     Box(
-                        Modifier.size(19.dp).clip(CircleShape).background(DesktopTheme.palette.navAccent),
+                        Modifier.size(16.dp).clip(CircleShape).background(DesktopTheme.palette.navAccent),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(DesktopIcons.Actions.CheckCircle, "Selected", tint = Color.White, modifier = Modifier.size(16.dp))
                     }
                 } else {
-                    Box(Modifier.size(16.dp).border(1.4.dp, DesktopSecondary, CircleShape))
+                    Box(Modifier.size(13.dp).border(1.4.dp, DesktopSecondary, CircleShape))
                 }
             }
             Spacer(Modifier.width(4.dp))

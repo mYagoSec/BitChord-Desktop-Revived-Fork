@@ -34,7 +34,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonObject
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -935,6 +937,27 @@ object YtMusicRepository {
     suspend fun libraryPlaylists(): Result<List<ShelfItem>> = call("libraryPlaylists") {
         InnertubeParser.parseLibraryItems(Innertube.browse(LIBRARY_PLAYLISTS))
     }
+
+    /**
+     * Resolves which library playlists are actually owned by the active account.
+     * The library feed combines created and saved playlists; the playlist's own header
+     * is the reliable ownership signal. Requests are bounded to avoid flooding Innertube.
+     */
+    suspend fun ownedPlaylistBrowseIds(browseIds: List<String>): Result<Set<String>> =
+        call("playlist-ownership") {
+            val candidates = browseIds.filter { it.startsWith("VL") }.distinct()
+            val semaphore = Semaphore(3)
+            coroutineScope {
+                candidates.map { browseId ->
+                    async {
+                        semaphore.withPermit {
+                            browseId to InnertubeParser.parsePlaylistOwned(Innertube.browse(browseId))
+                        }
+                    }
+                }.awaitAll()
+            }.filter { (_, owned) -> owned == true }
+                .mapTo(linkedSetOf()) { (browseId, _) -> browseId }
+        }
 
     /** Creates a playlist, optionally seeded with [videoIds]; returns its id. */
     suspend fun createPlaylist(

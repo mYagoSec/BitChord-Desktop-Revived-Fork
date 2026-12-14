@@ -864,18 +864,18 @@ private fun TopResultCard(
             if (hovered) DesktopSongDragHandle(song)
             if (onSelectionToggle != null && (hovered || selected)) {
                 Box(
-                    Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onSelectionToggle),
+                    Modifier.size(28.dp).clip(CircleShape).clickable(onClick = onSelectionToggle),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (selected) {
                         Box(
-                        Modifier.size(19.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                        Modifier.size(16.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(SfStyleIcons.CheckCircle, "Selected", tint = Color.White, modifier = Modifier.size(16.dp))
+                        Icon(SfStyleIcons.CheckCircle, "Selected", tint = Color.White, modifier = Modifier.size(14.dp))
                     }
                     } else {
-                        Box(Modifier.size(16.dp).border(1.4.dp, MaterialTheme.colorScheme.onSurfaceVariant, CircleShape))
+                        Box(Modifier.size(13.dp).border(1.4.dp, MaterialTheme.colorScheme.onSurfaceVariant, CircleShape))
                     }
                 }
             }
@@ -1143,18 +1143,18 @@ private fun TypeaheadSongRow(
         }
         if (onSelectionToggle != null && (rowHovered || selected)) {
             Box(
-                Modifier.size(34.dp).clip(CircleShape).clickable(onClick = onSelectionToggle),
+                Modifier.size(26.dp).clip(CircleShape).clickable(onClick = onSelectionToggle),
                 contentAlignment = Alignment.Center,
             ) {
                 if (selected) {
                     Box(
-                        Modifier.size(19.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                        Modifier.size(16.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(SfStyleIcons.CheckCircle, "Selected", tint = Color.White, modifier = Modifier.size(16.dp))
+                        Icon(SfStyleIcons.CheckCircle, "Selected", tint = Color.White, modifier = Modifier.size(14.dp))
                     }
                 } else {
-                    Box(Modifier.size(16.dp).border(1.4.dp, MaterialTheme.colorScheme.onSurfaceVariant, CircleShape))
+                    Box(Modifier.size(13.dp).border(1.4.dp, MaterialTheme.colorScheme.onSurfaceVariant, CircleShape))
                 }
             }
         }

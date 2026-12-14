@@ -24,6 +24,8 @@ internal object DesktopContentPreferences {
         private set
     var squareVideos by mutableStateOf(persistence.boolean("content_square_video_thumbnails", false))
         private set
+    var showPlaylistCoversInSidebar by mutableStateOf(persistence.boolean("sidebar_playlist_covers", false))
+        private set
 
     fun updatePreferMusicOnly(value: Boolean) { preferMusicOnly = value; persistence.saveBoolean("content_prefer_music_only", value) }
     fun updateHideRecents(value: Boolean) { hideRecents = value; persistence.saveBoolean("content_hide_recents", value) }
@@ -31,6 +33,10 @@ internal object DesktopContentPreferences {
     fun updateHideTopPicks(value: Boolean) { hideTopPicks = value; persistence.saveBoolean("content_hide_top_picks", value) }
     fun updateHideHomeMoods(value: Boolean) { hideHomeMoods = value; persistence.saveBoolean("content_hide_home_moods", value) }
     fun updateSquareVideos(value: Boolean) { squareVideos = value; persistence.saveBoolean("content_square_video_thumbnails", value) }
+    fun updateShowPlaylistCoversInSidebar(value: Boolean) {
+        showPlaylistCoversInSidebar = value
+        persistence.saveBoolean("sidebar_playlist_covers", value)
+    }
 }
 
 internal fun DesktopSettingsRows.contentPreferenceRows() {
@@ -44,6 +50,9 @@ internal fun DesktopSettingsRows.contentPreferenceRows() {
         prefs.hideHomeVideos, prefs::updateHideHomeVideos, icon = DesktopIcons.Settings.VisibilityOff)
     toggle("Hide Top Picks for You", null, prefs.hideTopPicks, prefs::updateHideTopPicks, icon = DesktopIcons.Status.Sparkles)
     toggle("Hide Find Your Mood", null, prefs.hideHomeMoods, prefs::updateHideHomeMoods, icon = DesktopIcons.Player.Like)
+    toggle("Show playlist covers in sidebar",
+        "Use each playlist's artwork in the left sidebar instead of the generic playlist icon.",
+        prefs.showPlaylistCoversInSidebar, prefs::updateShowPlaylistCoversInSidebar, icon = DesktopIcons.Actions.PlaylistPlay)
     toggle("Square video thumbnails",
         "Display music videos with square covers wherever thumbnail layout supports it.",
         prefs.squareVideos, prefs::updateSquareVideos, icon = DesktopIcons.Navigation.GridView)
