@@ -38,14 +38,12 @@ import java.util.concurrent.TimeUnit
 internal object DesktopArtworkCache {
 
     /**
-     * A thirty-second of the heap, within reason.
-     *
-     * Derived rather than fixed so the budget still makes sense against whatever `-Xmx` the
-     * launcher was given, and clamped at both ends so a small heap still caches something and a
-     * large one does not decide it may hold half a gigabyte of thumbnails.
+     * Keep a useful decoded-thumbnail working set without allowing native bitmap memory
+     * to grow without bound. The limit scales with the configured heap, with a conservative
+     * floor and ceiling so smaller portable builds still reuse covers across navigation.
      */
     internal val budgetBytes: Long =
-        (Runtime.getRuntime().maxMemory() / 32).coerceIn(6L * 1024 * 1024, 8L * 1024 * 1024)
+        (Runtime.getRuntime().maxMemory() / 24).coerceIn(16L * 1024 * 1024, 32L * 1024 * 1024)
 
     private val artworkHttp by lazy {
         Http.imageClient.newBuilder()
@@ -59,7 +57,7 @@ internal object DesktopArtworkCache {
         owner.own("artwork") {
             SharedLoadCache<String, ImageBitmap>(owner.scope, budgetBytes,
                 sizeOf = { it.width.toLong() * it.height.toLong() * 4L },
-                maxConcurrentLoads = 12)
+                maxConcurrentLoads = 8)
         }
     }
 
@@ -71,28 +69,20 @@ internal object DesktopArtworkCache {
     suspend fun load(url: String?): ImageBitmap? {
         if (url.isNullOrBlank()) return null
         return images.value.load(url) {
-            var loaded: ImageBitmap? = null
-            for (attempt in 0 until ARTWORK_ATTEMPTS) {
-                if (attempt > 0) delay(ARTWORK_RETRY_BASE_MS * attempt)
-                loaded = try {
-                    val request = Request.Builder().url(url).build()
-                    artworkHttp.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) null
-                        else response.body?.bytes()?.decodeToImageBitmap()
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    null
+            try {
+                val request = Request.Builder().url(url).build()
+                artworkHttp.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) null
+                    else response.body?.bytes()?.decodeToImageBitmap()
                 }
-                if (loaded != null) break
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
             }
-            loaded
         }
     }
 
-    private const val ARTWORK_ATTEMPTS = 3
-    private const val ARTWORK_RETRY_BASE_MS = 400L
 }
 
 /** Artwork, fetched at the size the surface drawing it actually needs. */
@@ -159,5 +149,5 @@ fun DesktopArtwork(
     }
 }
 
-private const val ARTWORK_UI_RETRIES = 3
-private val ARTWORK_UI_RETRY_DELAYS_MS = longArrayOf(800L, 2_000L, 4_000L)
+private const val ARTWORK_UI_RETRIES = 2
+private val ARTWORK_UI_RETRY_DELAYS_MS = longArrayOf(350L, 900L)

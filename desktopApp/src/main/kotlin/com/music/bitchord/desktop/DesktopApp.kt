@@ -6148,6 +6148,7 @@ internal fun BitChordDesktopApp(
                             },
                             onOpenMenu = { song -> openMenu(song) },
                             onShelfItemClick = ::openShelfItem,
+                            onOpenShelfDestination = ::openShelfDestination,
                             // A channel subscription is the account's, so a guest is never shown
                             // the button.
                             onToggleSubscription = if (youtubeSignedIn) ::toggleSubscription else null,
@@ -7051,6 +7052,28 @@ internal fun DesktopTopBar(
 }
 
 @Composable
+private fun DesktopPlaylistDragHandle(
+    dragModifier: Modifier,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .background(DesktopTheme.palette.navSelectedSurface)
+            .then(dragModifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            DesktopIcons.Actions.DragHandle,
+            "Drag song to a playlist",
+            tint = DesktopSecondary,
+            modifier = Modifier.size(16.dp),
+        )
+    }
+}
+
+@Composable
 internal fun DesktopToolbarButton(
     onClick: () -> Unit,
     enabled: Boolean = true,
@@ -7232,13 +7255,23 @@ private fun DesktopSidebar(
                     onToggleCollapse()
                 }
                 Spacer(Modifier.weight(1f))
-            } else LazyColumn(
-                state = playlistNavState,
-                modifier = Modifier.fillMaxWidth().weight(1f).desktopTopScrollFade(playlistNavState),
-                contentPadding = PaddingValues(bottom = 8.dp),
-            ) {
+            } else {
+                var dragScrollDirection by remember { mutableStateOf(0) }
+                LaunchedEffect(dragScrollDirection) {
+                    while (dragScrollDirection != 0) {
+                        playlistNavState.scrollBy(dragScrollDirection * 8f)
+                        delay(16L)
+                    }
+                }
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    LazyColumn(
+                        state = playlistNavState,
+                        modifier = Modifier.fillMaxSize().desktopTopScrollFade(playlistNavState),
+                        contentPadding = PaddingValues(top = 20.dp, bottom = 20.dp),
+                    ) {
                 items(accountPlaylists, key = { "account:${it.browseId}" }) { playlist ->
                     var dropHovered by remember(playlist.browseId) { mutableStateOf(false) }
+                    var dropActive by remember(playlist.browseId) { mutableStateOf(false) }
                     DesktopSidebarItem(
                         DesktopIcons.Actions.PlaylistPlay,
                         playlist.title,
@@ -7246,12 +7279,15 @@ private fun DesktopSidebar(
                         modifier = Modifier.desktopSongDropTarget(
                             onDrop = { payload -> onDropAccountPlaylist(playlist, payload) },
                             onHoverChanged = { dropHovered = it },
+                            onDragActiveChanged = { dropActive = it },
                         ),
                         dropTargetHovered = dropHovered,
+                        dropTargetActive = dropActive || DesktopSongDragRegistry.isDragging,
                     ) { onOpenAccountPlaylist(playlist) }
                 }
                 items(localPlaylists, key = { "local:${it.id}" }) { playlist ->
                     var dropHovered by remember(playlist.id) { mutableStateOf(false) }
+                    var dropActive by remember(playlist.id) { mutableStateOf(false) }
                     DesktopSidebarItem(
                         DesktopIcons.Actions.PlaylistPlay,
                         playlist.title,
@@ -7259,8 +7295,10 @@ private fun DesktopSidebar(
                         modifier = Modifier.desktopSongDropTarget(
                             onDrop = { payload -> onDropLocalPlaylist(playlist, payload) },
                             onHoverChanged = { dropHovered = it },
+                            onDragActiveChanged = { dropActive = it },
                         ),
                         dropTargetHovered = dropHovered,
+                        dropTargetActive = dropActive || DesktopSongDragRegistry.isDragging,
                     ) { onOpenLocalPlaylist(playlist) }
                 }
                 if (accountPlaylists.isEmpty() && localPlaylists.isEmpty()) {
@@ -7272,6 +7310,16 @@ private fun DesktopSidebar(
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
+                }
+                    }
+                    Box(
+                        Modifier.align(Alignment.TopCenter).fillMaxWidth().height(20.dp)
+                            .desktopSongDragScrollEdgeTarget(-1) { dragScrollDirection = it },
+                    )
+                    Box(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(20.dp)
+                            .desktopSongDragScrollEdgeTarget(1) { dragScrollDirection = it },
+                    )
                 }
             }
             HorizontalDivider(color = desktopChromeDivider())
@@ -7337,6 +7385,7 @@ private fun DesktopSidebarItem(
     logo: org.jetbrains.compose.resources.DrawableResource? = null,
     modifier: Modifier = Modifier,
     dropTargetHovered: Boolean = false,
+    dropTargetActive: Boolean = false,
     onClick: () -> Unit,
 ) {
     val navShape = RoundedCornerShape(8.dp)
@@ -7390,12 +7439,13 @@ private fun DesktopSidebarItem(
             .background(
                 when {
                     dropTargetHovered -> DesktopTheme.palette.navAccent.copy(alpha = 0.22f)
+                    dropTargetActive -> DesktopTheme.palette.navAccent.copy(alpha = 0.055f)
                     selected -> DesktopTheme.palette.navSelectedSurface
                     else -> Color.Transparent
                 },
             )
             .then(
-                if (dropTargetHovered) Modifier.border(1.dp, DesktopTheme.palette.navAccent, navShape)
+                if (dropTargetActive) Modifier.border(1.35.dp, DesktopTheme.palette.navAccent.copy(alpha = 0.96f), navShape)
                 else selectedRim,
             )
             .desktopHoverFill(alpha = if (selected || dropTargetHovered) 0.035f else 0.075f)
@@ -7965,6 +8015,7 @@ private fun DesktopArtistPage(
     /** The ⋮ on a top song, or a right-click on it. */
     onOpenMenu: (Song) -> Unit,
     onShelfItemClick: (ShelfItem, String?) -> Unit,
+    onOpenShelfDestination: (HomeShelf) -> Unit,
     /** Null for a guest: a channel subscription is the account's. */
     onToggleSubscription: ((SubscriptionState) -> Unit)?,
     contentPadding: PaddingValues,
@@ -8101,6 +8152,13 @@ private fun DesktopArtistPage(
                                             },
                                             onPlaySong = { index -> onPlaySongs(top, index) },
                                             onOpenMenu = onOpenMenu,
+                                            onOpenTopSongs = artist.moreSongsBrowseId?.let { browseId ->
+                                                {
+                                                    onOpenShelfDestination(
+                                                        HomeShelf(title = "Top Songs", items = emptyList(), moreBrowseId = browseId),
+                                                    )
+                                                }
+                                            },
                                         )
                                     }
                                 }
@@ -8108,7 +8166,11 @@ private fun DesktopArtistPage(
                                 shelves.forEach { shelf ->
                                     item(key = "artist-shelf-${shelf.title}") {
                                         Box(Modifier.padding(top = 18.dp)) {
-                                            DesktopShelf(shelf, onItemClick = onShelfItemClick)
+                                            DesktopShelf(
+                                                shelf,
+                                                onItemClick = onShelfItemClick,
+                                                onOpenMore = onOpenShelfDestination,
+                                            )
                                         }
                                     }
                                 }
@@ -8674,6 +8736,7 @@ private fun DesktopArtistHighlights(
     onReleaseClick: (ShelfItem) -> Unit,
     onPlaySong: (Int) -> Unit,
     onOpenMenu: (Song) -> Unit,
+    onOpenTopSongs: (() -> Unit)? = null,
 ) {
     BoxWithConstraints(
         Modifier.fillMaxWidth().padding(
@@ -8699,6 +8762,7 @@ private fun DesktopArtistHighlights(
                     isPlaying = isPlaying,
                     onPlaySong = onPlaySong,
                     onOpenMenu = onOpenMenu,
+                    onOpenTopSongs = onOpenTopSongs,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -8718,6 +8782,7 @@ private fun DesktopArtistHighlights(
                         isPlaying = isPlaying,
                         onPlaySong = onPlaySong,
                         onOpenMenu = onOpenMenu,
+                        onOpenTopSongs = onOpenTopSongs,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -8798,11 +8863,19 @@ private fun DesktopArtistTopSongs(
     isPlaying: Boolean = false,
     onPlaySong: (Int) -> Unit,
     onOpenMenu: (Song) -> Unit,
+    onOpenTopSongs: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (songs.isEmpty()) return
     Column(modifier) {
-        SectionTitle("Top Songs", gutter = 0.dp)
+        SectionTitle(
+            "Top Songs",
+            gutter = 0.dp,
+            trailing = if (onOpenTopSongs != null) {
+                { TextButton(onClick = { onOpenTopSongs() }) { Text("View all") } }
+            } else null,
+            onClick = onOpenTopSongs,
+        )
         Spacer(Modifier.height(12.dp))
         BoxWithConstraints {
             val columnSpacing = DESKTOP_SHELF_SPACING
@@ -8817,7 +8890,10 @@ private fun DesktopArtistTopSongs(
                             val isCurrent = currentSong?.videoId == song.videoId
                             CompactTrackRow(
                                 title = song.title,
-                                subtitle = song.albumName?.takeIf(String::isNotBlank) ?: song.artist,
+                                subtitle = listOfNotNull(
+                                    song.albumName?.takeIf(String::isNotBlank) ?: song.artist.takeIf(String::isNotBlank),
+                                    song.viewCountText,
+                                ).joinToString(" · "),
                                 thumbnailUrl = song.thumbnailUrl,
                                 onClick = { onPlaySong(index) },
                                 onLongPress = { onOpenMenu(song) },
@@ -9525,7 +9601,6 @@ private fun DesktopLibrarySongContent(
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .then(LocalDesktopSongDragModifier.current(song))
                             .hoverable(artworkHoverInteraction)
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (selected) DesktopTheme.palette.navSelectedSurface else Color.Transparent)
@@ -9539,6 +9614,13 @@ private fun DesktopLibrarySongContent(
                                 hoverMode = ArtworkHoverMode.DARKEN_ONLY,
                                 hovered = artworkHovered,
                             )
+                            if (artworkHovered) {
+                                Box(
+                                    Modifier.align(Alignment.TopStart).padding(8.dp),
+                                ) {
+                                    DesktopPlaylistDragHandle(LocalDesktopSongDragModifier.current(song))
+                                }
+                            }
                             if (selectionToggle != null && (artworkHovered || selected)) {
                                 Box(
                                     Modifier
@@ -9551,7 +9633,12 @@ private fun DesktopLibrarySongContent(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (selected) {
-                                        Icon(DesktopIcons.Actions.CheckCircle, "Selected", tint = DesktopAccent, modifier = Modifier.size(18.dp))
+                                        Box(
+                                            Modifier.size(19.dp).clip(CircleShape).background(DesktopTheme.palette.navAccent),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(DesktopIcons.Actions.CheckCircle, "Selected", tint = Color.White, modifier = Modifier.size(16.dp))
+                                        }
                                     } else {
                                         Box(Modifier.size(16.dp).border(1.4.dp, Color.White.copy(alpha = 0.9f), CircleShape))
                                     }
@@ -10292,9 +10379,8 @@ private fun DesktopCollectionPage(
                     // Move the actions below the header at narrow window widths.
                     val stacked = compactCollectionHeader && maxWidth < 520.dp
                     val showPlaylistStatisticsBesideHeader =
-                        compactCollectionHeader && collection.type == BrowseType.PLAYLIST && maxWidth >= 1_100.dp
-                    val showPlaylistStatisticsBelowHeader =
-                        compactCollectionHeader && collection.type == BrowseType.PLAYLIST && !showPlaylistStatisticsBesideHeader
+                        compactCollectionHeader && collection.type == BrowseType.PLAYLIST &&
+                            shouldShowDesktopPlaylistStatistics(maxWidth.value)
                     val playlistStatisticsComplete = collection.continuation == null && !loadingMore
                     val artworkSize = when {
                         !compactCollectionHeader -> 286.dp
@@ -10755,13 +10841,6 @@ private fun DesktopCollectionPage(
                             }
                         }
                     }
-                    if (showPlaylistStatisticsBelowHeader) {
-                        DesktopPlaylistStatisticsSummary(
-                            songs = songs,
-                            isComplete = playlistStatisticsComplete,
-                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                        )
-                    }
                 }
             }
             if (searching && !reorderMode) {
@@ -11157,15 +11236,18 @@ private fun DesktopCollectionSongRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .then(if (reorderable) Modifier else dragModifier)
             .hoverable(rowHoverInteraction)
             .clip(RoundedCornerShape(6.dp))
             .background(
                 when {
-                    selected -> DesktopTheme.palette.navSelectedSurface.copy(alpha = 0.82f)
+                    selected -> DesktopTheme.palette.navAccent.copy(alpha = 0.18f)
                     striped -> DesktopForeground.copy(alpha = 0.04f)
                     else -> Color.Transparent
                 },
+            )
+            .then(
+                if (selected) Modifier.border(1.dp, DesktopTheme.palette.navAccent.copy(alpha = 0.52f), RoundedCornerShape(6.dp))
+                else Modifier,
             )
             .then(
                 if (reorderable) Modifier
@@ -11182,7 +11264,12 @@ private fun DesktopCollectionSongRow(
         if (!reorderable && onToggleSelection != null) {
             IconButton(onClick = onToggleSelection, modifier = Modifier.size(30.dp)) {
                 if (selected) {
-                    Icon(DesktopIcons.Actions.CheckCircle, "Selected", tint = DesktopAccent, modifier = Modifier.size(18.dp))
+                    Box(
+                        Modifier.size(19.dp).clip(CircleShape).background(DesktopTheme.palette.navAccent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(DesktopIcons.Actions.CheckCircle, "Selected", tint = Color.White, modifier = Modifier.size(16.dp))
+                    }
                 } else {
                     Canvas(Modifier.size(17.dp)) {
                         drawCircle(
@@ -11238,6 +11325,9 @@ private fun DesktopCollectionSongRow(
                     },
             )
             Spacer(Modifier.width(6.dp))
+        } else if (rowHovered) {
+            DesktopPlaylistDragHandle(dragModifier)
+            Spacer(Modifier.width(4.dp))
         }
         // No sleeve on an album's rows.
         if (collectionType != BrowseType.ALBUM) {
@@ -11271,7 +11361,7 @@ private fun DesktopCollectionSongRow(
             }
         }
         Text(
-            song.artist,
+            listOfNotNull(song.artist.takeIf(String::isNotBlank), song.viewCountText).joinToString(" · "),
             Modifier.weight(0.20f).padding(horizontal = 8.dp),
             color = DesktopSecondary,
             maxLines = 1,
@@ -11494,9 +11584,19 @@ private fun DesktopShelf(
     shelf: HomeShelf,
     onItemClick: (ShelfItem, String?) -> Unit,
     gutter: Dp = DesktopPageGutter,
+    onOpenMore: ((HomeShelf) -> Unit)? = null,
 ) {
     Column(Modifier.padding(bottom = DESKTOP_SECTION_BOTTOM_PADDING)) {
-        SectionTitle(shelf.title, shelf.subtitle, gutter)
+        val canOpenMore = shelf.moreBrowseId != null && onOpenMore != null
+        SectionTitle(
+            shelf.title,
+            shelf.subtitle,
+            gutter,
+            trailing = if (canOpenMore) {
+                { TextButton(onClick = { onOpenMore?.invoke(shelf) }) { Text("View all") } }
+            } else null,
+            onClick = if (canOpenMore) {{ onOpenMore?.invoke(shelf) }} else null,
+        )
         BoxWithConstraints {
             val squareWidth = desktopShelfCardWidth(maxWidth, gutter)
             val videoWidth = desktopVideoCardWidth(maxWidth, gutter)
@@ -11694,6 +11794,7 @@ internal fun DesktopShelfCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DesktopGlobalSongSelectionToolbar(
     selectedSongs: List<Song>,
@@ -11724,26 +11825,42 @@ private fun DesktopGlobalSongSelectionToolbar(
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.weight(1f),
         )
-        DesktopToolbarButton(onClick = onPlay, size = 34.dp) {
-            Icon(DesktopIcons.Player.Play, "Play selected songs", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+        DesktopSelectionToolbarButton("Play selected songs", onPlay) {
+            Icon(DesktopIcons.Player.Play, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
         }
-        DesktopToolbarButton(onClick = onPlayNext, size = 34.dp) {
-            Icon(DesktopIcons.Actions.PlayNext, "Play selected songs next", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+        DesktopSelectionToolbarButton("Play selected songs next", onPlayNext) {
+            Icon(DesktopIcons.Actions.PlayNext, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
         }
-        DesktopToolbarButton(onClick = onAddToQueue, size = 34.dp) {
-            Icon(DesktopIcons.Player.Queue, "Add selected songs to queue", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+        DesktopSelectionToolbarButton("Add selected songs to queue", onAddToQueue) {
+            Icon(DesktopIcons.Player.Queue, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
         }
-        DesktopToolbarButton(onClick = onAddToPlaylist, size = 34.dp) {
-            Icon(DesktopIcons.Actions.AddToPlaylist, "Add selected songs to a playlist", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+        DesktopSelectionToolbarButton("Add selected songs to a playlist", onAddToPlaylist) {
+            Icon(DesktopIcons.Actions.AddToPlaylist, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
         }
         if (canDownload) {
-            DesktopToolbarButton(onClick = onDownload, size = 34.dp) {
-                Icon(DesktopIcons.Actions.Download, "Download selected songs", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+            DesktopSelectionToolbarButton("Download selected songs", onDownload) {
+                Icon(DesktopIcons.Actions.Download, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
             }
         }
-        DesktopToolbarButton(onClick = onClear, size = 34.dp) {
-            Icon(DesktopIcons.Actions.Close, "Clear song selection", tint = DesktopForeground, modifier = Modifier.size(17.dp))
+        DesktopSelectionToolbarButton("Clear song selection", onClear) {
+            Icon(DesktopIcons.Actions.Close, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DesktopSelectionToolbarButton(
+    label: String,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) {
+        DesktopToolbarButton(onClick = onClick, size = 34.dp) { content() }
     }
 }
 
@@ -11783,14 +11900,14 @@ private fun DesktopSongRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .then(LocalDesktopSongDragModifier.current(song))
             .hoverable(rowHoverInteraction)
             .clip(RoundedCornerShape(10.dp))
             .background(
-                if (selected) DesktopTheme.palette.navSelectedSurface
+                if (selected) DesktopTheme.palette.navAccent.copy(alpha = 0.18f)
                 else if (DesktopTheme.isDark) DesktopGlass.copy(alpha = 0.38f)
                 else DesktopTheme.palette.cardInsetFill,
             )
+            .then(if (selected) Modifier.border(1.dp, DesktopTheme.palette.navAccent.copy(alpha = 0.52f), RoundedCornerShape(10.dp)) else Modifier)
             .then(selectionClick)
             .contextClick(onContextMenu?.let { handler -> { handler(song) } })
             .padding(horizontal = 10.dp, vertical = 7.dp),
@@ -11802,7 +11919,12 @@ private fun DesktopSongRow(
                 contentAlignment = Alignment.Center,
             ) {
                 if (selected) {
-                    Icon(DesktopIcons.Actions.CheckCircle, "Selected", tint = DesktopAccent, modifier = Modifier.size(18.dp))
+                    Box(
+                        Modifier.size(19.dp).clip(CircleShape).background(DesktopTheme.palette.navAccent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(DesktopIcons.Actions.CheckCircle, "Selected", tint = Color.White, modifier = Modifier.size(16.dp))
+                    }
                 } else {
                     Box(Modifier.size(16.dp).border(1.4.dp, DesktopSecondary, CircleShape))
                 }
@@ -11835,7 +11957,7 @@ private fun DesktopSongRow(
                 fontWeight = FontWeight.Medium,
                 color = if (song.isNowPlaying()) DesktopForeground else DesktopForeground.copy(alpha = 0.75f),
             )
-            Text(listOfNotNull(song.artist.takeIf(String::isNotBlank), song.durationText).joinToString(" · "), color = DesktopSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(song.artist.takeIf(String::isNotBlank), song.viewCountText, song.durationText).joinToString(" · "), color = DesktopSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         song.sourceQuality?.let { quality ->
             val badge = quality.uppercase().takeIf { value ->
@@ -11878,6 +12000,7 @@ private fun DesktopSongRow(
                 Icon(BitChordIcons.Plus, DesktopStrings["add_to_playlist", "Add to playlist"], tint = DesktopSecondary)
             }
         }
+        if (rowHovered) DesktopPlaylistDragHandle(LocalDesktopSongDragModifier.current(song))
         // The same menu every other surface opens, so a row on a list page offers what a row on
         // the player does; the row itself plays.
         menu?.invoke(song)
@@ -11924,8 +12047,13 @@ private fun SectionTitle(
     gutter: Dp = DesktopPageGutter,
     /** An action belonging to this heading, drawn at the far end of it. */
     trailing: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
 ) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = gutter), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = gutter)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             if (subtitle.isNotBlank()) Text(subtitle, color = DesktopSecondary, style = MaterialTheme.typography.bodyMedium)

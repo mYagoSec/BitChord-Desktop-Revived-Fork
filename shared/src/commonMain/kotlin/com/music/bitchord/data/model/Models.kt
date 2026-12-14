@@ -127,6 +127,8 @@ data class Song(
     val feedbackToken: String? = null,
     /** False when YouTube Music explicitly greys out this playlist entry as unavailable. */
     val isAvailable: Boolean = true,
+    /** A view count supplied by YouTube Music for chart/artist track rows, when present. */
+    val viewCountText: String? = null,
 ) {
     /** Legacy derived property: true if and only if [queueTier] is [QueueTier.AUTOPLAY]. */
     val fromAutoplay: Boolean get() = queueTier == QueueTier.AUTOPLAY

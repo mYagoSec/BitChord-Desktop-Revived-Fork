@@ -46,6 +46,12 @@ internal object DesktopSongDragRegistry {
     private const val MAX_PENDING = 128
     private val lock = Any()
     private val pending = LinkedHashMap<String, DesktopSongDragPayload>()
+    var isDragging by mutableStateOf(false)
+        private set
+
+    fun setDragging(active: Boolean) {
+        isDragging = active
+    }
 
     fun register(songs: List<Song>, source: DesktopPlaylistDragSource? = null): String {
         val token = UUID.randomUUID().toString()
@@ -90,6 +96,7 @@ internal fun Modifier.desktopSongDragSource(
     val currentSongs by rememberUpdatedState(songs)
     val currentSource by rememberUpdatedState(source)
     this.dragAndDropSource { offset ->
+        DesktopSongDragRegistry.setDragging(true)
         val payload = DesktopSongDragRegistry.register(currentSongs, currentSource)
         DragAndDropTransferData(
             transferable = DragAndDropTransferable(StringSelection(payload)),
@@ -99,7 +106,10 @@ internal fun Modifier.desktopSongDragSource(
                 listOf(DragAndDropTransferAction.Copy)
             },
             dragDecorationOffset = offset,
-            onTransferCompleted = { DesktopSongDragRegistry.discard(payload) },
+            onTransferCompleted = {
+                DesktopSongDragRegistry.discard(payload)
+                DesktopSongDragRegistry.setDragging(false)
+            },
         )
     }
 }
@@ -109,13 +119,15 @@ internal fun Modifier.desktopSongDragSource(
 internal fun Modifier.desktopSongDropTarget(
     onDrop: (DesktopSongDragPayload) -> Unit,
     onHoverChanged: (Boolean) -> Unit,
+    onDragActiveChanged: (Boolean) -> Unit = {},
 ): Modifier = composed {
     val currentOnDrop by rememberUpdatedState(onDrop)
     val currentOnHoverChanged by rememberUpdatedState(onHoverChanged)
+    val currentOnDragActiveChanged by rememberUpdatedState(onDragActiveChanged)
     val target = remember {
         object : DragAndDropTarget {
             override fun onStarted(event: DragAndDropEvent) {
-                currentOnHoverChanged(true)
+                currentOnDragActiveChanged(true)
             }
 
             override fun onEntered(event: DragAndDropEvent) {
@@ -128,10 +140,13 @@ internal fun Modifier.desktopSongDropTarget(
 
             override fun onEnded(event: DragAndDropEvent) {
                 currentOnHoverChanged(false)
+                currentOnDragActiveChanged(false)
+                DesktopSongDragRegistry.setDragging(false)
             }
 
             override fun onDrop(event: DragAndDropEvent): Boolean {
                 currentOnHoverChanged(false)
+                DesktopSongDragRegistry.setDragging(false)
                 val payload = DesktopSongDragRegistry.take(event.awtTransferable) ?: return false
                 if (payload.songs.isEmpty()) return false
                 currentOnDrop(payload)
@@ -146,7 +161,42 @@ internal fun Modifier.desktopSongDropTarget(
 }
 
 
+ 
+/** Auto-scroll edge target for the sidebar playlist list during a song drag. */
+@OptIn(ExperimentalComposeUiApi::class)
+internal fun Modifier.desktopSongDragScrollEdgeTarget(
+    direction: Int,
+    onDirectionChanged: (Int) -> Unit,
+): Modifier = composed {
+    val currentDirectionChanged by rememberUpdatedState(onDirectionChanged)
+    val target = remember(direction) {
+        object : DragAndDropTarget {
+            override fun onEntered(event: DragAndDropEvent) {
+                currentDirectionChanged(direction)
+            }
+
+            override fun onExited(event: DragAndDropEvent) {
+                currentDirectionChanged(0)
+            }
+
+            override fun onEnded(event: DragAndDropEvent) {
+                currentDirectionChanged(0)
+            }
+
+            override fun onDrop(event: DragAndDropEvent): Boolean {
+                currentDirectionChanged(0)
+                return false
+            }
+        }
+    }
+    this.dragAndDropTarget(
+        shouldStartDragAndDrop = { event -> DesktopSongDragRegistry.accepts(event.awtTransferable) },
+        target = target,
+    )
+}
+
 /** Row clicks select with Ctrl/Shift and play normally without modifiers. */
+
 internal fun Modifier.desktopSongSelectionClick(
     onPlay: () -> Unit,
     onSelect: (control: Boolean, shift: Boolean) -> Unit,

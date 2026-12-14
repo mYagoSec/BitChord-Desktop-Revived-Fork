@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.ShelfItem
+import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.ui.components.ArtworkHover
 import com.music.bitchord.ui.components.ArtworkHoverMode
@@ -322,6 +323,20 @@ private fun NewTrendingShelf(
             .padding(bottom = DESKTOP_SECTION_BOTTOM_PADDING),
     ) {
         NewSectionHeader(shelf, onOpenMore)
+        val trendingSongs = remember(shelf.items) {
+            shelf.items.mapNotNull { item ->
+                item.videoId?.let { videoId ->
+                    Song(
+                        videoId = videoId,
+                        title = item.title,
+                        artist = item.subtitle,
+                        thumbnailUrl = item.thumbnailUrl,
+                        isVideo = item.isVideo,
+                        isVideoOrigin = item.isVideo,
+                    )
+                }
+            }
+        }
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
@@ -348,6 +363,8 @@ private fun NewTrendingShelf(
                                 onClick = { onItemClick(item, shelf.title) },
                                 onLongPress = onItemLongPress?.let { callback -> { callback(item) } },
                                 showDivider = idx < columnItems.lastIndex,
+                                song = item.videoId?.let { id -> trendingSongs.firstOrNull { it.videoId == id } },
+                                selectionCandidates = trendingSongs,
                             )
                         }
                     }

@@ -91,6 +91,13 @@ class DesktopPlaylistStatisticsTest {
     }
 
     @Test
+    fun hidesPlaylistStatisticsUntilTheHeaderHasRoom() {
+        assertEquals(false, shouldShowDesktopPlaylistStatistics(1_279.9f))
+        assertEquals(true, shouldShowDesktopPlaylistStatistics(1_280f))
+        assertEquals(true, shouldShowDesktopPlaylistStatistics(1_500f))
+    }
+
+    @Test
     fun ignoresBlankIdsAndUnknownMetadata() {
         val songs = listOf(
             song("", "", albumName = ""),

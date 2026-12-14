@@ -5,6 +5,7 @@ import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.icons.SfStyleIcons
 
 import com.music.bitchord.ui.components.PlayingAccent
+import com.music.bitchord.ui.components.DesktopSongDragHandle
 
 
 import com.music.bitchord.ui.components.trackArtSize
@@ -814,9 +815,9 @@ private fun TopResultCard(
             .fillMaxWidth()
             .padding(top = 6.dp, bottom = 10.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.13f) else highlight)
+            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else highlight)
+            .then(if (selected) Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), RoundedCornerShape(12.dp)) else Modifier)
             .hoverable(interaction)
-            .then(LocalDesktopSongDragModifier.current(song))
             .longPressMenuClickable(
                 onClick = onPlay,
                 onLongClick = onLongPress,
@@ -860,13 +861,19 @@ private fun TopResultCard(
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (hovered) DesktopSongDragHandle(song)
             if (onSelectionToggle != null && (hovered || selected)) {
                 Box(
                     Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onSelectionToggle),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (selected) {
-                        Icon(SfStyleIcons.CheckCircle, "Selected", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        Box(
+                        Modifier.size(19.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(SfStyleIcons.CheckCircle, "Selected", tint = Color.White, modifier = Modifier.size(16.dp))
+                    }
                     } else {
                         Box(Modifier.size(16.dp).border(1.4.dp, MaterialTheme.colorScheme.onSurfaceVariant, CircleShape))
                     }
@@ -1088,7 +1095,6 @@ private fun TypeaheadSongRow(
         modifier = Modifier
             .fillMaxWidth()
             .hoverable(rowHoverInteraction)
-            .then(LocalDesktopSongDragModifier.current(song))
             .longPressMenuClickable(
                 onClick = onClick,
                 onLongClick = onLongPress,
@@ -1136,12 +1142,18 @@ private fun TypeaheadSongRow(
                 contentAlignment = Alignment.Center,
             ) {
                 if (selected) {
-                    Icon(SfStyleIcons.CheckCircle, "Selected", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Box(
+                        Modifier.size(19.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(SfStyleIcons.CheckCircle, "Selected", tint = Color.White, modifier = Modifier.size(16.dp))
+                    }
                 } else {
                     Box(Modifier.size(16.dp).border(1.4.dp, MaterialTheme.colorScheme.onSurfaceVariant, CircleShape))
                 }
             }
         }
+        if (rowHovered) DesktopSongDragHandle(song)
     }
 }
 
@@ -1282,6 +1294,11 @@ private fun BrowseRow(item: BrowseItem, onClick: () -> Unit, onLongPress: (() ->
         modifier = Modifier
             .fillMaxWidth()
             .hoverable(rowHoverInteraction)
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.20f) else Color.Transparent,
+                RoundedCornerShape(8.dp),
+            )
+            .then(if (selected) Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.48f), RoundedCornerShape(8.dp)) else Modifier)
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
             .contextClick(onLongPress)
             .padding(horizontal = desktopPageGutter(), vertical = 8.dp),

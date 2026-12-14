@@ -105,6 +105,7 @@ import com.music.bitchord.ui.components.HERO_CARD_RATIO
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.ArtworkHover
+import com.music.bitchord.ui.components.DesktopSongDragHandle
 import com.music.bitchord.ui.components.ArtworkHoverMode
 import com.music.bitchord.ui.components.RowMoreButton
 import com.music.bitchord.ui.components.PullToRefresh
@@ -669,12 +670,15 @@ fun CompactTrackRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(dragModifier)
                 .hoverable(rowHoverInteraction)
                 .background(
-                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)
+                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
                     else Color.Transparent,
                     RoundedCornerShape(7.dp),
+                )
+                .then(
+                    if (selected) Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.48f), RoundedCornerShape(7.dp))
+                    else Modifier,
                 )
                 .longPressMenuClickable(
                     onClick = onClick,
@@ -716,16 +720,21 @@ fun CompactTrackRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (rowHovered && song != null) {
+                DesktopSongDragHandle(song)
+            }
             if (selectionToggle != null && (rowHovered || selected)) {
                 Box(
-                    Modifier.size(34.dp).clip(CircleShape).clickable(onClick = selectionToggle),
+                    Modifier.size(30.dp).clip(CircleShape)
+                        .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                        .clickable(onClick = selectionToggle),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (selected) {
                         Icon(
                             SfStyleIcons.CheckCircle,
                             "Selected",
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = Color.White,
                             modifier = Modifier.size(18.dp),
                         )
                     } else {
@@ -738,10 +747,9 @@ fun CompactTrackRow(
                         )
                     }
                 }
-            } else if (onLongPress != null) {
-                // Compact rows are packed into 12dp-spaced columns on Home (and into
-                // multi-column lists on New). The button's 36dp hit/hover area
-                // must stay inside its own column instead of hanging 14dp into the next one.
+            }
+            if (onLongPress != null && (rowHovered || selected)) {
+                // Keep the context menu visible even while the selection affordance is shown.
                 RowMoreButton(
                     onClick = onLongPress,
                     outset = 0.dp,

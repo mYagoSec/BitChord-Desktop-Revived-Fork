@@ -102,4 +102,15 @@ class PlaylistAvailabilityParserTest {
         assertEquals("video-1", parsed.videoId)
         assertTrue(parsed.isAvailable)
     }
+    @Test
+    fun viewCountExtractionKeepsViewsSeparateFromPlaysAndTrackTotals() {
+        assertEquals(
+            "2.4M views",
+            InnertubeParser.parseTrackViewCount(listOf("Artist", "2.4M views", "3:18")),
+        )
+        assertEquals(null, InnertubeParser.parseTrackViewCount(listOf("Artist", "1.2M plays", "3:18")))
+        assertEquals(null, InnertubeParser.parseTrackViewCount(listOf("Artist", "12 songs", "3:18")))
+        assertEquals(null, InnertubeParser.parseTrackViewCount(listOf("50 Cent", "3:18")))
+    }
+
 }

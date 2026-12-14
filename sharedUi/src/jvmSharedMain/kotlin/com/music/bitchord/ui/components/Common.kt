@@ -125,6 +125,33 @@ import androidx.compose.ui.graphics.vector.ImageVector
  */
 val LocalDesktopSongDragModifier = compositionLocalOf<(Song) -> Modifier> { { Modifier } }
 
+/**
+ * Explicit drag affordance for desktop song rows. Keeping the native drag source
+ * on this small handle prevents an ordinary click on the row from starting a drag.
+ */
+@Composable
+fun DesktopSongDragHandle(
+    song: Song,
+    modifier: Modifier = Modifier,
+) {
+    if (!com.music.bitchord.ui.screens.LocalDesktopCompactHeadings.current) return
+    Box(
+        modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f))
+            .then(LocalDesktopSongDragModifier.current(song)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            SfStyleIcons.DragHandle,
+            contentDescription = "Drag song to a playlist",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp),
+        )
+    }
+}
+
 /** Desktop's multi-selection behavior, installed only by the Windows application. */
 data class DesktopSongSelectionHooks(
     val isSelected: (Song) -> Boolean,
@@ -1170,8 +1197,8 @@ fun PillTextField(
 /** Public list accent retained for Android and desktop callers. */
 val PlayingAccent = Color(0xFFFB4A62)
 
-private const val ARTWORK_MAX_RETRIES = 3
-private val ARTWORK_RETRY_DELAYS_MS = longArrayOf(800L, 2_000L, 4_000L)
+private const val ARTWORK_MAX_RETRIES = 2
+private val ARTWORK_RETRY_DELAYS_MS = longArrayOf(300L, 850L)
 
 /**
  * Bounded retry wrapper around Coil's [AsyncImage] so transient CDN/network

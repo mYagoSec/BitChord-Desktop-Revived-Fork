@@ -751,6 +751,7 @@ object InnertubeParser {
         val rowType = parts.firstOrNull { it.lowercase(Locale.ROOT) in TYPE_WORDS }?.lowercase(Locale.ROOT)
         // A track row on an album lists its play count where a search row
         // lists the artist, so a segment that reads as a tally is no credit.
+        val viewCountText = parseTrackViewCount(parts)
         val artist = parts.firstOrNull {
             !it.matches(DURATION) && it.lowercase(Locale.ROOT) !in TYPE_WORDS && !it.matches(TALLY)
         }
@@ -793,6 +794,7 @@ object InnertubeParser {
             // YouTube marks unavailable playlist entries explicitly; absence of the flag
             // means the row remains available (or the response doesn't provide a verdict).
             isAvailable = renderer.s("musicItemRendererDisplayPolicy") != "MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT",
+            viewCountText = viewCountText,
             // The row type word is the clean signal when present ("All" tab);
             // otherwise a music-video upload gives itself away with widescreen
             // art where a catalogue track has square album cover art.
@@ -1634,6 +1636,10 @@ object InnertubeParser {
             """hours?|minutes?|seconds?)\b.*""",
         RegexOption.IGNORE_CASE,
     )
+
+    /** Keep explicit view labels only; plays, likes and track totals are not view counts. */
+    internal fun parseTrackViewCount(parts: List<String>): String? =
+        parts.firstOrNull { it.matches(TALLY) && it.contains("views", ignoreCase = true) }
     /** Header words that mark a page as a release, whose rows share its credit. */
     private val RELEASE_WORDS = setOf("album", "single", "ep")
     private val HEADER_RENDERERS = listOf(

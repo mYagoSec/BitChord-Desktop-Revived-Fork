@@ -25,6 +25,11 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.durationMillis
 import java.util.Locale
 
+internal const val DESKTOP_PLAYLIST_STATS_MIN_WIDTH_DP = 1_280f
+
+internal fun shouldShowDesktopPlaylistStatistics(widthDp: Float): Boolean =
+    widthDp >= DESKTOP_PLAYLIST_STATS_MIN_WIDTH_DP
+
 internal data class DesktopPlaylistStatistics(
     val trackCount: Int,
     val uniqueTrackCount: Int,
@@ -97,7 +102,7 @@ internal fun buildDesktopPlaylistHeaderStatistics(songs: List<Song>): DesktopPla
 
 /**
  * Compact playlist metrics placed in the open right-hand space of the playlist header.
- * On narrower windows the same metrics wrap below the header instead of squeezing the title.
+ * The caller must hide this block when the remaining header width is insufficient.
  */
 @Composable
 internal fun DesktopPlaylistStatisticsSummary(
