@@ -14,7 +14,7 @@
 - **Snapshot date:** 2026-12-14
 - **Latest code commit validated by the Windows Portable ZIP workflow:** `40ad9596b89729e478538c6f2ca46c1b8ad42b74`.
 - A documentation-only handoff refresh was committed afterward at `c2ff0108e3ffaf6dec4629f6de8af249a02c4802`; it did not change application code.
-- **Current state:** the branch includes the UX/regression pass in `6d957ba` plus a follow-up fix in `62c0f57` that removes an accidental selection-style reference from non-song BrowseRow and applies selected-row styling to the Typeahead song row instead. Windows CI run #49362619865 is still running on parent code commit `6d957ba`; no ZIP for the latest HEAD `62c0f57` is confirmed yet. Manual Windows validation is pending.
+- **Current state:** the branch includes the UX/regression pass in `6d957ba` plus a follow-up fix in `62c0f57` that removes an accidental selection-style reference from non-song BrowseRow and applies selected-row styling to the Typeahead song row instead. Windows CI run [#49363321358](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49363321358) is running on follow-up code commit `62c0f57`; no ZIP for the latest HEAD `62c0f57` is confirmed yet. Manual Windows validation is pending.
 
 The integration branch is intentionally separate from `custom`. PR #11 is open and draft. **Do not merge it** until the Windows build is green, the user has tested the portable ZIP, and the accepted requirements have been reviewed. Do not modify the upstream repository.
 
@@ -32,10 +32,11 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 
 ### Latest Windows run — UX/regression pass (in progress)
 
-- **Workflow run:** [#49362619865](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49362619865)
-- **Commit tested:** `6d957bae57ab8d6602b04c9c104c85a3a1e2cf8e` (`fix(desktop): stabilize drag selection layout and artwork`).
-- **Snapshot status:** workflow started successfully; job setup and version validation passed. `Windows desktop tests` was in progress at the last check. Application build, Automix runtime/model verification, ZIP packaging, updater exercise, artifact upload and Windows CI conclusion are still pending.
+- **Workflow run:** [#49363321358](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49363321358)
+- **Commit tested:** `62c0f57a7e7ef688bc7757b2aaf540ea84b0605e` (`fix(search): keep selection styling on song rows only`), which includes the UX pass from parent `6d957ba` plus the BrowseRow/Typeahead styling correction.
+- **Snapshot status:** workflow started successfully; job setup, checkout, JDK/Gradle setup and version validation passed. `Windows desktop tests` was in progress at the last check. Application build, Automix runtime/model verification, ZIP packaging, updater exercise, artifact upload and Windows CI conclusion are still pending.
 - **Artifact:** none confirmed for this commit yet. Do not distribute the previous run's ZIP as if it contained these new fixes.
+- Earlier run [#49362619865](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49362619865), on parent `6d957ba`, was cancelled after the follow-up commit updated the PR. Use #49363321358 as the authoritative validation run for current app code.
 
 ### Most recent successful Windows portable run before this UX pass
  — cross-playlist move fix
@@ -151,9 +152,9 @@ Status labels:
 | Artist page section headings could not open full lists | SectionTitle now accepts click actions; artist shelves with YouTube `moreBrowseId` expose the heading and a “View all” action. Top Songs uses the artist page's official `moreSongsBrowseId`. | Open Albums, Singles & EPs, videos/live sections, and Top Songs; verify each opens its full list rather than a fabricated route. |
 | Top Songs lacked view counts | Added optional `Song.viewCountText`, parsed only when the subtitle has an explicit “views” tally; display is wired into Top Songs and collection rows. | Confirm counts appear only where YouTube supplies views; plays and track totals must not be mislabeled as views. |
 
-**Automated tests added/updated in this pass:** responsive-statistics width threshold; view-count parsing distinguishing `views` from `plays`/track totals; updated decoded-artwork and Coil cache-budget assertions. The current Windows Actions run is still pending, so none of these changes should yet be marked CI-green or manually validated.
+**Automated tests added/updated in this pass:** responsive-statistics width threshold; view-count parsing distinguishing `views` from `plays`/track totals; updated decoded-artwork and Coil cache-budget assertions. The current Windows Actions run #49363321358 is still pending, so none of these changes should yet be marked CI-green or manually validated.
 
-**Follow-up fix:** commit `62c0f57` removes the accidental `selected` reference from `BrowseRow` (which is a non-song artist/album/playlist result row) and puts the selected-row highlight on `TypeaheadSongRow`. This was caught during diff review before treating the first UX commit as complete. The in-progress run #49362619865 is for `6d957ba`, so this follow-up still requires its own Windows CI run.
+**Follow-up fix:** commit `62c0f57` removes the accidental `selected` reference from `BrowseRow` (which is a non-song artist/album/playlist result row) and puts the selected-row highlight on `TypeaheadSongRow`. This was caught during diff review before treating the first UX commit as complete. The follow-up is now being validated by run #49363321358 on `62c0f57`; the previous parent-only run #49362619865 was cancelled.
 ### Latest user clarification — playlist statistics placement (2026-12-13)
 
 - User clarified that playlist statistics must **not** open in a separate side panel and must **not** occupy the existing BitChord playback sidebar.
