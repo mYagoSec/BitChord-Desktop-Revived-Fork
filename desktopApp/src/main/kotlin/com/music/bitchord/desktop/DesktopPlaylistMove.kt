@@ -36,6 +36,95 @@ internal data class DesktopPlaylistMoveEndpointSnapshot(
     val afterLocalSnapshot: String? = null,
 )
 
+internal data class DesktopPlaylistMoveRestorePlan(
+    val targetOrder: List<String>?,
+    val missingTracks: List<DesktopPlaylistHistoryTrack>,
+)
+
+/**
+ * Accepts only the original remaining rows plus zero or more exact re-added
+ * occurrences from this move. This makes remote Undo retryable after a network
+ * response was lost part-way through restoring a source playlist.
+ */
+internal fun planAccountPlaylistMoveSourceRestore(
+    sourceBeforeOrder: List<String>,
+    sourceAfterOrder: List<String>,
+    sourceTracks: List<DesktopPlaylistHistoryTrack>,
+    currentSongs: List<Song>,
+): DesktopPlaylistMoveRestorePlan? {
+    val currentIds = currentSongs.map { it.setVideoId?.takeIf(String::isNotBlank) ?: return null }
+    if (currentIds.size != currentIds.distinct().size) return null
+    if (sourceBeforeOrder.any(String::isBlank) ||
+        sourceBeforeOrder.size != sourceBeforeOrder.distinct().size ||
+        sourceAfterOrder.any(String::isBlank) ||
+        sourceAfterOrder.size != sourceAfterOrder.distinct().size
+    ) return null
+    val movedIds = sourceTracks.map(DesktopPlaylistHistoryTrack::entryId)
+    if (movedIds.isEmpty() || movedIds.any(String::isBlank) ||
+        movedIds.size != movedIds.distinct().size ||
+        sourceTracks.any { it.videoId.isBlank() } ||
+        movedIds.any { it !in sourceBeforeOrder }
+    ) return null
+    if (sourceBeforeOrder.filterNot { it in movedIds.toSet() } != sourceAfterOrder) return null
+
+    val retainedSet = sourceAfterOrder.toSet()
+    if (currentIds.filter { it in retainedSet } != sourceAfterOrder) return null
+    val additions = currentSongs.filterNot { it.setVideoId in retainedSet }
+    val additionIds = additions.map { it.setVideoId.orEmpty() }
+    if (currentIds != sourceAfterOrder + additionIds) return null
+
+    val expectedCounts = sourceTracks.groupingBy(DesktopPlaylistHistoryTrack::videoId).eachCount()
+    val actualCounts = additions.groupingBy(Song::videoId).eachCount()
+    if (actualCounts.any { (videoId, count) -> count > expectedCounts.getOrDefault(videoId, 0) }) return null
+
+    val candidates = additions.groupBy(Song::videoId)
+        .mapValues { (_, songs) -> songs.map { it.setVideoId.orEmpty() }.toMutableList() }
+    val replacementIds = HashMap<String, String>()
+    val missing = mutableListOf<DesktopPlaylistHistoryTrack>()
+    sourceTracks.forEach { track ->
+        val replacement = candidates[track.videoId]?.removeFirstOrNull()
+        if (replacement == null) missing += track else replacementIds[track.entryId] = replacement
+    }
+    if (candidates.values.any { it.isNotEmpty() }) return null
+    val targetOrder = if (missing.isEmpty()) {
+        sourceBeforeOrder.map { oldId -> replacementIds[oldId] ?: oldId }
+            .takeIf { it.size == currentIds.size && it.size == it.distinct().size && it.toSet() == currentIds.toSet() }
+    } else null
+    return DesktopPlaylistMoveRestorePlan(targetOrder, missing)
+}
+
+/** Lists only the remaining destination entries that this move is allowed to remove. */
+internal fun planAccountPlaylistMoveDestinationRemoval(
+    destinationBeforeOrder: List<String>,
+    destinationAfterOrder: List<String>,
+    destinationTracks: List<DesktopPlaylistHistoryTrack>,
+    currentSongs: List<Song>,
+): List<Pair<String, String>>? {
+    val currentIds = currentSongs.map { it.setVideoId?.takeIf(String::isNotBlank) ?: return null }
+    if (currentIds.size != currentIds.distinct().size ||
+        destinationBeforeOrder.any(String::isBlank) ||
+        destinationBeforeOrder.size != destinationBeforeOrder.distinct().size
+    ) return null
+    val addedById = destinationTracks.associateBy(DesktopPlaylistHistoryTrack::entryId)
+    if (addedById.size != destinationTracks.size || destinationTracks.any { it.entryId.isBlank() || it.videoId.isBlank() }) return null
+    val addedIds = addedById.keys
+    if (addedIds.any { it in destinationBeforeOrder } ||
+        destinationAfterOrder.filterNot { it in addedIds } != destinationBeforeOrder ||
+        addedIds.any { it !in destinationAfterOrder }
+    ) return null
+    val retainedSet = destinationBeforeOrder.toSet()
+    if (currentIds.filter { it in retainedSet } != destinationBeforeOrder) return null
+    val remaining = currentSongs.filterNot { it.setVideoId in retainedSet }
+    if (remaining.any { song ->
+            val id = song.setVideoId ?: return@any true
+            addedById[id]?.videoId != song.videoId
+        }
+    ) return null
+    val expectedRemaining = destinationAfterOrder.filter { it in currentIds.toSet() }
+    if (currentIds != expectedRemaining) return null
+    return remaining.map { it.setVideoId.orEmpty() to it.videoId }
+}
+
 /**
  * Maps every dragged Song back to the exact playlist occurrence that supplied it.
  * Account playlists use YouTube's stable set-video IDs; local playlists use their

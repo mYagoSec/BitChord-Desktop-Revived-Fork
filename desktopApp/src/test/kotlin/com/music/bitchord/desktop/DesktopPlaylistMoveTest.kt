@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class DesktopPlaylistMoveTest {
     private fun song(videoId: String, title: String, entryId: String? = null) = Song(
@@ -56,6 +57,75 @@ class DesktopPlaylistMoveTest {
 
         assertNull(resolveAccountPlaylistMoveEntries(source, emptyList()))
         assertNull(resolveAccountPlaylistMoveEntries(source, listOf(song("different-video", "Track", "entry-one"))))
+    }
+
+    @Test
+    fun accountMoveUndoPlanRecognizesPartialSourceRestoration() {
+        val sourceTracks = listOf(
+            DesktopPlaylistHistoryTrack("old-a", "same-video"),
+            DesktopPlaylistHistoryTrack("old-b", "other-video"),
+        )
+        val current = listOf(
+            song("keep-video", "Keep", "keep-id"),
+            song("same-video", "Same", "new-a"),
+        )
+
+        val plan = planAccountPlaylistMoveSourceRestore(
+            sourceBeforeOrder = listOf("keep-id", "old-a", "old-b"),
+            sourceAfterOrder = listOf("keep-id"),
+            sourceTracks = sourceTracks,
+            currentSongs = current,
+        )
+
+        assertNotNull(plan)
+        assertNull(plan.targetOrder)
+        assertEquals(listOf("old-b"), plan.missingTracks.map { it.entryId })
+    }
+
+    @Test
+    fun accountMoveUndoPlanRejectsConcurrentSourceRowsAndOrderChanges() {
+        val tracks = listOf(DesktopPlaylistHistoryTrack("old-a", "video-a"))
+        assertNull(
+            planAccountPlaylistMoveSourceRestore(
+                listOf("keep", "old-a"),
+                listOf("keep"),
+                tracks,
+                listOf(song("keep-video", "Keep", "keep"), song("other", "Other", "other-id")),
+            ),
+        )
+        assertNull(
+            planAccountPlaylistMoveSourceRestore(
+                listOf("keep", "old-a"),
+                listOf("keep"),
+                tracks,
+                listOf(song("video-a", "Moved", "new-a"), song("keep-video", "Keep", "keep")),
+            ),
+        )
+    }
+
+    @Test
+    fun accountMoveDestinationPlanRemovesOnlyTheRemainingMovedEntries() {
+        val pairs = planAccountPlaylistMoveDestinationRemoval(
+            destinationBeforeOrder = listOf("keep"),
+            destinationAfterOrder = listOf("keep", "added-a", "added-b"),
+            destinationTracks = listOf(
+                DesktopPlaylistHistoryTrack("added-a", "same-video"),
+                DesktopPlaylistHistoryTrack("added-b", "same-video"),
+            ),
+            currentSongs = listOf(
+                song("keep-video", "Keep", "keep"),
+                song("same-video", "Moved", "added-b"),
+            ),
+        )
+        assertEquals(listOf("added-b" to "same-video"), pairs)
+        assertNull(
+            planAccountPlaylistMoveDestinationRemoval(
+                listOf("keep"),
+                listOf("keep", "added-a"),
+                listOf(DesktopPlaylistHistoryTrack("added-a", "same-video")),
+                listOf(song("other-video", "Other", "unknown-id")),
+            ),
+        )
     }
 
     @Test
