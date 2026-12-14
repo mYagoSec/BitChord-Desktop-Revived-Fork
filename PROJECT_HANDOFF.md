@@ -14,7 +14,7 @@
 - **Snapshot date:** 2026-12-14
 - **Latest code commit validated by the Windows Portable ZIP workflow:** `40ad9596b89729e478538c6f2ca46c1b8ad42b74`.
 - A documentation-only handoff refresh was committed afterward at `c2ff0108e3ffaf6dec4629f6de8af249a02c4802`; it did not change application code.
-- **Current state:** cross-playlist drag-and-drop move handling is implemented, including the suspend-call correction. Windows Portable ZIP CI is green and the artifact was produced; manual validation in the user's Windows environment is pending.
+- **Current state:** the branch now includes a focused UX/regression pass for song drag handles, selection feedback, responsive playlist statistics, sidebar drag auto-scroll/highlighting, artist section navigation, and artwork caching. Windows CI for this commit is running; no ZIP from this commit is confirmed yet. Manual Windows validation is pending.
 
 The integration branch is intentionally separate from `custom`. PR #11 is open and draft. **Do not merge it** until the Windows build is green, the user has tested the portable ZIP, and the accepted requirements have been reviewed. Do not modify the upstream repository.
 
@@ -30,7 +30,15 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 
 ## 3. Current build / CI state — highest priority
 
-### Latest successful Windows portable run — cross-playlist move fix
+### Latest Windows run — UX/regression pass (in progress)
+
+- **Workflow run:** [#49362619865](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49362619865)
+- **Commit tested:** `6d957bae57ab8d6602b04c9c104c85a3a1e2cf8e` (`fix(desktop): stabilize drag selection layout and artwork`).
+- **Snapshot status:** workflow started successfully; job setup and version validation passed. `Windows desktop tests` was in progress at the last check. Application build, Automix runtime/model verification, ZIP packaging, updater exercise, artifact upload and Windows CI conclusion are still pending.
+- **Artifact:** none confirmed for this commit yet. Do not distribute the previous run's ZIP as if it contained these new fixes.
+
+### Most recent successful Windows portable run before this UX pass
+ — cross-playlist move fix
 
 - **Workflow run:** [#49206358826](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49206358826)
 - **Commit tested:** `40ad9596b89729e478538c6f2ca46c1b8ad42b74` (`fix(desktop): run account source removal asynchronously`).
@@ -129,6 +137,21 @@ Status labels:
 | Optional playlist statistics | Implemented; CI green | Compact summary sits on the **right side of the playlist header**, in the empty space beside the title/actions area. It does not occupy the existing Now Playing / Lyrics / Artist / Credits / Queue sidebar. Lightweight counts update as pages load; expensive duplicate scans are not run for the header. Manual validation is pending. |
 | Improved playlist search | Partial | Local filtering by title/artist/album exists for currently loaded songs. Search should be reviewed for very large playlists and whether the user's expected results include pages that have not yet loaded. |
 
+### User-reported UX regressions and current fix status (2026-12-14)
+
+| Report | Change in commit `6d957ba` | Validation still required |
+|---|---|---|
+| Clicking a song could accidentally start dragging | Native drag source was removed from full clickable song rows/cards in CompactTrackRow, search result rows, collection rows, and desktop song rows. A small explicit drag handle now owns the source. | Confirm normal click always plays/selects and dragging still works from the handle on Home, New/Trending, artist, album, playlist and search surfaces. |
+| Trending/New rows could not be dragged or selected | New/Trending now builds the Song snapshots and selection candidates needed by CompactTrackRow. | Test selection and drag from the Trending shelf to account/local playlist targets. |
+| Artist Top Songs ellipsis disappeared when selection affordance appeared | CompactTrackRow renders the selection toggle and context-menu action independently; it no longer swaps one for the other. | Hover Top Songs and verify both menu and selection indicator remain accessible. |
+| Selected check was hard to see or appeared delayed | Selected rows now receive an accent-tinted background/border; selected circles are filled; the toolbar icons have hover descriptions. | Select/deselect quickly across different surfaces and verify the check, row tint and count all update together with no stale check. |
+| Playlist header stats overlapped at narrow widths | Statistics are now hidden below a 1,280 dp available-width threshold; the below-header fallback was removed. A threshold unit test was added. | Resize the Windows window across the threshold and verify the title/actions never overlap. |
+| Sidebar drag targets lost outlines and the sidebar could not scroll during drag | Drag activity is tracked globally so every playlist stays outlined; hovered target retains its own fill. Top/bottom edge targets auto-scroll the sidebar during a valid song drag. | Drag toward playlists below the fold; verify scrolling works and only the hovered row receives hover fill. |
+| Artwork loaded slowly or disappeared after navigation | Decoded artwork cache increased from 6–8 MiB to a 16–32 MiB heap-scaled bound; concurrent decoded loads reduced from 12 to 8; Coil memory/disk budgets increased to 32/192 MiB; retry layers were reduced to avoid long stacked waits. | Revisit artist/album/playlist pages and verify covers remain present, load promptly, and recover from transient misses. Network/CDN behavior still needs real Windows validation. |
+| Artist page section headings could not open full lists | SectionTitle now accepts click actions; artist shelves with YouTube `moreBrowseId` expose the heading and a “View all” action. Top Songs uses the artist page's official `moreSongsBrowseId`. | Open Albums, Singles & EPs, videos/live sections, and Top Songs; verify each opens its full list rather than a fabricated route. |
+| Top Songs lacked view counts | Added optional `Song.viewCountText`, parsed only when the subtitle has an explicit “views” tally; display is wired into Top Songs and collection rows. | Confirm counts appear only where YouTube supplies views; plays and track totals must not be mislabeled as views. |
+
+**Automated tests added/updated in this pass:** responsive-statistics width threshold; view-count parsing distinguishing `views` from `plays`/track totals; updated decoded-artwork and Coil cache-budget assertions. The current Windows Actions run is still pending, so none of these changes should yet be marked CI-green or manually validated.
 ### Latest user clarification — playlist statistics placement (2026-12-13)
 
 - User clarified that playlist statistics must **not** open in a separate side panel and must **not** occupy the existing BitChord playback sidebar.
@@ -196,18 +219,19 @@ Do not invent extra feature scope while finishing the approved list.
 
 ## 8. Recommended execution order
 
-1. **Manual validation of the current Windows portable ZIP** from run [#49206358826](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49206358826). Start with cross-playlist drag/drop moves (local-to-local, account-to-account, account-to-local), duplicate tracks, source/destination refresh, stale-source conflicts and failure messaging. Also validate the already CI-green playlist statistics placement, scrollbar track-click, playlist history/Undo notice and JSON restore/reopen.
-2. After move behavior is validated, implement **unified cross-playlist Undo** so a move can be reverted as one operation across both source and destination. Cover every supported source/destination combination, duplicate entries, ordering, concurrency and partial-failure recovery with focused tests; then run Windows Portable ZIP CI.
-3. Implement unavailable-track **replacement candidates and a user-confirmed replace flow**. Keep removal available and avoid silently replacing tracks. Add parser/UI/state regression tests and run Windows CI.
-4. Review and complete playlist search semantics for very large playlists, including whether search should include not-yet-loaded pages. Remote YouTube Music playlist reconstruction remains separate from local JSON restore.
-5. Complete approved visual work: selectable app-wide and playlist-header ambience modes, remaining playlist-header and color-transition polish, album-cover hover effects, multi-selection action-bar polish, notification and scrollbar refinements. Investigate cover editing/sync feasibility against existing authentication/API permissions before implementation; do not claim sync works without real-account validation.
-6. Profile and complete approved performance work: reduce large-playlist recalculation, improve cover caching/decode reuse, pause Canvas work while hidden/minimized where safe, manage background tasks, add accessible CPU/RAM/cache diagnostics, and modularize `DesktopApp.kt` incrementally. Preserve audio and image quality and measure changes.
-7. Produce a final Windows portable ZIP after the above implementation work and CI passes. Run the complete manual regression checklist: Discord Rich Presence, Windows SMTC seek, Island compatibility, playlist loading/sorting/reordering/removal, multi-selection, drag/drop and unified Undo, export/import, history, unavailable-track replacement, search, and long playlists.
-8. Only after current CI and user validation, review PR #11 and merge into `custom` **only with the user's explicit approval**. Keep the PR draft and never modify upstream.
+1. **Resolve Windows CI for UX commit `6d957bae57ab8d6602b04c9c104c85a3a1e2cf8e`**. Fix any compile/test failure before adding further changes. Do not claim a new ZIP until its exact run has passed and uploaded an artifact.
+2. Manually test that new portable ZIP on Windows: click-to-play vs explicit drag handle; New/Trending selection and drag; Top Songs menu plus selection indicator; selected row/check/toolbar tooltip feedback; playlist-statistics hide/show while resizing; persistent red outlines, hover fill and sidebar auto-scroll; cover loading after navigating away/back; clickable artist headings and official “View all” destinations; and actual view-count labels.
+3. After the user validates move behavior, implement **unified cross-playlist Undo** so a move reverts both source and destination as one conflict-aware operation. Cover local↔local, account↔account, account↔local, duplicate entries, order, concurrency and partial-failure recovery with focused tests; then run Windows CI.
+4. Implement unavailable-track replacement candidates and a manual user-confirmed replacement flow. Keep removal available and do not silently replace tracks. Add parser/UI/state tests and run Windows CI.
+5. Review search semantics for very large playlists, including not-yet-loaded pages. Remote YouTube Music playlist reconstruction remains separate from local JSON restore.
+6. Finish approved visual work: selectable app-wide and playlist-header ambience modes, remaining color transitions, cover hover effects, multi-selection action bar polish and remaining notification/scrollbar refinements. Investigate cover sync feasibility against current API permissions before coding it.
+7. Profile remaining performance work: large-playlist recalculation, cover caching/decode reuse, pausing Canvas while hidden/minimized, background task management, CPU/RAM/cache diagnostics, and incremental `DesktopApp.kt` modularization. Preserve audio/image quality and measure changes.
+8. Produce and manually validate a final Windows portable ZIP after implementation/CI passes. Run full regression checklist: Discord Rich Presence, Windows SMTC seek, Island, playlist loading/sorting/reorder/removal, multi-selection, drag/drop and unified Undo, JSON/CSV export/import, history, unavailable-track replacement, search and very long playlists.
+9. Only after current CI and user validation, review PR #11 and merge into `custom` **only with the user's explicit approval**. Keep the PR draft and never modify upstream.
 
-Already implemented and Windows CI-green (manual validation still pending): playlist statistics in the requested header position, scrollbar track-click paging, large-playlist search-status messaging for loaded items, local BitChord JSON restore, and playlist-history Undo feedback for rename/reorder/add/remove. Do not redo these features; validate them and address only concrete issues.
+Already implemented and Windows CI-green on earlier commits (manual validation still pending): playlist statistics in the requested header position, scrollbar track-click paging, large-playlist search-status messaging for loaded items, local BitChord JSON restore, and playlist-history Undo feedback for rename/reorder/add/remove. The current UX pass modifies some of these and therefore requires a new successful build plus manual checks.
 
-Keep work incremental. If an intermediate feature is ready but the overall build is currently red, first resolve the build failure rather than layering new unrelated changes on top.
+Keep work incremental. Resolve a red build before layering unrelated work.
 ## 9. How to resume in a new ChatGPT chat
 
 The user can start the next chat with:
