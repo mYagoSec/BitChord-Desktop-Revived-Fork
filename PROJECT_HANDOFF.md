@@ -14,7 +14,7 @@
 - **Snapshot date:** 2026-12-14
 - **Latest code commit validated by the Windows Portable ZIP workflow:** `40ad9596b89729e478538c6f2ca46c1b8ad42b74`.
 - A documentation-only handoff refresh was committed afterward at `c2ff0108e3ffaf6dec4629f6de8af249a02c4802`; it did not change application code.
-- **Current state:** the branch now includes a focused UX/regression pass for song drag handles, selection feedback, responsive playlist statistics, sidebar drag auto-scroll/highlighting, artist section navigation, and artwork caching. Windows CI for this commit is running; no ZIP from this commit is confirmed yet. Manual Windows validation is pending.
+- **Current state:** the branch includes the UX/regression pass in `6d957ba` plus a follow-up fix in `62c0f57` that removes an accidental selection-style reference from non-song BrowseRow and applies selected-row styling to the Typeahead song row instead. Windows CI run #49362619865 is still running on parent code commit `6d957ba`; no ZIP for the latest HEAD `62c0f57` is confirmed yet. Manual Windows validation is pending.
 
 The integration branch is intentionally separate from `custom`. PR #11 is open and draft. **Do not merge it** until the Windows build is green, the user has tested the portable ZIP, and the accepted requirements have been reviewed. Do not modify the upstream repository.
 
@@ -152,6 +152,8 @@ Status labels:
 | Top Songs lacked view counts | Added optional `Song.viewCountText`, parsed only when the subtitle has an explicit “views” tally; display is wired into Top Songs and collection rows. | Confirm counts appear only where YouTube supplies views; plays and track totals must not be mislabeled as views. |
 
 **Automated tests added/updated in this pass:** responsive-statistics width threshold; view-count parsing distinguishing `views` from `plays`/track totals; updated decoded-artwork and Coil cache-budget assertions. The current Windows Actions run is still pending, so none of these changes should yet be marked CI-green or manually validated.
+
+**Follow-up fix:** commit `62c0f57` removes the accidental `selected` reference from `BrowseRow` (which is a non-song artist/album/playlist result row) and puts the selected-row highlight on `TypeaheadSongRow`. This was caught during diff review before treating the first UX commit as complete. The in-progress run #49362619865 is for `6d957ba`, so this follow-up still requires its own Windows CI run.
 ### Latest user clarification — playlist statistics placement (2026-12-13)
 
 - User clarified that playlist statistics must **not** open in a separate side panel and must **not** occupy the existing BitChord playback sidebar.
