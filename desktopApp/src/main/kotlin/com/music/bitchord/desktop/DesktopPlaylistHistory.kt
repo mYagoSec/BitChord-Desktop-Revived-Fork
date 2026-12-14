@@ -319,7 +319,9 @@ internal class DesktopPlaylistHistoryStore(private val file: Path) {
                     validOrder(source.destinationAfterOrder) &&
                     validTrackSnapshots(source.destinationTracks) &&
                     added.none { it in source.destinationBeforeOrder } &&
-                    source.destinationAfterOrder.filterNot { it in added } == source.destinationBeforeOrder
+                    added.all { it in source.destinationAfterOrder } &&
+                    source.destinationAfterOrder.toSet() == source.destinationBeforeOrder.toSet() + added.toSet() &&
+                    source.destinationAfterOrder.filterNot { it in added.toSet() } == source.destinationBeforeOrder
             }
             DesktopPlaylistHistoryEndpointKind.LOCAL ->
                 !source.destinationBeforeSnapshot.isNullOrBlank() &&

@@ -2241,7 +2241,7 @@ internal fun BitChordDesktopApp(
                         beforeOrder = beforeOrder,
                         afterOrder = afterOrder,
                     ).onFailure { failure ->
-                        DesktopTrackLog.log("playlist history: could not record moved source tracks: \${failure.message}")
+                        DesktopTrackLog.log("playlist history: could not record moved source tracks: ${failure.message}")
                     }
                 } else if (afterOrder != beforeOrder.filterNot { it in removedIds }) {
                     DesktopTrackLog.log("playlist history: source tracks were removed, but the remaining order changed concurrently; skipped the move's removal history record")
@@ -2371,7 +2371,7 @@ internal fun BitChordDesktopApp(
         val source = payload.source
         if (droppedSongs.isEmpty()) return
         if (source?.kind == DesktopPlaylistDragSourceKind.ACCOUNT && source.playlistId == destinationId) {
-            DesktopPlayerHost.showMessage("Those tracks are already in \${playlist.title}")
+            DesktopPlayerHost.showMessage("Those tracks are already in ${playlist.title}")
             return
         }
         val videoIds = droppedSongs.map(Song::videoId).filter(DesktopSearchClient::isVideoId)
@@ -2382,8 +2382,8 @@ internal fun BitChordDesktopApp(
         if (deferUntilLibraryRestored { addSongsToAccountPlaylist(playlist, payload) }) return
         val canMove = source != null && videoIds.size == droppedSongs.size
         DesktopPlayerHost.showMessage(
-            if (canMove) "Moving \${videoIds.size} songs to \${playlist.title}…"
-            else "Adding \${videoIds.size} songs to \${playlist.title}…",
+            if (canMove) "Moving ${videoIds.size} songs to ${playlist.title}…"
+            else "Adding ${videoIds.size} songs to ${playlist.title}…",
         )
         scope.launch {
             if (!canMove || source == null) {
@@ -2395,10 +2395,10 @@ internal fun BitChordDesktopApp(
                     closePlaylistDialogs()
                     DesktopSongSelection.clear()
                     libraryStale = true
-                    DesktopPlayerHost.showMessage("Added \${videoIds.size} songs to \${playlist.title}")
+                    DesktopPlayerHost.showMessage("Added ${videoIds.size} songs to ${playlist.title}")
                 }.onFailure { failure ->
-                    DesktopTrackLog.log("playlist: drag-add failed for $browseId: \${failure.message}")
-                    DesktopPlayerHost.showMessage(failure.message ?: "Could not add to \${playlist.title}")
+                    DesktopTrackLog.log("playlist: drag-add failed for $browseId: ${failure.message}")
+                    DesktopPlayerHost.showMessage(failure.message ?: "Could not add to ${playlist.title}")
                 }
                 return@launch
             }
@@ -2406,15 +2406,15 @@ internal fun BitChordDesktopApp(
             val destinationResult = addToAccountPlaylistForMove(destinationId, playlist.title, droppedSongs)
             if (destinationResult.isFailure) {
                 val failure = destinationResult.exceptionOrNull()
-                DesktopTrackLog.log("playlist: move destination failed for $browseId: \${failure?.message}")
-                DesktopPlayerHost.showMessage(failure?.message ?: "Could not add to \${playlist.title}")
+                DesktopTrackLog.log("playlist: move destination failed for $browseId: ${failure?.message}")
+                DesktopPlayerHost.showMessage(failure?.message ?: "Could not add to ${playlist.title}")
                 return@launch
             }
             val destinationSnapshot = destinationResult.getOrThrow()
             val sourceResult = removeDraggedSongsFromSource(source, recordHistory = false)
             if (sourceResult.isFailure) {
                 val failure = sourceResult.exceptionOrNull()
-                DesktopTrackLog.log("playlist move: destination updated but source removal failed: \${failure?.message}")
+                DesktopTrackLog.log("playlist move: destination updated but source removal failed: ${failure?.message}")
                 DesktopPlaylistHistory.recordAdded(
                     playlistId = destinationSnapshot.playlistId,
                     playlistTitle = destinationSnapshot.playlistTitle,
@@ -2423,17 +2423,17 @@ internal fun BitChordDesktopApp(
                     afterOrder = destinationSnapshot.afterOrder,
                 )
                 DesktopPlayerHost.showMessage(
-                    "Added \${videoIds.size} songs to \${playlist.title}, but could not remove them from \${source.playlistTitle}. They remain in both playlists.",
+                    "Added ${videoIds.size} songs to ${playlist.title}, but could not remove them from ${source.playlistTitle}. They remain in both playlists.",
                 )
                 return@launch
             }
             recordCompletedPlaylistMove(sourceResult.getOrThrow(), destinationSnapshot, droppedSongs)
                 .onFailure { failure ->
-                    DesktopTrackLog.log("playlist move: could not record the completed move: \${failure.message}")
+                    DesktopTrackLog.log("playlist move: could not record the completed move: ${failure.message}")
                 }
             DesktopSongSelection.clear()
             DesktopPlayerHost.showMessage(
-                "Moved \${videoIds.size} songs from \${source.playlistTitle} to \${playlist.title}. Undo is available in either playlist.",
+                "Moved ${videoIds.size} songs from ${source.playlistTitle} to ${playlist.title}. Undo is available in either playlist.",
             )
         }
     }
@@ -2445,7 +2445,7 @@ internal fun BitChordDesktopApp(
         val source = payload.source
         if (droppedSongs.isEmpty()) return
         if (source?.kind == DesktopPlaylistDragSourceKind.LOCAL && source.playlistId == playlist.id) {
-            DesktopPlayerHost.showMessage("Those tracks are already in \${playlist.title}")
+            DesktopPlayerHost.showMessage("Those tracks are already in ${playlist.title}")
             return
         }
         if (deferUntilLibraryRestored { addSongsToLocalPlaylist(playlist, payload) }) return
@@ -2466,8 +2466,8 @@ internal fun BitChordDesktopApp(
             val afterDestination = updated.firstOrNull { it.id == playlist.id } ?: return
             runCatching { persistence.savePlaylists(updated) }
                 .onFailure { failure ->
-                    DesktopTrackLog.log("playlist move: local transaction failed: \${failure.message}")
-                    DesktopPlayerHost.showMessage("Could not save the playlist move: \${failure.message ?: "storage error"}")
+                    DesktopTrackLog.log("playlist move: local transaction failed: ${failure.message}")
+                    DesktopPlayerHost.showMessage("Could not save the playlist move: ${failure.message ?: "storage error"}")
                 }
                 .onSuccess {
                     playlists = updated
@@ -2502,10 +2502,10 @@ internal fun BitChordDesktopApp(
                     )
                     recordCompletedPlaylistMove(sourceSnapshot, destinationSnapshot, droppedSongs)
                         .onFailure { failure ->
-                            DesktopTrackLog.log("playlist move: could not record local move: \${failure.message}")
+                            DesktopTrackLog.log("playlist move: could not record local move: ${failure.message}")
                         }
                     DesktopPlayerHost.showMessage(
-                        "Moved \${droppedSongs.size} songs from \${source.playlistTitle} to \${playlist.title}. Undo is available in either playlist.",
+                        "Moved ${droppedSongs.size} songs from ${source.playlistTitle} to ${playlist.title}. Undo is available in either playlist.",
                     )
                 }
             return
@@ -2522,7 +2522,7 @@ internal fun BitChordDesktopApp(
         }
         val saved = runCatching { persistence.savePlaylists(updatedPlaylists) }
         if (saved.isFailure) {
-            DesktopPlayerHost.showMessage("Could not save tracks to \${playlist.title}: \${saved.exceptionOrNull()?.message ?: "storage error"}")
+            DesktopPlayerHost.showMessage("Could not save tracks to ${playlist.title}: ${saved.exceptionOrNull()?.message ?: "storage error"}")
             return
         }
         playlists = updatedPlaylists
@@ -2544,20 +2544,20 @@ internal fun BitChordDesktopApp(
                     val reason = sourceResult.exceptionOrNull()?.message ?: "the source could not be verified"
                     DesktopTrackLog.log("playlist move: local destination saved but account source removal failed: $reason")
                     DesktopPlayerHost.showMessage(
-                        "Added \${droppedSongs.size} songs to \${playlist.title}, but could not remove them from \${source.playlistTitle}. They remain in both playlists.",
+                        "Added ${droppedSongs.size} songs to ${playlist.title}, but could not remove them from ${source.playlistTitle}. They remain in both playlists.",
                     )
                 } else {
                     recordCompletedPlaylistMove(sourceResult.getOrThrow(), destinationSnapshot, droppedSongs)
                         .onFailure { failure ->
-                            DesktopTrackLog.log("playlist move: could not record account-to-local move: \${failure.message}")
+                            DesktopTrackLog.log("playlist move: could not record account-to-local move: ${failure.message}")
                         }
                     DesktopPlayerHost.showMessage(
-                        "Moved \${droppedSongs.size} songs from \${source.playlistTitle} to \${playlist.title}. Undo is available in either playlist.",
+                        "Moved ${droppedSongs.size} songs from ${source.playlistTitle} to ${playlist.title}. Undo is available in either playlist.",
                     )
                 }
             }
         } else {
-            DesktopPlayerHost.showMessage("Added \${droppedSongs.size} songs to \${playlist.title}")
+            DesktopPlayerHost.showMessage("Added ${droppedSongs.size} songs to ${playlist.title}")
         }
     }
 
