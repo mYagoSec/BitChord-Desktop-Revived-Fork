@@ -196,19 +196,18 @@ Do not invent extra feature scope while finishing the approved list.
 
 ## 8. Recommended execution order
 
-1. Implement and validate the compact playlist-statistics summary in the header's right-hand empty space, then confirm the Windows workflow for that change. The latest baseline commit `5c2bd4e` has a fully green Windows portable ZIP run.
-2. Finish scrollbar track-click/page-jump behavior and verify the statistics panel presentation/on-demand behavior.
-3. Large-playlist search scope and local BitChord JSON restore are implemented and Windows CI-green. Remote YouTube Music playlist reconstruction remains a separate follow-up.
-4. History/Undo feedback now has an implementation in progress; after its Windows CI passes, verify in the user's Windows build and strengthen any newly exposed conflict cases.
-5. Validate cross-playlist move semantics in the Windows ZIP, then implement unified cross-playlist Undo for moves.
-6. Implement unavailable-track replacement candidates and a manual user-confirmed replacement flow.
-7. Complete the approved ambience/header/transition/hover polish; investigate cover sync feasibility before coding it.
-8. Profile and complete the approved performance work, preserving audio/image quality.
-9. Build the final Windows portable ZIP and test it on the user's machine, including Discord Rich Presence, Windows SMTC seek, Island integration, playlist loading/sorting/reordering/removal, multi-selection, drag/drop, export/import, history/undo, unavailable tracks, and long playlists.
-10. Only after CI and user validation, review PR #11 and merge into `custom` with the user's approval.
+1. **Manual validation of the current Windows portable ZIP** from run [#49206358826](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49206358826). Start with cross-playlist drag/drop moves (local-to-local, account-to-account, account-to-local), duplicate tracks, source/destination refresh, stale-source conflicts and failure messaging. Also validate the already CI-green playlist statistics placement, scrollbar track-click, playlist history/Undo notice and JSON restore/reopen.
+2. After move behavior is validated, implement **unified cross-playlist Undo** so a move can be reverted as one operation across both source and destination. Cover every supported source/destination combination, duplicate entries, ordering, concurrency and partial-failure recovery with focused tests; then run Windows Portable ZIP CI.
+3. Implement unavailable-track **replacement candidates and a user-confirmed replace flow**. Keep removal available and avoid silently replacing tracks. Add parser/UI/state regression tests and run Windows CI.
+4. Review and complete playlist search semantics for very large playlists, including whether search should include not-yet-loaded pages. Remote YouTube Music playlist reconstruction remains separate from local JSON restore.
+5. Complete approved visual work: selectable app-wide and playlist-header ambience modes, remaining playlist-header and color-transition polish, album-cover hover effects, multi-selection action-bar polish, notification and scrollbar refinements. Investigate cover editing/sync feasibility against existing authentication/API permissions before implementation; do not claim sync works without real-account validation.
+6. Profile and complete approved performance work: reduce large-playlist recalculation, improve cover caching/decode reuse, pause Canvas work while hidden/minimized where safe, manage background tasks, add accessible CPU/RAM/cache diagnostics, and modularize `DesktopApp.kt` incrementally. Preserve audio and image quality and measure changes.
+7. Produce a final Windows portable ZIP after the above implementation work and CI passes. Run the complete manual regression checklist: Discord Rich Presence, Windows SMTC seek, Island compatibility, playlist loading/sorting/reordering/removal, multi-selection, drag/drop and unified Undo, export/import, history, unavailable-track replacement, search, and long playlists.
+8. Only after current CI and user validation, review PR #11 and merge into `custom` **only with the user's explicit approval**. Keep the PR draft and never modify upstream.
+
+Already implemented and Windows CI-green (manual validation still pending): playlist statistics in the requested header position, scrollbar track-click paging, large-playlist search-status messaging for loaded items, local BitChord JSON restore, and playlist-history Undo feedback for rename/reorder/add/remove. Do not redo these features; validate them and address only concrete issues.
 
 Keep work incremental. If an intermediate feature is ready but the overall build is currently red, first resolve the build failure rather than layering new unrelated changes on top.
-
 ## 9. How to resume in a new ChatGPT chat
 
 The user can start the next chat with:
