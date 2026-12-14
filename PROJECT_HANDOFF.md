@@ -12,7 +12,8 @@
 - **Integration target branch:** `custom`
 - **Integration PR:** [#11 — Integration: custom desktop build with isolated data and playback improvements](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/pull/11)
 - **Snapshot date:** 2026-12-14
-- **Current HEAD:** `40ad9596b89729e478538c6f2ca46c1b8ad42b74`.
+- **Latest code commit validated by the Windows Portable ZIP workflow:** `40ad9596b89729e478538c6f2ca46c1b8ad42b74`.
+- A documentation-only handoff refresh was committed afterward at `c2ff0108e3ffaf6dec4629f6de8af249a02c4802`; it did not change application code.
 - **Current state:** cross-playlist drag-and-drop move handling is implemented, including the suspend-call correction. Windows Portable ZIP CI is green and the artifact was produced; manual validation in the user's Windows environment is pending.
 
 The integration branch is intentionally separate from `custom`. PR #11 is open and draft. **Do not merge it** until the Windows build is green, the user has tested the portable ZIP, and the accepted requirements have been reviewed. Do not modify the upstream repository.
@@ -38,6 +39,12 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 - This is a successful workflow for the current branch HEAD, including the cross-playlist move compile fix. The ZIP exists and is available from [the workflow run](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49206358826) / [artifact download](https://api.github.com/repos/mYagoSec/BitChord-Desktop-Revived-Fork/actions/artifacts/16715003100/zip).
 - **Still pending:** the user must manually validate the portable ZIP on Windows, especially local-to-local, account-to-account and account-to-local playlist moves, duplicate occurrences, stale-source conflicts, and safe failure messaging. CI passing is not manual validation.
 
+### Documentation-only handoff refresh run
+
+- **Workflow run:** [#49349217193](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49349217193)
+- **Commit tested:** `c2ff0108e3ffaf6dec4629f6de8af249a02c4802` (handoff-only commit; no application-code changes).
+- **Status at this snapshot:** in progress at `Windows desktop tests`; setup and version validation had passed. Build, ZIP packaging, updater test and artifact upload had not started; no artifact was available yet.
+- The latest successful Windows Portable ZIP for application code remains run #49206358826 on commit `40ad959`. Refresh this run before treating the documentation-only HEAD as CI-verified.
 ### Previous successful Windows portable run
 
 - **Workflow run:** [#49196242042](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49196242042)
