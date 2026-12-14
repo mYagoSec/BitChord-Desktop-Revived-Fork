@@ -45,12 +45,13 @@ internal object DesktopSongDragRegistry {
     private const val PREFIX = "BITCHORD_CUSTOM_SONGS:"
     private const val MAX_PENDING = 128
     private val lock = Any()
-    private val pending = LinkedHashMap<String, List<Song>>()
+    private val pending = LinkedHashMap<String, DesktopSongDragPayload>()
 
-    fun register(songs: List<Song>): String {
+    fun register(songs: List<Song>, source: DesktopPlaylistDragSource? = null): String {
         val token = UUID.randomUUID().toString()
+        val safeSource = source?.takeIf { it.entries.map(DesktopPlaylistDragEntry::song) == songs }
         synchronized(lock) {
-            pending[token] = songs.toList()
+            pending[token] = DesktopSongDragPayload(songs.toList(), safeSource)
             while (pending.size > MAX_PENDING) {
                 pending.remove(pending.keys.first())
             }
@@ -63,7 +64,7 @@ internal object DesktopSongDragRegistry {
         return synchronized(lock) { token in pending }
     }
 
-    fun take(transferable: Transferable): List<Song>? {
+    fun take(transferable: Transferable): DesktopSongDragPayload? {
         val token = tokenFrom(transferable) ?: return null
         return synchronized(lock) { pending.remove(token) }
     }
@@ -82,13 +83,21 @@ internal object DesktopSongDragRegistry {
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
-internal fun Modifier.desktopSongDragSource(songs: List<Song>): Modifier = composed {
+internal fun Modifier.desktopSongDragSource(
+    songs: List<Song>,
+    source: DesktopPlaylistDragSource? = null,
+): Modifier = composed {
     val currentSongs by rememberUpdatedState(songs)
+    val currentSource by rememberUpdatedState(source)
     this.dragAndDropSource { offset ->
-        val payload = DesktopSongDragRegistry.register(currentSongs)
+        val payload = DesktopSongDragRegistry.register(currentSongs, currentSource)
         DragAndDropTransferData(
             transferable = DragAndDropTransferable(StringSelection(payload)),
-            supportedActions = listOf(DragAndDropTransferAction.Copy),
+            supportedActions = if (currentSource != null) {
+                listOf(DragAndDropTransferAction.Move, DragAndDropTransferAction.Copy)
+            } else {
+                listOf(DragAndDropTransferAction.Copy)
+            },
             dragDecorationOffset = offset,
             onTransferCompleted = { DesktopSongDragRegistry.discard(payload) },
         )
@@ -98,7 +107,7 @@ internal fun Modifier.desktopSongDragSource(songs: List<Song>): Modifier = compo
 /** A playlist sidebar row accepts only BitChord's own in-process song payload. */
 @OptIn(ExperimentalComposeUiApi::class)
 internal fun Modifier.desktopSongDropTarget(
-    onDrop: (List<Song>) -> Unit,
+    onDrop: (DesktopSongDragPayload) -> Unit,
     onHoverChanged: (Boolean) -> Unit,
 ): Modifier = composed {
     val currentOnDrop by rememberUpdatedState(onDrop)
@@ -123,9 +132,9 @@ internal fun Modifier.desktopSongDropTarget(
 
             override fun onDrop(event: DragAndDropEvent): Boolean {
                 currentOnHoverChanged(false)
-                val songs = DesktopSongDragRegistry.take(event.awtTransferable) ?: return false
-                if (songs.isEmpty()) return false
-                currentOnDrop(songs)
+                val payload = DesktopSongDragRegistry.take(event.awtTransferable) ?: return false
+                if (payload.songs.isEmpty()) return false
+                currentOnDrop(payload)
                 return true
             }
         }
@@ -180,7 +189,7 @@ internal fun Modifier.desktopSongSelectionClick(
 
 /** Playlist-card variant: paints a restrained highlight while a song payload is hovering. */
 internal fun Modifier.desktopPlaylistCardDropTarget(
-    onDrop: (List<Song>) -> Unit,
+    onDrop: (DesktopSongDragPayload) -> Unit,
 ): Modifier = composed {
     var hovered by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)

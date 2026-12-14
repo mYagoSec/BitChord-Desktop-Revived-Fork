@@ -12,8 +12,8 @@
 - **Integration target branch:** `custom`
 - **Integration PR:** [#11 — Integration: custom desktop build with isolated data and playback improvements](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/pull/11)
 - **Snapshot date:** 2026-12-14
-- **HEAD before this update:** `72294076ee2ac40285febd19ab04bdac489ffcef`.
-- **Current code change:** immediate playlist-history Undo notice; see the latest commit on this branch for its SHA. Windows Portable ZIP CI for this change is pending.
+- **HEAD before this update:** `16c0cab7979114179e46f858b2ce82914cc8c7ae`.
+- **Current code change:** cross-playlist drag-and-drop move semantics; the current commit is awaiting Windows Portable ZIP CI.
 
 The integration branch is intentionally separate from `custom`. PR #11 is open and draft. **Do not merge it** until the Windows build is green, the user has tested the portable ZIP, and the accepted requirements have been reviewed. Do not modify the upstream repository.
 
@@ -31,12 +31,12 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 
 ### Latest successful Windows portable run
 
-- **Workflow run:** [#49194427377](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49194427377)
-- **Commit tested:** `72294076ee2ac40285febd19ab04bdac489ffcef`
+- **Workflow run:** [#49196242042](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49196242042)
+- **Commit tested:** `16c0cab7979114179e46f858b2ce82914cc8c7ae`
 - **Result:** completed successfully. All workflow steps passed: Windows desktop tests, portable app build, Automix native/runtime checks, ZIP packaging, in-place update helper test, and artifact upload.
-- **Artifact:** `BitChord-Custom-Portable-dev-test`, 279,150,244 bytes (about 279 MB), artifact ID `16710158175`. It expires on 2026-12-21.
-- This build includes playlist statistics, scrollbar track-click paging, playlist search-scope status, local BitChord JSON restore and the backward-compatible persistence extension. The user still needs to test the portable ZIP on Windows, including JSON restore/reopen.
-- The current branch adds a playlist-history Undo notice; its CI run is pending.
+- **Artifact:** `BitChord-Custom-Portable-dev-test`, 279,162,717 bytes (about 279 MB), artifact ID `16711067279`. It expires on 2026-12-21.
+- This build includes playlist statistics, scrollbar track-click paging, playlist search-scope status, local BitChord JSON restore with backward-compatible metadata persistence, and the playlist-history Undo notice. The user still needs to test the portable ZIP on Windows, including JSON restore/reopen and the Undo notice.
+- The current branch adds cross-playlist drag-and-drop move behavior; its Windows Portable ZIP CI is pending.
 
 ### Earlier failing runs (historical)
 
@@ -64,11 +64,11 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 
 ### Current immediate next action
 
-Run the Windows Portable ZIP workflow for the playlist-history Undo notice change and resolve any failure before stacking another feature. A newly persisted history entry now raises a temporary in-page notice for the active playlist; it shows the type of change and an **Undo** action wired to the existing conflict-aware undo handler. The notice can be dismissed, expires after eight seconds, pauses its expiry while Undo is running, and displays the failure reason when the existing handler refuses or cannot confirm the undo.
+Run the Windows Portable ZIP workflow for the cross-playlist drag-and-drop move change and resolve any failure before stacking another feature. Playlist drag payloads now carry a verified origin: owned account playlists use stable set-video IDs, while local playlists use the saved index and Song snapshot. The destination is confirmed before any source row is removed. Local-to-local moves save both playlist lists in one update; cross-boundary moves add first, verify the destination, then remove the source. Source removals re-check current entries and refuse to delete a row that changed, disappeared or cannot be uniquely identified. If the destination succeeds but source removal fails, the UI says the tracks may remain in both playlists.
 
-The store now returns the exact entry written to disk; no-op rename/reorder operations do not produce a notice. Focused tests cover the returned persisted entry, no-op behavior, and messages for rename/reorder/add/remove. Windows CI and manual validation are pending.
+Only identifiable playlist origins are eligible to move. Unowned account playlists, non-playlist pages and incomplete/unresolved YouTube selections remain copy-only. Focused tests cover repeated account tracks, duplicate local occurrences, transactional local moves and stale-source refusal. Windows CI and manual validation are pending. Move operations are currently represented in account history as their separate add/remove edits; a unified cross-playlist Undo is not implemented yet.
 
-After the Undo notice build passes, continue with safe cross-playlist move semantics (not just copy). Remote YouTube Music playlist reconstruction remains an open follow-up, separate from local JSON restore.
+Remote YouTube Music playlist reconstruction remains an open follow-up, separate from local JSON restore.
 
 
 
@@ -90,7 +90,7 @@ Status labels:
 | Remove tracks from own playlists | Implemented in branch | Must remain restricted to playlists the user owns. |
 | Multi-selection | Implemented in branch | Ctrl, Shift, Ctrl+A; selection includes pages loaded automatically. |
 | Group actions and context menus | Implemented in branch | Play, queue, download, add selection to playlist, and other applicable actions. Must skip unavailable tracks safely. |
-| Drag tracks into playlists from other screens | Partial | Drag/drop from search, Home, artist views/discographies/top songs, library and playlists has been added, including selections. Current transfer action is explicitly `Copy`; it adds to the destination. It is **not yet a confirmed transactional move** that also removes from the source. |
+| Drag tracks into playlists from other screens | Partial; move CI pending | Search, Home, artist views/discographies/top songs and Library remain copy-only. Dragging from an identifiable playlist now carries exact source IDs/indices. Local-to-local moves save both lists in one update; cross-boundary moves remove the source only after destination verification. Unowned or ambiguous sources remain copy-only. Unified cross-playlist Undo remains outstanding. |
 | Draggable scrollbar | Implemented in branch | Dragging the thumb and middle-button auto-scroll exist. |
 | Click scrollbar track to move about one screen | Implemented; CI green | Quick primary-button clicks outside the thumb page by roughly one viewport. Thumb dragging and middle-button autoscroll remain available. Manual Windows validation is pending. |
 
@@ -98,12 +98,12 @@ Status labels:
 
 | Feature | Snapshot status | Remaining work |
 |---|---|---|
-| Playlist change history | Implemented; CI pending | History records rename/reorder/add/remove. The active playlist now receives a temporary action-specific notice with Undo and conflict/failure feedback, reusing the existing safe undo handler. Verify the new notice visually and exercise each action in Windows. |
+| Playlist change history | Implemented; Windows CI green | History records rename/reorder/add/remove. The active playlist receives a temporary action-specific notice with Undo and conflict/failure feedback, reusing the existing safe undo handler. Manual Windows validation is pending. |
 | Unavailable-track detector | Partial | Parser detects YouTube's greyed-out/unavailable marker and can recover playlist entry identifiers from the removal endpoint. UI marks unavailable tracks and disables unsupported actions; removal stays available. Availability is persisted and included in JSON/CSV. **Matching replacement suggestions and a user-controlled replace flow are not implemented.** |
-| Undo actions | Implemented; CI pending | Existing undo checks remain in use. The playlist page now surfaces a short-lived Undo action after a recorded rename, reorder, add or remove; verify visual timing and failure feedback in Windows. |
+| Undo actions | Implemented; Windows CI green | Existing undo checks remain in use. The playlist page surfaces a short-lived Undo action after a recorded rename, reorder, add or remove; verify visual timing and failure feedback in Windows. |
 | Export and backup | Partial | JSON and CSV export exist. Local restore from BitChord JSON v1 validates app/schema/count/entry positions and reconstructs exported Song metadata in a new On device playlist. Windows CI passed in run #49181751986; user validation is pending. It does not back up audio files or recreate a remote YouTube Music playlist. |
 | Duplicate-track finder | Implemented in branch | Duplicate grouping and a dialog to choose entries to remove exist; tests are present. Verify behavior with repeated songs that have distinct playlist-entry IDs. |
-| Drag/move tracks between playlists | Partial | Adding/copying to a destination exists. Safe move semantics (add destination successfully, then remove source, with recovery if either operation fails) remain to be implemented or explicitly resolved with the user. |
+| Drag/move tracks between playlists | Implemented in branch; CI pending | Eligible playlist-origin drags now add/verify destination before source removal. Local-to-local is a single saved update; account/local cross-boundary moves are verified sequentially and leave source intact on destination verification failure. Removal conflicts are reported and leave tracks in both playlists rather than silently losing them. Unified cross-playlist Undo is still missing; unowned/ambiguous sources remain copy-only. |
 | Optional playlist statistics | Implemented; CI green | Compact summary sits on the **right side of the playlist header**, in the empty space beside the title/actions area. It does not occupy the existing Now Playing / Lyrics / Artist / Credits / Queue sidebar. Lightweight counts update as pages load; expensive duplicate scans are not run for the header. Manual validation is pending. |
 | Improved playlist search | Partial | Local filtering by title/artist/album exists for currently loaded songs. Search should be reviewed for very large playlists and whether the user's expected results include pages that have not yet loaded. |
 
@@ -178,7 +178,7 @@ Do not invent extra feature scope while finishing the approved list.
 2. Finish scrollbar track-click/page-jump behavior and verify the statistics panel presentation/on-demand behavior.
 3. Large-playlist search scope and local BitChord JSON restore are implemented and Windows CI-green. Remote YouTube Music playlist reconstruction remains a separate follow-up.
 4. History/Undo feedback now has an implementation in progress; after its Windows CI passes, verify in the user's Windows build and strengthen any newly exposed conflict cases.
-5. Decide and implement safe cross-playlist **move** semantics (not just copy).
+5. Validate cross-playlist move semantics in the Windows ZIP, then implement unified cross-playlist Undo for moves.
 6. Implement unavailable-track replacement candidates and a manual user-confirmed replacement flow.
 7. Complete the approved ambience/header/transition/hover polish; investigate cover sync feasibility before coding it.
 8. Profile and complete the approved performance work, preserving audio/image quality.
@@ -191,7 +191,7 @@ Keep work incremental. If an intermediate feature is ready but the overall build
 
 The user can start the next chat with:
 
-> Continue my BitChord fork project. First read `PROJECT_HANDOFF.md` from the branch `test/integrated-windows-build` in `mYagoSec/BitChord-Desktop-Revived-Fork`. Then refresh the actual branch HEAD, PR #11 and latest Windows Actions run because this handoff is a snapshot. Resolve any failure in the current playlist-history Undo notice commit before adding another feature. Keep the work Windows-portable-only, incremental, and do not merge into `custom` or touch upstream without my approval. Update this handoff after each meaningful change so another chat can resume.
+> Continue my BitChord fork project. First read `PROJECT_HANDOFF.md` from the branch `test/integrated-windows-build` in `mYagoSec/BitChord-Desktop-Revived-Fork`. Then refresh the actual branch HEAD, PR #11 and latest Windows Actions run because this handoff is a snapshot. Resolve any failure in the current cross-playlist move commit before adding another feature. Keep the work Windows-portable-only, incremental, and do not merge into `custom` or touch upstream without my approval. Update this handoff after each meaningful change so another chat can resume.
 
 **Important limitation:** a new chat can resume reliably from committed code + this handoff + fresh GitHub checks, but it cannot recover uncommitted edits, a tool call that never completed, or private intermediate reasoning from a previous chat. Work is not running in the background just because a response was being generated. Commits and already-started GitHub Actions runs do persist independently. Make a commit or update this file before switching chats whenever possible.
 
