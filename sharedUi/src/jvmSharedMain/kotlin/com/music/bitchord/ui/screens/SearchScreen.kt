@@ -1095,6 +1095,11 @@ private fun TypeaheadSongRow(
         modifier = Modifier
             .fillMaxWidth()
             .hoverable(rowHoverInteraction)
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.20f) else Color.Transparent,
+                RoundedCornerShape(8.dp),
+            )
+            .then(if (selected) Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.48f), RoundedCornerShape(8.dp)) else Modifier)
             .longPressMenuClickable(
                 onClick = onClick,
                 onLongClick = onLongPress,
@@ -1294,11 +1299,6 @@ private fun BrowseRow(item: BrowseItem, onClick: () -> Unit, onLongPress: (() ->
         modifier = Modifier
             .fillMaxWidth()
             .hoverable(rowHoverInteraction)
-            .background(
-                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.20f) else Color.Transparent,
-                RoundedCornerShape(8.dp),
-            )
-            .then(if (selected) Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.48f), RoundedCornerShape(8.dp)) else Modifier)
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
             .contextClick(onLongPress)
             .padding(horizontal = desktopPageGutter(), vertical = 8.dp),
