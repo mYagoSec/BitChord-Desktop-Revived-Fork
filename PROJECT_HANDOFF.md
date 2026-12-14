@@ -12,7 +12,7 @@
 - **Integration target branch:** `custom`
 - **Integration PR:** [#11 — Integration: custom desktop build with isolated data and playback improvements](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/pull/11)
 - **Snapshot date:** 2026-12-14
-- **Current branch HEAD:** `61d084d009a9b762195845b494b562a520e5d49b` (application-code fix after the first UX CI failure; the next handoff-only update will advance HEAD without changing app code).
+- **Current branch HEAD:** `fae79faa853529892d04d041beca43d2d6a71ad2` (handoff-only update after the latest application-code commit).
 - **Latest application code:** `61d084d009a9b762195845b494b562a520e5d49b`; this includes the UX pass in `6d957ba`, the BrowseRow/Typeahead correction in `62c0f57`, and the JVM setter-clash fix for the global drag flag.
 - **Latest successful Windows Portable ZIP for older application code:** commit `40ad9596b89729e478538c6f2ca46c1b8ad42b74`; its artifact does not contain the new UX fixes.
 - **Latest failed UX validation:** run [#49363321358](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49363321358) reached `:desktopApp:compileKotlin` then failed because `isDragging`'s generated setter and `setDragging(Boolean)` had the same JVM signature. This is fixed in `61d084d`.
