@@ -12,8 +12,8 @@
 - **Integration target branch:** `custom`
 - **Integration PR:** [#11 — Integration: custom desktop build with isolated data and playback improvements](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/pull/11)
 - **Snapshot date:** 2026-12-14
-- **HEAD before this update:** `16c0cab7979114179e46f858b2ce82914cc8c7ae`.
-- **Current code change:** cross-playlist drag-and-drop move semantics; the current commit is awaiting Windows Portable ZIP CI.
+- **HEAD before this update:** `aa7bd5768b2383a712bc362042098fdc68b28e21`.
+- **Current code change:** fix the suspend-call compile error in cross-playlist move handling by launching account-source removal only after the local destination save succeeds. Windows Portable ZIP CI for the fix is pending.
 
 The integration branch is intentionally separate from `custom`. PR #11 is open and draft. **Do not merge it** until the Windows build is green, the user has tested the portable ZIP, and the accepted requirements have been reviewed. Do not modify the upstream repository.
 
@@ -62,11 +62,18 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 - Intended sequence: Windows tests → build portable app → verify Automix native runtime/on-demand model packaging → package portable ZIP → exercise in-place portable updater → upload portable ZIP.
 - Do not claim a release ZIP exists until a successful run for the current HEAD (or its exact tested descendant) has uploaded the artifact.
 
+### Latest failed Windows run — move feature
+
+- **Workflow run:** [#49205433055](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49205433055)
+- **Commit tested:** `aa7bd5768b2383a712bc362042098fdc68b28e21`
+- **Result:** failed at `:desktopApp:compileKotlin`. The log identified a suspend function called from the non-suspending local-playlist drop handler at `DesktopApp.kt:2340`. Earlier module/native tasks passed; the ZIP and packaging steps were skipped.
+- **Fix in progress:** launch account-source removal in the app coroutine scope, but only after the destination's local playlist save has succeeded.
+
 ### Current immediate next action
 
-Run the Windows Portable ZIP workflow for the cross-playlist drag-and-drop move change and resolve any failure before stacking another feature. Playlist drag payloads now carry a verified origin: owned account playlists use stable set-video IDs, while local playlists use the saved index and Song snapshot. The destination is confirmed before any source row is removed. Local-to-local moves save both playlist lists in one update; cross-boundary moves add first, verify the destination, then remove the source. Source removals re-check current entries and refuse to delete a row that changed, disappeared or cannot be uniquely identified. If the destination succeeds but source removal fails, the UI says the tracks may remain in both playlists.
+Run the Windows Portable ZIP workflow for the suspend-call fix and resolve any further compile/test failure before stacking another feature. Playlist drag payloads carry a verified origin: owned account playlists use stable set-video IDs, while local playlists use the saved index and Song snapshot. The destination is confirmed before any source row is removed. Local-to-local moves save both playlist lists in one update; cross-boundary moves add first, verify the destination, then remove the source. Source removals re-check current entries and refuse to delete a row that changed, disappeared or cannot be uniquely identified. If the destination succeeds but source removal fails, the UI says the tracks may remain in both playlists.
 
-Only identifiable playlist origins are eligible to move. Unowned account playlists, non-playlist pages and incomplete/unresolved YouTube selections remain copy-only. Focused tests cover repeated account tracks, duplicate local occurrences, transactional local moves and stale-source refusal. Windows CI and manual validation are pending. Move operations are currently represented in account history as their separate add/remove edits; a unified cross-playlist Undo is not implemented yet.
+Only identifiable playlist origins are eligible to move. Unowned account playlists, non-playlist pages and incomplete/unresolved YouTube selections remain copy-only. Focused tests cover repeated account tracks, duplicate local occurrences, transactional local moves and stale-source refusal. Windows CI and manual validation are pending. Account-to-account moves currently create separate destination ADD and source REMOVE history entries. Account-to-local moves record source removal but local destination changes are not yet included in unified history; local-to-local moves are not yet recorded in history. Unified cross-playlist Undo is not implemented yet.
 
 Remote YouTube Music playlist reconstruction remains an open follow-up, separate from local JSON restore.
 

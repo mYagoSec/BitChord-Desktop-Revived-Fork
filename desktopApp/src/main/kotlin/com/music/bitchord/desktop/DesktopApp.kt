@@ -2337,15 +2337,19 @@ internal fun BitChordDesktopApp(
         }
 
         if (source?.kind == DesktopPlaylistDragSourceKind.ACCOUNT) {
-            val removeResult = removeDraggedSongsFromSource(source)
-            if (removeResult.isFailure) {
-                val reason = removeResult.exceptionOrNull()?.message ?: "the source could not be verified"
-                DesktopTrackLog.log("playlist move: local destination saved but account source removal failed: $reason")
-                DesktopPlayerHost.showMessage(
-                    "Added ${droppedSongs.size} songs to ${playlist.title}, but could not remove them from ${source.playlistTitle}. They may remain in both playlists.",
-                )
-            } else {
-                DesktopPlayerHost.showMessage("Moved ${droppedSongs.size} songs from ${source.playlistTitle} to ${playlist.title}")
+            // The destination is durable before the remote source is touched. Account
+            // removal is suspendable, so keep it in the app scope after this local save.
+            scope.launch {
+                val removeResult = removeDraggedSongsFromSource(source)
+                if (removeResult.isFailure) {
+                    val reason = removeResult.exceptionOrNull()?.message ?: "the source could not be verified"
+                    DesktopTrackLog.log("playlist move: local destination saved but account source removal failed: $reason")
+                    DesktopPlayerHost.showMessage(
+                        "Added ${droppedSongs.size} songs to ${playlist.title}, but could not remove them from ${source.playlistTitle}. They may remain in both playlists.",
+                    )
+                } else {
+                    DesktopPlayerHost.showMessage("Moved ${droppedSongs.size} songs from ${source.playlistTitle} to ${playlist.title}")
+                }
             }
         } else {
             DesktopPlayerHost.showMessage("Added ${droppedSongs.size} songs to ${playlist.title}")
