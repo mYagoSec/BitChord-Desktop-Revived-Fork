@@ -2440,26 +2440,35 @@ internal fun BitChordDesktopApp(
     }
 
     /** Local-to-local moves save both lists in one update; cross-boundary moves verify destination first. */
+    /** Moves tracks between local and remote playlists without writing two unrelated history rows. */
     fun addSongsToLocalPlaylist(playlist: DesktopPlaylist, payload: DesktopSongDragPayload) {
         val droppedSongs = payload.songs
         val source = payload.source
         if (droppedSongs.isEmpty()) return
         if (source?.kind == DesktopPlaylistDragSourceKind.LOCAL && source.playlistId == playlist.id) {
-            DesktopPlayerHost.showMessage("Those tracks are already in ${playlist.title}")
+            DesktopPlayerHost.showMessage("Those tracks are already in \${playlist.title}")
             return
         }
         if (deferUntilLibraryRestored { addSongsToLocalPlaylist(playlist, payload) }) return
 
         if (source?.kind == DesktopPlaylistDragSourceKind.LOCAL) {
+            val beforeSource = playlists.firstOrNull { it.id == source.playlistId }
+            val beforeDestination = playlists.firstOrNull { it.id == playlist.id }
+            if (beforeSource == null || beforeDestination == null) {
+                DesktopPlayerHost.showMessage("The source or destination playlist no longer exists. Nothing was moved.")
+                return
+            }
             val updated = moveLocalPlaylistDragEntries(playlists, source, playlist.id, droppedSongs)
             if (updated == null) {
                 DesktopPlayerHost.showMessage("The source or destination playlist changed. Nothing was moved.")
                 return
             }
+            val afterSource = updated.firstOrNull { it.id == source.playlistId } ?: return
+            val afterDestination = updated.firstOrNull { it.id == playlist.id } ?: return
             runCatching { persistence.savePlaylists(updated) }
                 .onFailure { failure ->
-                    DesktopTrackLog.log("playlist move: local transaction failed: ${failure.message}")
-                    DesktopPlayerHost.showMessage("Could not save the playlist move: ${failure.message ?: "storage error"}")
+                    DesktopTrackLog.log("playlist move: local transaction failed: \${failure.message}")
+                    DesktopPlayerHost.showMessage("Could not save the playlist move: \${failure.message ?: "storage error"}")
                 }
                 .onSuccess {
                     playlists = updated
@@ -2469,7 +2478,36 @@ internal fun BitChordDesktopApp(
                             openedCollection = open.copy(songs = saved, continuation = null)
                         }
                     }
-                    DesktopPlayerHost.showMessage("Moved ${droppedSongs.size} songs from ${source.playlistTitle} to ${playlist.title}")
+                    val sourceSnapshot = DesktopPlaylistMoveEndpointSnapshot(
+                        kind = DesktopPlaylistHistoryEndpointKind.LOCAL,
+                        playlistId = source.playlistId,
+                        playlistTitle = beforeSource.title,
+                        tracks = source.entries.map { entry ->
+                            val index = entry.localIndex ?: error("The local source entry is incomplete.")
+                            DesktopPlaylistHistoryTrack(
+                                "local-$index",
+                                entry.song.videoId,
+                                entry.song.title,
+                                entry.song.artist,
+                            )
+                        },
+                        beforeLocalSnapshot = persistence.encodePlaylistSnapshot(beforeSource),
+                        afterLocalSnapshot = persistence.encodePlaylistSnapshot(afterSource),
+                    )
+                    val destinationSnapshot = DesktopPlaylistMoveEndpointSnapshot(
+                        kind = DesktopPlaylistHistoryEndpointKind.LOCAL,
+                        playlistId = playlist.id,
+                        playlistTitle = beforeDestination.title,
+                        beforeLocalSnapshot = persistence.encodePlaylistSnapshot(beforeDestination),
+                        afterLocalSnapshot = persistence.encodePlaylistSnapshot(afterDestination),
+                    )
+                    recordCompletedPlaylistMove(sourceSnapshot, destinationSnapshot, droppedSongs)
+                        .onFailure { failure ->
+                            DesktopTrackLog.log("playlist move: could not record local move: \${failure.message}")
+                        }
+                    DesktopPlayerHost.showMessage(
+                        "Moved \${droppedSongs.size} songs from \${source.playlistTitle} to \${playlist.title}. Undo is available in either playlist.",
+                    )
                 }
             return
         }
@@ -2485,7 +2523,7 @@ internal fun BitChordDesktopApp(
         }
         val saved = runCatching { persistence.savePlaylists(updatedPlaylists) }
         if (saved.isFailure) {
-            DesktopPlayerHost.showMessage("Could not save tracks to ${playlist.title}: ${saved.exceptionOrNull()?.message ?: "storage error"}")
+            DesktopPlayerHost.showMessage("Could not save tracks to \${playlist.title}: \${saved.exceptionOrNull()?.message ?: "storage error"}")
             return
         }
         playlists = updatedPlaylists
@@ -2494,22 +2532,33 @@ internal fun BitChordDesktopApp(
         }
 
         if (source?.kind == DesktopPlaylistDragSourceKind.ACCOUNT) {
-            // The destination is durable before the remote source is touched. Account
-            // removal is suspendable, so keep it in the app scope after this local save.
+            val destinationSnapshot = DesktopPlaylistMoveEndpointSnapshot(
+                kind = DesktopPlaylistHistoryEndpointKind.LOCAL,
+                playlistId = playlist.id,
+                playlistTitle = playlist.title,
+                beforeLocalSnapshot = persistence.encodePlaylistSnapshot(currentDestination),
+                afterLocalSnapshot = persistence.encodePlaylistSnapshot(updatedDestination),
+            )
             scope.launch {
-                val removeResult = removeDraggedSongsFromSource(source)
-                if (removeResult.isFailure) {
-                    val reason = removeResult.exceptionOrNull()?.message ?: "the source could not be verified"
+                val sourceResult = removeDraggedSongsFromSource(source, recordHistory = false)
+                if (sourceResult.isFailure) {
+                    val reason = sourceResult.exceptionOrNull()?.message ?: "the source could not be verified"
                     DesktopTrackLog.log("playlist move: local destination saved but account source removal failed: $reason")
                     DesktopPlayerHost.showMessage(
-                        "Added ${droppedSongs.size} songs to ${playlist.title}, but could not remove them from ${source.playlistTitle}. They may remain in both playlists.",
+                        "Added \${droppedSongs.size} songs to \${playlist.title}, but could not remove them from \${source.playlistTitle}. They remain in both playlists.",
                     )
                 } else {
-                    DesktopPlayerHost.showMessage("Moved ${droppedSongs.size} songs from ${source.playlistTitle} to ${playlist.title}")
+                    recordCompletedPlaylistMove(sourceResult.getOrThrow(), destinationSnapshot, droppedSongs)
+                        .onFailure { failure ->
+                            DesktopTrackLog.log("playlist move: could not record account-to-local move: \${failure.message}")
+                        }
+                    DesktopPlayerHost.showMessage(
+                        "Moved \${droppedSongs.size} songs from \${source.playlistTitle} to \${playlist.title}. Undo is available in either playlist.",
+                    )
                 }
             }
         } else {
-            DesktopPlayerHost.showMessage("Added ${droppedSongs.size} songs to ${playlist.title}")
+            DesktopPlayerHost.showMessage("Added \${droppedSongs.size} songs to \${playlist.title}")
         }
     }
 
