@@ -2263,6 +2263,107 @@ internal fun BitChordDesktopApp(
         }
     }
 
+    /** Adds to an account playlist and captures the destination entries for a single MOVE undo. */
+    suspend fun addToAccountPlaylistForMove(
+        playlistId: String,
+        playlistTitle: String,
+        selectedSongs: List<Song>,
+    ): Result<DesktopPlaylistMoveEndpointSnapshot> = runCatching {
+        val videoIds = selectedSongs.map(Song::videoId)
+        check(videoIds.isNotEmpty() && videoIds.all(DesktopSearchClient::isVideoId)) {
+            "Every moved track must be a YouTube Music track."
+        }
+        val browseId = "VL$" + playlistId
+        val before = DesktopSearchClient.playlistEntries(browseId).getOrThrow()
+        val beforeOrder = before.map { song ->
+            song.setVideoId?.takeIf(String::isNotBlank)
+                ?: error("The destination playlist has no stable entry IDs. No tracks were added.")
+        }
+        check(beforeOrder.size == beforeOrder.distinct().size) {
+            "The destination playlist has duplicate entry IDs. No tracks were added."
+        }
+        val addedPairs = DesktopSearchClient.addToPlaylistEntries(playlistId, videoIds).getOrThrow()
+        val addedIds = addedPairs.map { it.second }
+        check(addedPairs.size == videoIds.size &&
+            addedIds.all(String::isNotBlank) &&
+            addedIds.size == addedIds.distinct().size &&
+            addedPairs.groupingBy { it.first }.eachCount() == videoIds.groupingBy { it }.eachCount()
+        ) {
+            "YouTube did not confirm every added playlist entry. The source playlist was left untouched; refresh the destination."
+        }
+        val after = DesktopSearchClient.playlistEntries(browseId).getOrThrow()
+        val afterOrder = after.map { song ->
+            song.setVideoId?.takeIf(String::isNotBlank)
+                ?: error("The destination changed after adding tracks. The source was left untouched; refresh the destination.")
+        }
+        val addedSet = addedIds.toSet()
+        check(afterOrder.size == afterOrder.distinct().size &&
+            afterOrder.filterNot { it in addedSet } == beforeOrder &&
+            addedSet.all { it in afterOrder }
+        ) {
+            "The destination playlist changed while tracks were being added. The source was left untouched; refresh the destination."
+        }
+        val afterById = after.associateBy { it.setVideoId }
+        val historyTracks = addedPairs.map { (videoId, entryId) ->
+            val song = afterById[entryId]?.takeIf { it.videoId == videoId }
+                ?: error("YouTube's new playlist entries could not be identified safely. The source was left untouched.")
+            DesktopPlaylistHistoryTrack(
+                entryId = entryId,
+                videoId = videoId,
+                title = song.title,
+                artist = song.artist,
+            )
+        }
+        openedCollection?.takeIf { it.browseId == browseId }?.let { open ->
+            openedCollection = open.copy(songs = after, continuation = null)
+        }
+        libraryStale = true
+        DesktopPlaylistMoveEndpointSnapshot(
+            kind = DesktopPlaylistHistoryEndpointKind.ACCOUNT,
+            playlistId = playlistId,
+            playlistTitle = playlistTitle,
+            beforeOrder = beforeOrder,
+            afterOrder = afterOrder,
+            tracks = historyTracks,
+        )
+    }
+
+    fun recordCompletedPlaylistMove(
+        source: DesktopPlaylistMoveEndpointSnapshot,
+        destination: DesktopPlaylistMoveEndpointSnapshot,
+        movedSongs: List<Song>,
+    ): Result<Unit> {
+        val move = DesktopPlaylistHistoryMove(
+            sourceKind = source.kind,
+            sourcePlaylistId = source.playlistId,
+            sourcePlaylistTitle = source.playlistTitle,
+            destinationKind = destination.kind,
+            destinationPlaylistId = destination.playlistId,
+            destinationPlaylistTitle = destination.playlistTitle,
+            sourceBeforeOrder = source.beforeOrder,
+            sourceAfterOrder = source.afterOrder,
+            sourceTracks = if (source.kind == DesktopPlaylistHistoryEndpointKind.ACCOUNT) source.tracks else emptyList(),
+            sourceBeforeSnapshot = source.beforeLocalSnapshot,
+            sourceAfterSnapshot = source.afterLocalSnapshot,
+            destinationBeforeOrder = destination.beforeOrder,
+            destinationAfterOrder = destination.afterOrder,
+            destinationTracks = if (destination.kind == DesktopPlaylistHistoryEndpointKind.ACCOUNT) destination.tracks else emptyList(),
+            destinationBeforeSnapshot = destination.beforeLocalSnapshot,
+            destinationAfterSnapshot = destination.afterLocalSnapshot,
+        )
+        val movedTrackSnapshots = source.tracks.ifEmpty {
+            movedSongs.mapIndexed { index, song ->
+                DesktopPlaylistHistoryTrack(
+                    entryId = "move-$index",
+                    videoId = song.videoId,
+                    title = song.title,
+                    artist = song.artist,
+                )
+            }
+        }
+        return DesktopPlaylistHistory.recordMove(move, movedTrackSnapshots)
+    }
+
     /** A drag from an owned account playlist can be moved; other sources remain copy-only. */
     fun addSongsToAccountPlaylist(playlist: ShelfItem, payload: DesktopSongDragPayload) {
         val browseId = playlist.browseId ?: return
@@ -2271,7 +2372,7 @@ internal fun BitChordDesktopApp(
         val source = payload.source
         if (droppedSongs.isEmpty()) return
         if (source?.kind == DesktopPlaylistDragSourceKind.ACCOUNT && source.playlistId == destinationId) {
-            DesktopPlayerHost.showMessage("Those tracks are already in ${playlist.title}")
+            DesktopPlayerHost.showMessage("Those tracks are already in \${playlist.title}")
             return
         }
         val videoIds = droppedSongs.map(Song::videoId).filter(DesktopSearchClient::isVideoId)
@@ -2281,39 +2382,60 @@ internal fun BitChordDesktopApp(
         }
         if (deferUntilLibraryRestored { addSongsToAccountPlaylist(playlist, payload) }) return
         val canMove = source != null && videoIds.size == droppedSongs.size
-        DesktopPlayerHost.showMessage("Adding ${videoIds.size} songs to ${playlist.title}…")
+        DesktopPlayerHost.showMessage(
+            if (canMove) "Moving \${videoIds.size} songs to \${playlist.title}…"
+            else "Adding \${videoIds.size} songs to \${playlist.title}…",
+        )
         scope.launch {
-            val addResult = addToAccountPlaylistWithHistory(
-                playlistId = destinationId,
-                playlistTitle = playlist.title,
-                selectedSongs = droppedSongs,
-                recordHistory = !(canMove && source?.kind == DesktopPlaylistDragSourceKind.LOCAL),
-                requireVerifiedAdd = canMove,
-            )
-            if (addResult.isFailure) {
-                val failure = addResult.exceptionOrNull()
-                DesktopTrackLog.log("playlist: drag-add failed for $browseId: ${failure?.message}")
-                DesktopPlayerHost.showMessage(failure?.message ?: "Could not add to ${playlist.title}")
+            if (!canMove || source == null) {
+                addToAccountPlaylistWithHistory(
+                    playlistId = destinationId,
+                    playlistTitle = playlist.title,
+                    selectedSongs = droppedSongs,
+                ).onSuccess {
+                    closePlaylistDialogs()
+                    DesktopSongSelection.clear()
+                    libraryStale = true
+                    DesktopPlayerHost.showMessage("Added \${videoIds.size} songs to \${playlist.title}")
+                }.onFailure { failure ->
+                    DesktopTrackLog.log("playlist: drag-add failed for $browseId: \${failure.message}")
+                    DesktopPlayerHost.showMessage(failure.message ?: "Could not add to \${playlist.title}")
+                }
                 return@launch
             }
-            libraryStale = true
-            if (canMove && source != null) {
-                val removeResult = removeDraggedSongsFromSource(source)
-                if (removeResult.isFailure) {
-                    val reason = removeResult.exceptionOrNull()?.message ?: "the source could not be verified"
-                    DesktopTrackLog.log("playlist move: destination updated but source removal failed: $reason")
-                    DesktopPlayerHost.showMessage(
-                        "Added ${videoIds.size} songs to ${playlist.title}, but could not remove them from ${source.playlistTitle}. They may remain in both playlists.",
-                    )
-                } else {
-                    DesktopPlayerHost.showMessage("Moved ${videoIds.size} songs from ${source.playlistTitle} to ${playlist.title}")
-                }
-            } else {
-                DesktopPlayerHost.showMessage(
-                    if (source != null) "Added ${videoIds.size} eligible songs to ${playlist.title}; the source was left unchanged."
-                    else "Added ${videoIds.size} songs to ${playlist.title}",
-                )
+
+            val destinationResult = addToAccountPlaylistForMove(destinationId, playlist.title, droppedSongs)
+            if (destinationResult.isFailure) {
+                val failure = destinationResult.exceptionOrNull()
+                DesktopTrackLog.log("playlist: move destination failed for $browseId: \${failure?.message}")
+                DesktopPlayerHost.showMessage(failure?.message ?: "Could not add to \${playlist.title}")
+                return@launch
             }
+            val destinationSnapshot = destinationResult.getOrThrow()
+            val sourceResult = removeDraggedSongsFromSource(source, recordHistory = false)
+            if (sourceResult.isFailure) {
+                val failure = sourceResult.exceptionOrNull()
+                DesktopTrackLog.log("playlist move: destination updated but source removal failed: \${failure?.message}")
+                DesktopPlaylistHistory.recordAdded(
+                    playlistId = destinationSnapshot.playlistId,
+                    playlistTitle = destinationSnapshot.playlistTitle,
+                    tracks = destinationSnapshot.tracks,
+                    beforeOrder = destinationSnapshot.beforeOrder,
+                    afterOrder = destinationSnapshot.afterOrder,
+                )
+                DesktopPlayerHost.showMessage(
+                    "Added \${videoIds.size} songs to \${playlist.title}, but could not remove them from \${source.playlistTitle}. They remain in both playlists.",
+                )
+                return@launch
+            }
+            recordCompletedPlaylistMove(sourceResult.getOrThrow(), destinationSnapshot, droppedSongs)
+                .onFailure { failure ->
+                    DesktopTrackLog.log("playlist move: could not record the completed move: \${failure.message}")
+                }
+            DesktopSongSelection.clear()
+            DesktopPlayerHost.showMessage(
+                "Moved \${videoIds.size} songs from \${source.playlistTitle} to \${playlist.title}. Undo is available in either playlist.",
+            )
         }
     }
 
