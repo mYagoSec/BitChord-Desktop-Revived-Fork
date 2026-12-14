@@ -25,6 +25,17 @@ internal data class DesktopSongDragPayload(
     val source: DesktopPlaylistDragSource? = null,
 )
 
+internal data class DesktopPlaylistMoveEndpointSnapshot(
+    val kind: DesktopPlaylistHistoryEndpointKind,
+    val playlistId: String,
+    val playlistTitle: String,
+    val beforeOrder: List<String> = emptyList(),
+    val afterOrder: List<String> = emptyList(),
+    val tracks: List<DesktopPlaylistHistoryTrack> = emptyList(),
+    val beforeLocalSnapshot: String? = null,
+    val afterLocalSnapshot: String? = null,
+)
+
 /**
  * Maps every dragged Song back to the exact playlist occurrence that supplied it.
  * Account playlists use YouTube's stable set-video IDs; local playlists use their

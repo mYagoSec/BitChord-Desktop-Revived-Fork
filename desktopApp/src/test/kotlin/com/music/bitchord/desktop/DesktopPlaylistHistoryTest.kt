@@ -208,6 +208,55 @@ class DesktopPlaylistHistoryTest {
     }
 
     @Test
+    fun moveHistoryIsVisibleFromBothPlaylistEndpointsAndSurvivesReload() {
+        val move = DesktopPlaylistHistoryMove(
+            sourceKind = DesktopPlaylistHistoryEndpointKind.LOCAL,
+            sourcePlaylistId = "local-source",
+            sourcePlaylistTitle = "Local Source",
+            destinationKind = DesktopPlaylistHistoryEndpointKind.ACCOUNT,
+            destinationPlaylistId = "account-target",
+            destinationPlaylistTitle = "Account Target",
+            sourceBeforeSnapshot = "source-before",
+            sourceAfterSnapshot = "source-after",
+            destinationBeforeOrder = listOf("existing"),
+            destinationAfterOrder = listOf("existing", "new-entry"),
+            destinationTracks = listOf(DesktopPlaylistHistoryTrack("new-entry", "video")),
+        )
+        val movedTracks = listOf(DesktopPlaylistHistoryTrack("0", "video", "Track", "Artist"))
+
+        val entry = assertNotNull(store.recordMove(move, movedTracks).getOrThrow())
+        val reloaded = DesktopPlaylistHistoryStore(file)
+
+        assertEquals(DesktopPlaylistHistoryAction.MOVE, entry.action)
+        assertEquals("Moved 1 track from “Local Source” to “Account Target”", entry.undoNoticeMessage())
+        assertEquals(entry, reloaded.entries("local-source").single())
+        assertEquals(entry, reloaded.entries("account-target").single())
+
+        reloaded.markUndone("account-target", entry.id).getOrThrow()
+        assertNotNull(reloaded.entries("local-source").single().undoneAtEpochMs)
+        reloaded.remove("local-source", entry.id).getOrThrow()
+        assertTrue(reloaded.entries("account-target").isEmpty())
+    }
+
+    @Test
+    fun moveHistoryRejectsAIncompleteEndpointSnapshot() {
+        val invalid = DesktopPlaylistHistoryMove(
+            sourceKind = DesktopPlaylistHistoryEndpointKind.LOCAL,
+            sourcePlaylistId = "local-source",
+            sourcePlaylistTitle = "Source",
+            destinationKind = DesktopPlaylistHistoryEndpointKind.LOCAL,
+            destinationPlaylistId = "local-destination",
+            destinationPlaylistTitle = "Destination",
+            sourceBeforeSnapshot = "source-before",
+            sourceAfterSnapshot = "source-after",
+            destinationBeforeSnapshot = "destination-before",
+            destinationAfterSnapshot = null,
+        )
+        assertTrue(store.recordMove(invalid, listOf(DesktopPlaylistHistoryTrack("0", "video"))).isFailure)
+        assertTrue(store.entries("local-source").isEmpty())
+    }
+
+    @Test
     fun addHistorySupportsStartingFromAnEmptyPlaylist() {
         store.recordAdded(
             playlistId = "empty-add",

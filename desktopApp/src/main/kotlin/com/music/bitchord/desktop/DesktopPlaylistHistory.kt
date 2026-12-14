@@ -43,6 +43,7 @@ internal enum class DesktopPlaylistHistoryAction {
     REORDER,
     ADD,
     REMOVE,
+    MOVE,
 }
 
 @Serializable
@@ -51,6 +52,32 @@ internal data class DesktopPlaylistHistoryTrack(
     val videoId: String,
     val title: String = "",
     val artist: String = "",
+)
+
+@Serializable
+internal enum class DesktopPlaylistHistoryEndpointKind {
+    ACCOUNT,
+    LOCAL,
+}
+
+@Serializable
+internal data class DesktopPlaylistHistoryMove(
+    val sourceKind: DesktopPlaylistHistoryEndpointKind,
+    val sourcePlaylistId: String,
+    val sourcePlaylistTitle: String,
+    val destinationKind: DesktopPlaylistHistoryEndpointKind,
+    val destinationPlaylistId: String,
+    val destinationPlaylistTitle: String,
+    val sourceBeforeOrder: List<String> = emptyList(),
+    val sourceAfterOrder: List<String> = emptyList(),
+    val sourceTracks: List<DesktopPlaylistHistoryTrack> = emptyList(),
+    val sourceBeforeSnapshot: String? = null,
+    val sourceAfterSnapshot: String? = null,
+    val destinationBeforeOrder: List<String> = emptyList(),
+    val destinationAfterOrder: List<String> = emptyList(),
+    val destinationTracks: List<DesktopPlaylistHistoryTrack> = emptyList(),
+    val destinationBeforeSnapshot: String? = null,
+    val destinationAfterSnapshot: String? = null,
 )
 
 @Serializable
@@ -65,6 +92,7 @@ internal data class DesktopPlaylistHistoryEntry(
     val beforeOrder: List<String> = emptyList(),
     val afterOrder: List<String> = emptyList(),
     val tracks: List<DesktopPlaylistHistoryTrack> = emptyList(),
+    val move: DesktopPlaylistHistoryMove? = null,
     val undoneAtEpochMs: Long? = null,
 )
 
@@ -78,6 +106,10 @@ internal fun DesktopPlaylistHistoryEntry.undoNoticeMessage(): String {
         DesktopPlaylistHistoryAction.REORDER -> "Reordered ${afterOrder.size} tracks in$playlist"
         DesktopPlaylistHistoryAction.ADD -> "Added ${trackCount()} to$playlist"
         DesktopPlaylistHistoryAction.REMOVE -> "Removed ${trackCount()} from$playlist"
+        DesktopPlaylistHistoryAction.MOVE -> {
+            val move = move ?: return "Moved ${trackCount()}"
+            "Moved ${tracks.size} ${if (tracks.size == 1) "track" else "tracks"} from “${move.sourcePlaylistTitle}” to “${move.destinationPlaylistTitle}”"
+        }
     }
 }
 
@@ -129,8 +161,11 @@ internal class DesktopPlaylistHistoryStore(private val file: Path) {
 
     fun entries(playlistId: String): List<DesktopPlaylistHistoryEntry> = synchronized(lock) {
         runCatching {
-            readAll().filter { it.playlistId == playlistId }
-                .sortedByDescending(DesktopPlaylistHistoryEntry::createdAtEpochMs)
+            readAll().filter { entry ->
+                entry.playlistId == playlistId ||
+                    entry.move?.sourcePlaylistId == playlistId ||
+                    entry.move?.destinationPlaylistId == playlistId
+            }.sortedByDescending(DesktopPlaylistHistoryEntry::createdAtEpochMs)
         }.onFailure {
             DesktopTrackLog.log("playlist history could not be read: ${it.message}")
         }.getOrDefault(emptyList())
@@ -255,6 +290,57 @@ internal class DesktopPlaylistHistoryStore(private val file: Path) {
         )
     }
 
+    fun recordMove(
+        source: DesktopPlaylistHistoryMove,
+        tracks: List<DesktopPlaylistHistoryTrack>,
+    ): Result<DesktopPlaylistHistoryEntry?> {
+        if (source.sourcePlaylistId.isBlank() || source.destinationPlaylistId.isBlank() ||
+            source.sourcePlaylistId == source.destinationPlaylistId ||
+            tracks.isEmpty() || tracks.any { it.videoId.isBlank() }
+        ) {
+            return Result.failure(IllegalArgumentException("The playlist move history is incomplete."))
+        }
+        val valid = when (source.sourceKind) {
+            DesktopPlaylistHistoryEndpointKind.ACCOUNT ->
+                validOrder(source.sourceBeforeOrder) &&
+                    validOrder(source.sourceAfterOrder, allowEmpty = true) &&
+                    validTrackSnapshots(source.sourceTracks) &&
+                    source.sourceBeforeOrder.containsAll(source.sourceTracks.map { it.entryId }) &&
+                    source.sourceAfterOrder == source.sourceBeforeOrder.filterNot { id ->
+                        source.sourceTracks.any { it.entryId == id }
+                    }
+            DesktopPlaylistHistoryEndpointKind.LOCAL ->
+                !source.sourceBeforeSnapshot.isNullOrBlank() &&
+                    !source.sourceAfterSnapshot.isNullOrBlank()
+        } && when (source.destinationKind) {
+            DesktopPlaylistHistoryEndpointKind.ACCOUNT -> {
+                val added = source.destinationTracks.map(DesktopPlaylistHistoryTrack::entryId)
+                validOrder(source.destinationBeforeOrder, allowEmpty = true) &&
+                    validOrder(source.destinationAfterOrder) &&
+                    validTrackSnapshots(source.destinationTracks) &&
+                    added.none { it in source.destinationBeforeOrder } &&
+                    source.destinationAfterOrder.filterNot { it in added } == source.destinationBeforeOrder
+            }
+            DesktopPlaylistHistoryEndpointKind.LOCAL ->
+                !source.destinationBeforeSnapshot.isNullOrBlank() &&
+                    !source.destinationAfterSnapshot.isNullOrBlank()
+        }
+        if (!valid) {
+            return Result.failure(IllegalArgumentException("The source or destination snapshot does not match the completed move."))
+        }
+        return append(
+            DesktopPlaylistHistoryEntry(
+                id = UUID.randomUUID().toString(),
+                playlistId = source.sourcePlaylistId,
+                playlistTitle = source.sourcePlaylistTitle,
+                action = DesktopPlaylistHistoryAction.MOVE,
+                createdAtEpochMs = System.currentTimeMillis(),
+                tracks = tracks.toList(),
+                move = source,
+            ),
+        )
+    }
+
     private fun validOrder(order: List<String>, allowEmpty: Boolean = false): Boolean =
         (allowEmpty || order.isNotEmpty()) &&
             order.all(String::isNotBlank) &&
@@ -266,7 +352,13 @@ internal class DesktopPlaylistHistoryStore(private val file: Path) {
             tracks.map { it.entryId }.distinct().size == tracks.size
 
     fun remove(playlistId: String, entryId: String): Result<Unit> = update { current ->
-        val next = current.filterNot { it.playlistId == playlistId && it.id == entryId }
+        val next = current.filterNot { entry ->
+            entry.id == entryId && (
+                entry.playlistId == playlistId ||
+                    entry.move?.sourcePlaylistId == playlistId ||
+                    entry.move?.destinationPlaylistId == playlistId
+                )
+        }
         check(next.size != current.size) { "That history entry no longer exists." }
         next
     }
@@ -274,7 +366,12 @@ internal class DesktopPlaylistHistoryStore(private val file: Path) {
     fun markUndone(playlistId: String, entryId: String): Result<Unit> = update { current ->
         var found = false
         current.map { entry ->
-            if (entry.playlistId == playlistId && entry.id == entryId) {
+            if (entry.id == entryId && (
+                    entry.playlistId == playlistId ||
+                        entry.move?.sourcePlaylistId == playlistId ||
+                        entry.move?.destinationPlaylistId == playlistId
+                )
+            ) {
                 found = true
                 entry.copy(undoneAtEpochMs = System.currentTimeMillis())
             } else entry
@@ -372,6 +469,11 @@ internal object DesktopPlaylistHistory {
         afterOrder: List<String>,
     ) = publish(store.recordRemoved(playlistId, playlistTitle, tracks, beforeOrder, afterOrder))
 
+    fun recordMove(
+        move: DesktopPlaylistHistoryMove,
+        tracks: List<DesktopPlaylistHistoryTrack>,
+    ) = publish(store.recordMove(move, tracks))
+
     fun remove(playlistId: String, entryId: String) = store.remove(playlistId, entryId)
 
     fun markUndone(playlistId: String, entryId: String) = store.markUndone(playlistId, entryId)
@@ -439,6 +541,7 @@ internal fun DesktopPlaylistHistoryDialog(
                                             DesktopPlaylistHistoryAction.REORDER -> "Track order changed"
                                             DesktopPlaylistHistoryAction.ADD -> "Tracks added"
                                             DesktopPlaylistHistoryAction.REMOVE -> "Tracks removed"
+                                            DesktopPlaylistHistoryAction.MOVE -> "Tracks moved"
                                         },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
@@ -450,6 +553,9 @@ internal fun DesktopPlaylistHistoryDialog(
                                             DesktopPlaylistHistoryAction.REORDER -> "${entry.afterOrder.size} tracks reordered"
                                             DesktopPlaylistHistoryAction.ADD -> "Added ${entry.tracks.size} tracks"
                                             DesktopPlaylistHistoryAction.REMOVE -> "Removed ${entry.tracks.size} tracks"
+                                            DesktopPlaylistHistoryAction.MOVE -> entry.move?.let { move ->
+                                                "${move.sourcePlaylistTitle} → ${move.destinationPlaylistTitle}"
+                                            } ?: "Moved ${entry.tracks.size} tracks"
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,

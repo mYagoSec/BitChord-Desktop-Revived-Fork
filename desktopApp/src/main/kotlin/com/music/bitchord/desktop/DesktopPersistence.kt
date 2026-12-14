@@ -323,6 +323,10 @@ class DesktopPersistence internal constructor(internal val preferences: Preferen
         )
     }
 
+    internal fun encodePlaylistSnapshot(playlist: DesktopPlaylist): String = playlist.toPreferenceLine()
+
+    internal fun decodePlaylistSnapshot(value: String): DesktopPlaylist? = decodePlaylist(value)
+
     private fun decodePlaylist(value: String): DesktopPlaylist? {
         val fields = value.split(PLAYLIST_DELIMITER)
         if (fields.size < 3) return null
