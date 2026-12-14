@@ -49,7 +49,7 @@ internal object DesktopSongDragRegistry {
     var isDragging by mutableStateOf(false)
         private set
 
-    fun setDragging(active: Boolean) {
+    fun setDragInProgress(active: Boolean) {
         isDragging = active
     }
 
@@ -96,7 +96,7 @@ internal fun Modifier.desktopSongDragSource(
     val currentSongs by rememberUpdatedState(songs)
     val currentSource by rememberUpdatedState(source)
     this.dragAndDropSource { offset ->
-        DesktopSongDragRegistry.setDragging(true)
+        DesktopSongDragRegistry.setDragInProgress(true)
         val payload = DesktopSongDragRegistry.register(currentSongs, currentSource)
         DragAndDropTransferData(
             transferable = DragAndDropTransferable(StringSelection(payload)),
@@ -108,7 +108,7 @@ internal fun Modifier.desktopSongDragSource(
             dragDecorationOffset = offset,
             onTransferCompleted = {
                 DesktopSongDragRegistry.discard(payload)
-                DesktopSongDragRegistry.setDragging(false)
+                DesktopSongDragRegistry.setDragInProgress(false)
             },
         )
     }
@@ -141,12 +141,12 @@ internal fun Modifier.desktopSongDropTarget(
             override fun onEnded(event: DragAndDropEvent) {
                 currentOnHoverChanged(false)
                 currentOnDragActiveChanged(false)
-                DesktopSongDragRegistry.setDragging(false)
+                DesktopSongDragRegistry.setDragInProgress(false)
             }
 
             override fun onDrop(event: DragAndDropEvent): Boolean {
                 currentOnHoverChanged(false)
-                DesktopSongDragRegistry.setDragging(false)
+                DesktopSongDragRegistry.setDragInProgress(false)
                 val payload = DesktopSongDragRegistry.take(event.awtTransferable) ?: return false
                 if (payload.songs.isEmpty()) return false
                 currentOnDrop(payload)
