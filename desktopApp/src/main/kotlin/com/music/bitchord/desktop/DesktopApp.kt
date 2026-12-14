@@ -2170,21 +2170,42 @@ internal fun BitChordDesktopApp(
     }
 
     /** Removes a drag source only after the destination has been confirmed. */
-    suspend fun removeDraggedSongsFromSource(source: DesktopPlaylistDragSource): Result<Unit> = runCatching {
+    suspend fun removeDraggedSongsFromSource(
+        source: DesktopPlaylistDragSource,
+        recordHistory: Boolean = true,
+    ): Result<DesktopPlaylistMoveEndpointSnapshot> = runCatching {
         when (source.kind) {
             DesktopPlaylistDragSourceKind.LOCAL -> {
+                val beforePlaylist = playlists.firstOrNull { it.id == source.playlistId }
+                    ?: error("The local source playlist no longer exists.")
                 val updated = removeLocalPlaylistDragEntries(playlists, source)
                     ?: error("The local source playlist changed while the tracks were being moved. Its tracks were kept.")
+                val afterPlaylist = updated.firstOrNull { it.id == source.playlistId }
+                    ?: error("The local source playlist could not be reloaded after saving.")
                 persistence.savePlaylists(updated)
                 playlists = updated
                 openedCollection?.takeIf { it.browseId == source.playlistId }?.let { open ->
-                    val sourceSongs = updated.firstOrNull { it.id == source.playlistId }?.songs
-                        ?: error("The local source playlist could not be reloaded after saving.")
-                    openedCollection = open.copy(songs = sourceSongs, continuation = null)
+                    openedCollection = open.copy(songs = afterPlaylist.songs, continuation = null)
                 }
+                DesktopPlaylistMoveEndpointSnapshot(
+                    kind = DesktopPlaylistHistoryEndpointKind.LOCAL,
+                    playlistId = source.playlistId,
+                    playlistTitle = source.playlistTitle,
+                    tracks = source.entries.map { entry ->
+                        val index = entry.localIndex ?: error("The local source entry is incomplete.")
+                        DesktopPlaylistHistoryTrack(
+                            entryId = "local-$index",
+                            videoId = entry.song.videoId,
+                            title = entry.song.title,
+                            artist = entry.song.artist,
+                        )
+                    },
+                    beforeLocalSnapshot = persistence.encodePlaylistSnapshot(beforePlaylist),
+                    afterLocalSnapshot = persistence.encodePlaylistSnapshot(afterPlaylist),
+                )
             }
             DesktopPlaylistDragSourceKind.ACCOUNT -> {
-                val sourceBrowseId = "VL${source.playlistId}"
+                val sourceBrowseId = "VL$" + source.playlistId
                 val before = DesktopSearchClient.playlistEntries(sourceBrowseId).getOrThrow()
                 val entries = resolveAccountPlaylistMoveEntries(source, before)
                     ?: error("The account source playlist changed. BitChord kept its tracks and did not remove anything.")
@@ -2196,6 +2217,14 @@ internal fun BitChordDesktopApp(
                     "The source playlist has duplicate entry IDs. No tracks were removed."
                 }
                 val removedIds = entries.mapTo(HashSet()) { it.first }
+                val historyTracks = source.entries.map { entry ->
+                    DesktopPlaylistHistoryTrack(
+                        entryId = entry.accountEntryId.orEmpty(),
+                        videoId = entry.song.videoId,
+                        title = entry.song.title,
+                        artist = entry.song.artist,
+                    )
+                }
                 DesktopSearchClient.removeFromPlaylist(source.playlistId, entries).getOrThrow()
                 val after = DesktopSearchClient.playlistEntries(sourceBrowseId).getOrThrow()
                 check(after.none { it.setVideoId in removedIds }) {
@@ -2205,30 +2234,31 @@ internal fun BitChordDesktopApp(
                     song.setVideoId?.takeIf(String::isNotBlank)
                         ?: error("The source changed after removal; its final state could not be verified.")
                 }
-                if (afterOrder == beforeOrder.filterNot { it in removedIds }) {
+                if (afterOrder == beforeOrder.filterNot { it in removedIds } && recordHistory) {
                     DesktopPlaylistHistory.recordRemoved(
                         playlistId = source.playlistId,
                         playlistTitle = source.playlistTitle,
-                        tracks = source.entries.map { entry ->
-                            DesktopPlaylistHistoryTrack(
-                                entryId = entry.accountEntryId.orEmpty(),
-                                videoId = entry.song.videoId,
-                                title = entry.song.title,
-                                artist = entry.song.artist,
-                            )
-                        },
+                        tracks = historyTracks,
                         beforeOrder = beforeOrder,
                         afterOrder = afterOrder,
                     ).onFailure { failure ->
-                        DesktopTrackLog.log("playlist history: could not record moved source tracks: ${failure.message}")
+                        DesktopTrackLog.log("playlist history: could not record moved source tracks: \${failure.message}")
                     }
-                } else {
+                } else if (afterOrder != beforeOrder.filterNot { it in removedIds }) {
                     DesktopTrackLog.log("playlist history: source tracks were removed, but the remaining order changed concurrently; skipped the move's removal history record")
                 }
                 openedCollection?.takeIf { it.browseId == sourceBrowseId }?.let { open ->
                     openedCollection = open.copy(songs = after, continuation = null)
                 }
                 libraryStale = true
+                DesktopPlaylistMoveEndpointSnapshot(
+                    kind = DesktopPlaylistHistoryEndpointKind.ACCOUNT,
+                    playlistId = source.playlistId,
+                    playlistTitle = source.playlistTitle,
+                    beforeOrder = beforeOrder,
+                    afterOrder = afterOrder,
+                    tracks = historyTracks,
+                )
             }
         }
     }
