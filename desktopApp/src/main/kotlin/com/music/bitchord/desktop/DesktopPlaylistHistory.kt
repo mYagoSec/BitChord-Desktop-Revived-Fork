@@ -24,6 +24,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -64,6 +67,19 @@ internal data class DesktopPlaylistHistoryEntry(
     val tracks: List<DesktopPlaylistHistoryTrack> = emptyList(),
     val undoneAtEpochMs: Long? = null,
 )
+
+internal const val PLAYLIST_UNDO_NOTICE_DURATION_MS = 8_000L
+
+internal fun DesktopPlaylistHistoryEntry.undoNoticeMessage(): String {
+    val playlist = playlistTitle.trim().takeIf(String::isNotBlank)?.let { " “$it”" }.orEmpty()
+    fun trackCount(): String = if (tracks.size == 1) "1 track" else "${tracks.size} tracks"
+    return when (action) {
+        DesktopPlaylistHistoryAction.RENAME -> "Renamed$playlist"
+        DesktopPlaylistHistoryAction.REORDER -> "Reordered ${afterOrder.size} tracks in$playlist"
+        DesktopPlaylistHistoryAction.ADD -> "Added ${trackCount()} to$playlist"
+        DesktopPlaylistHistoryAction.REMOVE -> "Removed ${trackCount()} from$playlist"
+    }
+}
 
 internal fun canUndoPlaylistHistoryOrder(
     currentOrder: List<String>,
@@ -125,8 +141,8 @@ internal class DesktopPlaylistHistoryStore(private val file: Path) {
         playlistTitle: String,
         beforeTitle: String,
         afterTitle: String,
-    ): Result<Unit> {
-        if (beforeTitle == afterTitle) return Result.success(Unit)
+    ): Result<DesktopPlaylistHistoryEntry?> {
+        if (beforeTitle == afterTitle) return Result.success(null)
         if (playlistId.isBlank() || beforeTitle.isBlank() || afterTitle.isBlank()) {
             return Result.failure(IllegalArgumentException("A playlist rename history entry is incomplete."))
         }
@@ -148,8 +164,8 @@ internal class DesktopPlaylistHistoryStore(private val file: Path) {
         playlistTitle: String,
         beforeOrder: List<String>,
         afterOrder: List<String>,
-    ): Result<Unit> {
-        if (beforeOrder == afterOrder) return Result.success(Unit)
+    ): Result<DesktopPlaylistHistoryEntry?> {
+        if (beforeOrder == afterOrder) return Result.success(null)
         val valid = playlistId.isNotBlank() &&
             beforeOrder.isNotEmpty() &&
             beforeOrder.all(String::isNotBlank) &&
@@ -180,7 +196,7 @@ internal class DesktopPlaylistHistoryStore(private val file: Path) {
         tracks: List<DesktopPlaylistHistoryTrack>,
         beforeOrder: List<String>,
         afterOrder: List<String>,
-    ): Result<Unit> {
+    ): Result<DesktopPlaylistHistoryEntry?> {
         if (playlistId.isBlank() || !validTrackSnapshots(tracks) ||
             !validOrder(beforeOrder, allowEmpty = true) || !validOrder(afterOrder)
         ) {
@@ -213,7 +229,7 @@ internal class DesktopPlaylistHistoryStore(private val file: Path) {
         tracks: List<DesktopPlaylistHistoryTrack>,
         beforeOrder: List<String>,
         afterOrder: List<String>,
-    ): Result<Unit> {
+    ): Result<DesktopPlaylistHistoryEntry?> {
         if (playlistId.isBlank() || !validTrackSnapshots(tracks) ||
             !validOrder(beforeOrder) || !validOrder(afterOrder, allowEmpty = true)
         ) {
@@ -265,15 +281,19 @@ internal class DesktopPlaylistHistoryStore(private val file: Path) {
         }.also { check(found) { "That history entry no longer exists." } }
     }
 
-    private fun append(entry: DesktopPlaylistHistoryEntry): Result<Unit> = update { current ->
-        (current + entry)
-            .groupBy(DesktopPlaylistHistoryEntry::playlistId)
-            .values
-            .flatMap { records ->
-                records.sortedBy(DesktopPlaylistHistoryEntry::createdAtEpochMs).takeLast(MAX_PER_PLAYLIST)
-            }
-            .sortedBy(DesktopPlaylistHistoryEntry::createdAtEpochMs)
-            .takeLast(MAX_TOTAL)
+    private fun append(entry: DesktopPlaylistHistoryEntry): Result<DesktopPlaylistHistoryEntry?> = runCatching {
+        synchronized(lock) {
+            val next = (readAll() + entry)
+                .groupBy(DesktopPlaylistHistoryEntry::playlistId)
+                .values
+                .flatMap { records ->
+                    records.sortedBy(DesktopPlaylistHistoryEntry::createdAtEpochMs).takeLast(MAX_PER_PLAYLIST)
+                }
+                .sortedBy(DesktopPlaylistHistoryEntry::createdAtEpochMs)
+                .takeLast(MAX_TOTAL)
+            writeAll(next)
+            entry
+        }
     }
 
     private inline fun update(
@@ -314,18 +334,27 @@ internal object DesktopPlaylistHistory {
     private val store by lazy {
         DesktopPlaylistHistoryStore(DesktopAppIdentity.stateDirectory().resolve("playlist-history.json"))
     }
+    private val _latestUndoNotice = MutableStateFlow<DesktopPlaylistHistoryEntry?>(null)
+    val latestUndoNotice: StateFlow<DesktopPlaylistHistoryEntry?> = _latestUndoNotice.asStateFlow()
+
+    private fun publish(result: Result<DesktopPlaylistHistoryEntry?>): Result<Unit> =
+        result.map { entry -> if (entry != null) _latestUndoNotice.value = entry }
+
+    fun dismissNotice(entryId: String) {
+        if (_latestUndoNotice.value?.id == entryId) _latestUndoNotice.value = null
+    }
 
     fun entries(playlistId: String) = store.entries(playlistId)
 
     fun recordRename(playlistId: String, playlistTitle: String, beforeTitle: String, afterTitle: String) =
-        store.recordRename(playlistId, playlistTitle, beforeTitle, afterTitle)
+        publish(store.recordRename(playlistId, playlistTitle, beforeTitle, afterTitle))
 
     fun recordReorder(
         playlistId: String,
         playlistTitle: String,
         beforeOrder: List<String>,
         afterOrder: List<String>,
-    ) = store.recordReorder(playlistId, playlistTitle, beforeOrder, afterOrder)
+    ) = publish(store.recordReorder(playlistId, playlistTitle, beforeOrder, afterOrder))
 
     fun recordAdded(
         playlistId: String,
@@ -333,7 +362,7 @@ internal object DesktopPlaylistHistory {
         tracks: List<DesktopPlaylistHistoryTrack>,
         beforeOrder: List<String>,
         afterOrder: List<String>,
-    ) = store.recordAdded(playlistId, playlistTitle, tracks, beforeOrder, afterOrder)
+    ) = publish(store.recordAdded(playlistId, playlistTitle, tracks, beforeOrder, afterOrder))
 
     fun recordRemoved(
         playlistId: String,
@@ -341,7 +370,7 @@ internal object DesktopPlaylistHistory {
         tracks: List<DesktopPlaylistHistoryTrack>,
         beforeOrder: List<String>,
         afterOrder: List<String>,
-    ) = store.recordRemoved(playlistId, playlistTitle, tracks, beforeOrder, afterOrder)
+    ) = publish(store.recordRemoved(playlistId, playlistTitle, tracks, beforeOrder, afterOrder))
 
     fun remove(playlistId: String, entryId: String) = store.remove(playlistId, entryId)
 

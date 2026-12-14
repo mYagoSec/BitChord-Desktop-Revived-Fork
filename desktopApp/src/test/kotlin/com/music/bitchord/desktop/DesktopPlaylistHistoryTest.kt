@@ -5,6 +5,8 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DesktopPlaylistHistoryTest {
@@ -32,6 +34,69 @@ class DesktopPlaylistHistoryTest {
         assertTrue(reloaded.entries("playlist-one").single().undoneAtEpochMs != null)
         reloaded.remove("playlist-one", entry.id).getOrThrow()
         assertTrue(reloaded.entries("playlist-one").isEmpty())
+    }
+
+    @Test
+    fun historyRecordReturnsTheExactPersistedEntryForImmediateUndoFeedback() {
+        val entry = assertNotNull(
+            store.recordRename("playlist-one", "Mix", "Before", "After").getOrThrow(),
+        )
+
+        assertEquals(DesktopPlaylistHistoryAction.RENAME, entry.action)
+        assertEquals("Renamed “Mix”", entry.undoNoticeMessage())
+        assertEquals(entry, store.entries("playlist-one").single())
+    }
+
+    @Test
+    fun noOpHistoryChangesDoNotCreateUndoNotices() {
+        assertNull(store.recordRename("playlist-one", "Mix", "Same", "Same").getOrThrow())
+        assertNull(store.recordReorder("playlist-one", "Mix", listOf("a"), listOf("a")).getOrThrow())
+        assertTrue(store.entries("playlist-one").isEmpty())
+    }
+
+    @Test
+    fun undoNoticeMessagesDescribeEachPlaylistChange() {
+        val rename = DesktopPlaylistHistoryEntry(
+            id = "rename",
+            playlistId = "playlist-one",
+            playlistTitle = "Mix",
+            action = DesktopPlaylistHistoryAction.RENAME,
+            createdAtEpochMs = 1L,
+            beforeTitle = "Old",
+            afterTitle = "Mix",
+        )
+        val reorder = DesktopPlaylistHistoryEntry(
+            id = "reorder",
+            playlistId = "playlist-one",
+            playlistTitle = "Mix",
+            action = DesktopPlaylistHistoryAction.REORDER,
+            createdAtEpochMs = 2L,
+            afterOrder = listOf("a", "b", "c"),
+        )
+        val add = DesktopPlaylistHistoryEntry(
+            id = "add",
+            playlistId = "playlist-one",
+            playlistTitle = "Mix",
+            action = DesktopPlaylistHistoryAction.ADD,
+            createdAtEpochMs = 3L,
+            tracks = listOf(DesktopPlaylistHistoryTrack("a", "video-a")),
+        )
+        val remove = DesktopPlaylistHistoryEntry(
+            id = "remove",
+            playlistId = "playlist-one",
+            playlistTitle = "Mix",
+            action = DesktopPlaylistHistoryAction.REMOVE,
+            createdAtEpochMs = 4L,
+            tracks = listOf(
+                DesktopPlaylistHistoryTrack("a", "video-a"),
+                DesktopPlaylistHistoryTrack("b", "video-b"),
+            ),
+        )
+
+        assertEquals("Renamed “Mix”", rename.undoNoticeMessage())
+        assertEquals("Reordered 3 tracks in “Mix”", reorder.undoNoticeMessage())
+        assertEquals("Added 1 track to “Mix”", add.undoNoticeMessage())
+        assertEquals("Removed 2 tracks from “Mix”", remove.undoNoticeMessage())
     }
 
     @Test

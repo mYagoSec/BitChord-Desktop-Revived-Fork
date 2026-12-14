@@ -9588,6 +9588,32 @@ private fun DesktopCollectionPage(
     var historyEntries by remember(collection.browseId) { mutableStateOf(emptyList<DesktopPlaylistHistoryEntry>()) }
     var historyBusyId by remember(collection.browseId) { mutableStateOf<String?>(null) }
     var historyError by remember(collection.browseId) { mutableStateOf<String?>(null) }
+    var undoNoticeError by remember(collection.browseId) { mutableStateOf<String?>(null) }
+    val latestUndoNotice by DesktopPlaylistHistory.latestUndoNotice.collectAsState()
+    val activeUndoNotice = latestUndoNotice?.takeIf { notice ->
+        val age = (System.currentTimeMillis() - notice.createdAtEpochMs).coerceAtLeast(0L)
+        notice.playlistId == collection.playlistId &&
+            notice.undoneAtEpochMs == null &&
+            (age < PLAYLIST_UNDO_NOTICE_DURATION_MS || historyBusyId == notice.id || undoNoticeError != null)
+    }
+    LaunchedEffect(latestUndoNotice?.id) {
+        undoNoticeError = null
+    }
+    LaunchedEffect(activeUndoNotice?.id, historyBusyId, undoNoticeError) {
+        val notice = activeUndoNotice ?: return@LaunchedEffect
+        if (historyBusyId != null) return@LaunchedEffect
+        val age = (System.currentTimeMillis() - notice.createdAtEpochMs).coerceAtLeast(0L)
+        val remaining = if (undoNoticeError != null) {
+            PLAYLIST_UNDO_NOTICE_DURATION_MS
+        } else {
+            (PLAYLIST_UNDO_NOTICE_DURATION_MS - age).coerceAtLeast(0L)
+        }
+        delay(remaining)
+        if (historyBusyId == null) {
+            DesktopPlaylistHistory.dismissNotice(notice.id)
+            undoNoticeError = null
+        }
+    }
     val duplicateGroups = remember(songs, duplicateScanRequested) {
         if (duplicateScanRequested) findPlaylistDuplicateGroups(songs) else emptyList()
     }
@@ -9601,6 +9627,8 @@ private fun DesktopCollectionPage(
         DesktopPlaylistHistory.remove(collection.playlistId, entry.id)
             .onSuccess {
                 historyError = null
+                DesktopPlaylistHistory.dismissNotice(entry.id)
+                undoNoticeError = null
                 refreshPlaylistHistory()
             }
             .onFailure { failure ->
@@ -9736,10 +9764,13 @@ private fun DesktopCollectionPage(
                     }
                 }
                 DesktopPlaylistHistory.markUndone(collection.playlistId, entry.id).getOrThrow()
+                DesktopPlaylistHistory.dismissNotice(entry.id)
+                undoNoticeError = null
             } catch (failure: kotlinx.coroutines.CancellationException) {
                 throw failure
             } catch (failure: Exception) {
                 historyError = failure.message ?: "Could not undo this playlist change."
+                if (activeUndoNotice?.id == entry.id) undoNoticeError = historyError
                 DesktopTrackLog.log("playlist history: undo failed: ${failure.message}")
             } finally {
                 historyBusyId = null
@@ -10797,6 +10828,69 @@ private fun DesktopCollectionPage(
                     .fillMaxHeight()
                     .padding(vertical = 8.dp),
             )
+            activeUndoNotice?.let { entry ->
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp, vertical = 22.dp)
+                        .widthIn(max = 560.dp)
+                        .fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.inverseSurface,
+                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                    tonalElevation = 4.dp,
+                    shadowElevation = 10.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                entry.undoNoticeMessage(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.inverseOnSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            undoNoticeError?.let { message ->
+                                Text(
+                                    message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        TextButton(
+                            enabled = historyBusyId == null,
+                            onClick = { undoPlaylistHistoryEntry(entry) },
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.inversePrimary,
+                            ),
+                        ) {
+                            Text(if (historyBusyId == entry.id) "Undoing…" else "Undo")
+                        }
+                        TextButton(
+                            enabled = historyBusyId == null,
+                            onClick = {
+                                DesktopPlaylistHistory.dismissNotice(entry.id)
+                                undoNoticeError = null
+                            },
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                            ),
+                        ) {
+                            Text("Dismiss")
+                        }
+                    }
+                }
+            }
         }
     }
     if (duplicateDialogOpen) {
