@@ -15,7 +15,6 @@ import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.scrollDelta
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableStateListOf
 import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
@@ -7708,6 +7707,7 @@ private fun DesktopSidebar(
                 }
             }
             val playlistNavState = rememberLazyListState()
+            val sidebarScrollScope = rememberCoroutineScope()
             if (collapsed) {
                 DesktopSidebarItem(DesktopIcons.Actions.PlaylistPlay, "Browse playlists", false, collapsed = true) {
                     onToggleCollapse()
@@ -7727,7 +7727,6 @@ private fun DesktopSidebar(
                         modifier = Modifier
                             .fillMaxSize()
                             .pointerInput(playlistNavState) {
-                                val scrollScope = this
                                 coroutineScope {
                                     awaitPointerEventScope {
                                         while (true) {
@@ -7737,7 +7736,7 @@ private fun DesktopSidebar(
                                             val delta = change.scrollDelta.y
                                             if (delta != 0f) {
                                                 change.consume()
-                                                scrollScope.launch { playlistNavState.scrollBy(delta * 1.35f) }
+                                                sidebarScrollScope.launch { playlistNavState.scrollBy(delta * 1.35f) }
                                             }
                                         }
                                     }
@@ -11358,7 +11357,7 @@ private fun DesktopCollectionPage(
             if (reorderMode) {
                 item(key = "playlist-reorder-instruction") {
                     Text(
-                        "Hold and drag a track by its handle to change the playlist order.",
+                        "Drag a track up or down to change the playlist order.",
                         style = MaterialTheme.typography.bodySmall,
                         color = DesktopSecondary,
                         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
@@ -11752,7 +11751,7 @@ private fun DesktopCollectionSongRow(
                         },
                     )
                 }
-                else -> dragModifier
+                else dragModifier
             )
             .then(
                 if (reorderable) Modifier
