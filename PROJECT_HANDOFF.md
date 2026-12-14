@@ -12,9 +12,11 @@
 - **Integration target branch:** `custom`
 - **Integration PR:** [#11 — Integration: custom desktop build with isolated data and playback improvements](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/pull/11)
 - **Snapshot date:** 2026-12-14
-- **Latest code commit validated by the Windows Portable ZIP workflow:** `40ad9596b89729e478538c6f2ca46c1b8ad42b74`.
-- A documentation-only handoff refresh was committed afterward at `c2ff0108e3ffaf6dec4629f6de8af249a02c4802`; it did not change application code.
-- **Current state:** the branch includes the UX/regression pass in `6d957ba` plus a follow-up fix in `62c0f57` that removes an accidental selection-style reference from non-song BrowseRow and applies selected-row styling to the Typeahead song row instead. Windows CI run [#49363321358](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49363321358) is running on follow-up code commit `62c0f57`; no ZIP for the latest HEAD `62c0f57` is confirmed yet. Manual Windows validation is pending.
+- **Current branch HEAD:** `d6db8e5b06642a1a26be39461eebd02267fbd466` (documentation-only update after the application commits below).
+- **Latest application code:** `62c0f57a7e7ef688bc7757b2aaf540ea84b0605e`; this includes UX fixes from `6d957ba` plus the BrowseRow/Typeahead styling correction.
+- **Latest successful Windows Portable ZIP for older application code:** commit `40ad9596b89729e478538c6f2ca46c1b8ad42b74`; its artifact does not contain the new UX fixes.
+- **Current validation:** Windows run [#49363321358](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49363321358) is testing `62c0f57`. At the last check, setup and version validation passed and `Windows desktop tests` was in progress. No artifact for this code has been confirmed.
+- **Manual validation:** pending. Do not distribute the older ZIP as if it included these UX fixes.
 
 The integration branch is intentionally separate from `custom`. PR #11 is open and draft. **Do not merge it** until the Windows build is green, the user has tested the portable ZIP, and the accepted requirements have been reviewed. Do not modify the upstream repository.
 
@@ -45,15 +47,14 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 - **Commit tested:** `40ad9596b89729e478538c6f2ca46c1b8ad42b74` (`fix(desktop): run account source removal asynchronously`).
 - **Result:** completed successfully. The Windows job and all 12 workflow steps passed: checkout/setup, Windows desktop tests, portable application build, Automix native runtime/on-demand model verification, ZIP packaging, in-place updater test, and artifact upload.
 - **Artifact:** `BitChord-Custom-Portable-dev-test`, 279,193,477 bytes (about 279.2 MB), artifact ID `16715003100`; SHA-256 `05453537e32f91c0fe4a1a0f9d94c241ed33560e77eb43b1f7d752e565bc347f`. It expires on 2026-12-21.
-- This is a successful workflow for the current branch HEAD, including the cross-playlist move compile fix. The ZIP exists and is available from [the workflow run](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49206358826) / [artifact download](https://api.github.com/repos/mYagoSec/BitChord-Desktop-Revived-Fork/actions/artifacts/16715003100/zip).
+- This validates application commit `40ad959` and its cross-playlist move compile fix only; it predates the UX regression pass and does not validate current application code. The older ZIP is available from [the workflow run](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49206358826) / [artifact download](https://api.github.com/repos/mYagoSec/BitChord-Desktop-Revived-Fork/actions/artifacts/16715003100/zip).
 - **Still pending:** the user must manually validate the portable ZIP on Windows, especially local-to-local, account-to-account and account-to-local playlist moves, duplicate occurrences, stale-source conflicts, and safe failure messaging. CI passing is not manual validation.
 
-### Documentation-only handoff refresh run
+### Previous documentation-only handoff refresh run
 
 - **Workflow run:** [#49349217193](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49349217193)
 - **Commit tested:** `c2ff0108e3ffaf6dec4629f6de8af249a02c4802` (handoff-only commit; no application-code changes).
-- **Status at this snapshot:** in progress at `Windows desktop tests`; setup and version validation had passed. Build, ZIP packaging, updater test and artifact upload had not started; no artifact was available yet.
-- The latest successful Windows Portable ZIP for application code remains run #49206358826 on commit `40ad959`. Refresh this run before treating the documentation-only HEAD as CI-verified.
+- **Result:** completed successfully on 2026-12-14. It did not produce a separate portable ZIP because it changed documentation only.
 ### Previous successful Windows portable run
 
 - **Workflow run:** [#49196242042](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49196242042)
@@ -94,7 +95,9 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 
 ### Current immediate next action
 
-Manually test the artifact from run [#49206358826](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49206358826) in the user's Windows environment before implementing unified cross-playlist Undo. The current code compiles and the full Windows Portable ZIP workflow is green, but drag/drop move semantics have not yet been manually validated. Test local-to-local, account-to-account and account-to-local moves where available, including duplicate tracks, source/destination refreshes, and a stale or changed source. Confirm that source rows are not removed when destination verification fails and that conflicts produce the expected message.
+First complete run [#49363321358](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49363321358) for current application commit `62c0f57`. If it passes, confirm the ZIP artifact and have the user validate the UX fixes recorded in section 4: click-to-play versus explicit drag handle; New/Trending selection and drag; Top Songs menu plus selection control; filled checks/selected-row highlight/tooltips; hide stats on narrow windows; persistent sidebar outlines/hover distinction/auto-scroll; cover loading after navigation; artist section “View all” navigation; and explicit view counts. Do not ask the user to test an artifact until this exact code has a successful ZIP upload.
+
+After the UX pass is validated, continue with cross-playlist move validation (local-to-local, account-to-account and account-to-local), including duplicate tracks, source/destination refreshes and stale-source conflicts. Confirm source rows are not removed when destination verification fails and that conflicts produce the expected message. Then implement unified cross-playlist Undo.
 
 The move implementation uses verified origins: owned account playlists use stable set-video IDs; local playlists use saved indices plus Song snapshots. Local-to-local moves persist both lists in one update. Cross-boundary moves add and verify the destination before removing the source. Source removal re-checks current entries and refuses to delete rows that changed, disappeared or cannot be uniquely identified. Unowned account playlists, non-playlist pages and incomplete/unresolved YouTube selections remain copy-only. Focused tests cover repeated account tracks, duplicate local occurrences, transactional local moves and stale-source refusal; the current Windows CI run passed.
 
