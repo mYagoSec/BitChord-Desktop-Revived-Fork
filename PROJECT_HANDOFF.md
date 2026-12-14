@@ -11,9 +11,9 @@
 - **Working branch:** `test/integrated-windows-build`
 - **Integration target branch:** `custom`
 - **Integration PR:** [#11 — Integration: custom desktop build with isolated data and playback improvements](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/pull/11)
-- **Snapshot date:** 2026-12-13
-- **HEAD before this update:** `db510af6ccf1f371a88969cd3b98bdaf7ced3462` (documentation-only handoff commit)
-- **Current code change:** `fix(models): preserve availability in legacy Song constructor` (refresh the actual branch HEAD on GitHub; this handoff is committed with that code change).
+- **Snapshot date:** 2026-12-14
+- **HEAD before this update:** `1992d7d01c1986517b1f1ae998986e8f61722813`.
+- **Current code change:** `feat(desktop): restore local playlists from BitChord JSON backups`; its Windows Portable ZIP workflow passed.
 
 The integration branch is intentionally separate from `custom`. PR #11 is open and draft. **Do not merge it** until the Windows build is green, the user has tested the portable ZIP, and the accepted requirements have been reviewed. Do not modify the upstream repository.
 
@@ -31,12 +31,12 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 
 ### Latest successful Windows portable run
 
-- **Workflow run:** [#49178323427](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49178323427)
-- **Commit tested:** \`e068e2d02cec3b6496667d757550c9e7d5699c1e\`
+- **Workflow run:** [#49181751986](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49181751986)
+- **Commit tested:** `1992d7d01c1986517b1f1ae998986e8f61722813`
 - **Result:** completed successfully. All 12 workflow steps passed: Windows desktop tests, portable app build, Automix native/runtime checks, ZIP packaging, in-place update helper test, and artifact upload.
-- **Artifact:** \`BitChord-Custom-Portable-dev-test\`, 279,131,063 bytes (about 279 MB), artifact ID \`16703462969\`. It expires on 2026-12-20.
-- This build includes the compact playlist-statistics header and quick scrollbar-track page jumps. Both are CI-tested; manual validation by the user is still pending.
-- The JSON local-restore feature below is newer than this successful run; its CI is pending until the next workflow completes.
+- **Artifact:** `BitChord-Custom-Portable-dev-test`, 279,146,055 bytes (about 279 MB), artifact ID `16704762820`. It expires on 2026-12-21.
+- This build includes compact playlist statistics, scrollbar track-click paging, and local BitChord JSON restore. The new JSON importer is CI-tested; the user still needs to validate file selection and the restored playlist in Windows.
+- The scrollbar behavior also remains pending manual validation.
 
 ### Earlier failing runs (historical)
 
@@ -64,9 +64,15 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 
 ### Current immediate next action
 
-Run the Windows Portable ZIP workflow for the new BitChord JSON import commit and fix any failure before stacking another feature. The importer offers a native JSON file picker and reconstructs a validated BitChord backup as a new local \`On device\` playlist. It preserves order, repeated entries and their \`setVideoId\` identities, artist credits, availability, and the exported local/playback metadata. Focused round-trip and malformed-file tests are included; CI and manual file-picker validation are pending.
+Run the Windows Portable ZIP workflow for the playlist search-scope status change and resolve any failure before starting another feature. The UI now distinguishes:
+- page continuation currently loading (matches can still change);
+- continuation still available after an interrupted/failed page (partial results and retry instruction);
+- all playlist pages loaded (matches cover the full loaded playlist).
 
-After that build is green, continue with large-playlist search completeness/status, then decide account-side restore behavior as a separate, explicitly verified step.
+The status is only shown for non-empty playlist queries and is based on the currently displayed filtered result count and loaded track count. Focused tests cover blank query, actively loading, failed continuation, and completed/zero-result searches. CI and manual validation are pending.
+
+After that build passes, proceed to the next feature group in the documented order: history detail/Undo feedback. Remote YouTube Music playlist reconstruction remains an open follow-up, separate from local JSON restore.
+
 
 
 ## 4. Approved feature scope and progress
@@ -98,10 +104,10 @@ Status labels:
 | Playlist change history | Partial | History infrastructure records rename/reorder/add/remove and supports Undo. Improve/verify the details of which tracks changed, coverage of playlist mutations, and immediate user-facing Undo notification. |
 | Unavailable-track detector | Partial | Parser detects YouTube's greyed-out/unavailable marker and can recover playlist entry identifiers from the removal endpoint. UI marks unavailable tracks and disables unsupported actions; removal stays available. Availability is persisted and included in JSON/CSV. **Matching replacement suggestions and a user-controlled replace flow are not implemented.** |
 | Undo actions | Partial | Undo for supported history actions exists. Verify safety for conflicts, collisions, and partial server failures; improve notification/feedback. |
-| Export and backup | Partial | JSON and CSV export exist. Local restore from BitChord JSON v1 now validates the app/schema/count/entry positions and reconstructs the exported Song metadata in a new On device playlist. It does not back up audio files or recreate a remote YouTube Music playlist. CI and manual testing for the new importer are pending. |
+| Export and backup | Partial | JSON and CSV export exist. Local restore from BitChord JSON v1 validates app/schema/count/entry positions and reconstructs exported Song metadata in a new On device playlist. Windows CI passed in run #49181751986; user validation is pending. It does not back up audio files or recreate a remote YouTube Music playlist. |
 | Duplicate-track finder | Implemented in branch | Duplicate grouping and a dialog to choose entries to remove exist; tests are present. Verify behavior with repeated songs that have distinct playlist-entry IDs. |
 | Drag/move tracks between playlists | Partial | Adding/copying to a destination exists. Safe move semantics (add destination successfully, then remove source, with recovery if either operation fails) remain to be implemented or explicitly resolved with the user. |
-| Optional playlist statistics | In progress — layout being corrected | The requested placement is a compact, always-visible summary on the **right side of the playlist header**, in the empty space beside the title/actions area. It is not a new right sidebar and must not replace or occupy the existing Now Playing / Lyrics / Artist / Credits / Queue sidebar. Show lightweight counts (tracks, duration, artists), animated hover feedback, and be truthful when only loaded pages are counted. The older dedicated statistics sidebar and overflow-menu entry are being removed. |
+| Optional playlist statistics | Implemented; CI green | Compact summary sits on the **right side of the playlist header**, in the empty space beside the title/actions area. It does not occupy the existing Now Playing / Lyrics / Artist / Credits / Queue sidebar. Lightweight counts update as pages load; expensive duplicate scans are not run for the header. Manual validation is pending. |
 | Improved playlist search | Partial | Local filtering by title/artist/album exists for currently loaded songs. Search should be reviewed for very large playlists and whether the user's expected results include pages that have not yet loaded. |
 
 ### Latest user clarification — playlist statistics placement (2026-12-13)
@@ -173,7 +179,7 @@ Do not invent extra feature scope while finishing the approved list.
 
 1. Implement and validate the compact playlist-statistics summary in the header's right-hand empty space, then confirm the Windows workflow for that change. The latest baseline commit `5c2bd4e` has a fully green Windows portable ZIP run.
 2. Finish scrollbar track-click/page-jump behavior and verify the statistics panel presentation/on-demand behavior.
-3. Complete large-playlist search behavior. Local BitChord JSON restore is implemented on the branch (CI pending); remote YouTube Music playlist reconstruction remains a separate follow-up.
+3. Finish large-playlist search behavior (partial-result scope indicator in progress; CI pending). Local BitChord JSON restore is implemented and CI-green; remote YouTube Music playlist reconstruction remains a separate follow-up.
 4. Finish history detail/Undo feedback and strengthen failure/conflict tests.
 5. Decide and implement safe cross-playlist **move** semantics (not just copy).
 6. Implement unavailable-track replacement candidates and a manual user-confirmed replacement flow.

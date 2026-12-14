@@ -9570,6 +9570,17 @@ private fun DesktopCollectionPage(
             else -> filtered
         }
     }
+    val searchStatus = if (collection.type == BrowseType.PLAYLIST) {
+        playlistCollectionSearchStatus(
+            query = listQuery,
+            matchCount = shownSongs.size,
+            loadedTrackCount = songs.size,
+            hasMorePages = collection.continuation != null,
+            loadingMore = loadingMore,
+        )
+    } else {
+        null
+    }
     var moreOpen by remember(collection.browseId) { mutableStateOf(false) }
     var duplicateDialogOpen by remember(collection.browseId) { mutableStateOf(false) }
     var duplicateScanRequested by remember(collection.browseId) { mutableStateOf(false) }
@@ -10558,6 +10569,16 @@ private fun DesktopCollectionPage(
                         onSearch = {},
                         modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
                         placeholder = DesktopStrings["search_this_list", "Search this list"],
+                    )
+                }
+            }
+            searchStatus?.let { message ->
+                item(key = "collection-search-status") {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DesktopSecondary,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                     )
                 }
             }
