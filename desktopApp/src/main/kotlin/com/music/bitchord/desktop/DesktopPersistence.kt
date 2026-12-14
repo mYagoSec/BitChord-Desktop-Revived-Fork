@@ -1,6 +1,8 @@
 package com.music.bitchord.desktop
 
 import com.music.bitchord.data.lyrics.LyricsSource
+import com.music.bitchord.data.model.ArtistRef
+import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.Song
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -280,6 +282,11 @@ class DesktopPersistence internal constructor(internal val preferences: Preferen
         song.sourceQuality.orEmpty(),
         song.isExplicit?.toString().orEmpty(),
         song.isAvailable.toString(),
+        encodeArtistRefs(song.artists),
+        song.downloadFormat.orEmpty(),
+        song.playbackSource.orEmpty(),
+        song.playbackSourceType?.name.orEmpty(),
+        song.playbackSourceId.orEmpty(),
     ).joinToString(DELIMITER, transform = ::encode)
 
     private fun decodeSong(value: String): Song? {
@@ -306,6 +313,13 @@ class DesktopPersistence internal constructor(internal val preferences: Preferen
             sourceQuality = fields.getOrNull(16)?.ifBlank { null },
             isExplicit = fields.getOrNull(17)?.toBooleanStrictOrNull(),
             isAvailable = fields.getOrNull(18)?.toBooleanStrictOrNull() ?: true,
+            artists = decodeArtistRefs(fields.getOrNull(19).orEmpty()),
+            downloadFormat = fields.getOrNull(20)?.ifBlank { null },
+            playbackSource = fields.getOrNull(21)?.ifBlank { null },
+            playbackSourceType = fields.getOrNull(22)?.takeIf(String::isNotBlank)?.let { value ->
+                runCatching { PlaybackSourceType.valueOf(value) }.getOrNull()
+            },
+            playbackSourceId = fields.getOrNull(23)?.ifBlank { null },
         )
     }
 
@@ -379,11 +393,45 @@ private fun DesktopPlaylist.toPreferenceLine(): String = listOf(
             song.sourceQuality.orEmpty(),
             song.isExplicit?.toString().orEmpty(),
             song.isAvailable.toString(),
+            encodeArtistRefs(song.artists),
+            song.downloadFormat.orEmpty(),
+            song.playbackSource.orEmpty(),
+            song.playbackSourceType?.name.orEmpty(),
+            song.playbackSourceId.orEmpty(),
         ).joinToString("|", transform = { field ->
             Base64.getUrlEncoder().withoutPadding().encodeToString(field.toByteArray(StandardCharsets.UTF_8))
         })
     },
 ).joinToString("#")
+
+/**
+ * Artist credits are nested Base64 fields so commas, colons, pipes and non-ASCII names remain
+ * lossless inside the existing pipe-delimited, outer-Base64 song record.
+ */
+private fun encodeArtistRefs(artists: List<ArtistRef>): String =
+    artists.joinToString(",") { artist ->
+        val name = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(artist.name.toByteArray(StandardCharsets.UTF_8))
+        val browseId = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(artist.browseId.orEmpty().toByteArray(StandardCharsets.UTF_8))
+        "$name:$browseId"
+    }
+
+private fun decodeArtistRefs(value: String): List<ArtistRef> {
+    if (value.isBlank()) return emptyList()
+    val decoder = Base64.getUrlDecoder()
+    return value.split(",").mapNotNull { entry ->
+        val separator = entry.indexOf(':')
+        if (separator < 0) return@mapNotNull null
+        val name = runCatching {
+            String(decoder.decode(entry.substring(0, separator)), StandardCharsets.UTF_8)
+        }.getOrNull() ?: return@mapNotNull null
+        val browseId = runCatching {
+            String(decoder.decode(entry.substring(separator + 1)), StandardCharsets.UTF_8)
+        }.getOrNull() ?: return@mapNotNull null
+        ArtistRef(name = name, browseId = browseId.ifBlank { null })
+    }
+}
 
 /** Preserve playlist ordering and metadata, but play the actual verified local files. */
 internal fun DesktopPlaylist.availableDownloads(downloads: List<Song>): List<Song> {
