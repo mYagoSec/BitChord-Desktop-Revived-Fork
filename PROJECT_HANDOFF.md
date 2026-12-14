@@ -12,13 +12,11 @@
 - **Integration target branch:** `custom`
 - **Integration PR:** [#11 — Integration: custom desktop build with isolated data and playback improvements](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/pull/11)
 - **Snapshot date:** 2026-12-14
-- **Branch HEAD before this handoff refresh:** `eeacf8bd2ade98b77e706d0dc2c44f62932c7127` (documentation-only changes since application-code commit `61d084d`).
-- **Application-code HEAD:** `61d084d009a9b762195845b494b562a520e5d49b`.
-- **Latest application code:** `61d084d009a9b762195845b494b562a520e5d49b`; this includes the UX pass in `6d957ba`, the BrowseRow/Typeahead correction in `62c0f57`, and the JVM setter-clash fix for the global drag flag.
-- **Latest successful Windows Portable ZIP for older application code:** commit `40ad9596b89729e478538c6f2ca46c1b8ad42b74`; its artifact does not contain the new UX fixes.
-- **Latest failed UX validation:** run [#49363321358](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49363321358) reached `:desktopApp:compileKotlin` then failed because `isDragging`'s generated setter and `setDragging(Boolean)` had the same JVM signature. This is fixed in `61d084d`.
-- **Current validation:** Windows run [#49364879997](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49364879997) is validating `61d084d`; no ZIP for the UX fixes is confirmed until that run passes and uploads an artifact.
-- **Manual validation:** pending. Do not distribute the older ZIP as if it included these UX fixes.
+- **Branch HEAD before this handoff refresh:** `0f30827e4fa255b3e0953aaaffada0bdff0df82d` (documentation-only updates after the current application code).
+- **Current application-code commit:** `61d084d009a9b762195845b494b562a520e5d49b`; it includes the UX pass in `6d957ba`, the BrowseRow/Typeahead correction in `62c0f57`, and the JVM setter-clash fix for global drag state.
+- **Latest Windows Portable ZIP workflow:** [#49364879997](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49364879997) completed successfully on application commit `61d084d`. All workflow steps passed: Windows desktop tests, portable application build, Automix runtime/model verification, ZIP packaging, portable updater exercise, and artifact upload.
+- **Artifact:** `BitChord-Custom-Portable-dev-test`, 279,219,435 bytes (about 279.2 MB), artifact ID `16797167625`; SHA-256 `a4cda6c2fd5c889b6a5c9045fa0be8ec20316bebb930c09d5d79bc38c135ec0c`. Expires `2026-12-21 19:01:59 UTC`. Download from [the workflow artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49364879997/artifacts/16797167625) or [direct ZIP API URL](https://api.github.com/repos/mYagoSec/BitChord-Desktop-Revived-Fork/actions/artifacts/16797167625/zip).
+- **Manual Windows validation:** pending. The ZIP is now ready for the user to test; CI success does not prove every drag/selection/artwork behavior in the user's environment.
 
 The integration branch is intentionally separate from `custom`. PR #11 is open and draft. **Do not merge it** until the Windows build is green, the user has tested the portable ZIP, and the accepted requirements have been reviewed. Do not modify the upstream repository.
 
@@ -34,22 +32,20 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 
 ## 3. Current build / CI state — highest priority
 
-### Latest Windows run — drag state setter correction (in progress)
+### Latest Windows run — UX/regression pass (successful)
 
 - **Workflow run:** [#49364879997](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49364879997)
 - **Commit tested:** `61d084d009a9b762195845b494b562a520e5d49b` (`fix(desktop): avoid drag state setter signature clash`).
-- **Previous run:** [#49363321358](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49363321358) failed in `:desktopApp:compileKotlin` because the delegated `isDragging` property generated JVM setter `setDragging(Boolean)`, which collided with a same-named helper. Commit `61d084d` renames the helper to `setDragInProgress` at all call sites.
-- **What passed before that failure:** shared/runtime/UI Kotlin compilation and the shared, desktopRuntime and desktopUi test tasks ran; the failure happened when compiling desktopApp. Native SMTC build also succeeded before the Kotlin compile error. This is not a successful full Windows workflow.
-- **Current status:** run #49364879997 has started for the corrected commit; no final conclusion or artifact is confirmed yet.
-- **Artifact:** none for the new UX code until run #49364879997 completes all steps and uploads the ZIP.
-### Most recent successful Windows portable run before this UX pass
- — cross-playlist move fix
+- **Result:** completed successfully on 2026-12-14. Every workflow step passed: Windows desktop tests, build portable application, verify Automix native runtime/on-demand model packaging, package portable ZIP, exercise the real portable updater helper, and upload the ZIP.
+- **Artifact:** `BitChord-Custom-Portable-dev-test`, 279,219,435 bytes (about 279.2 MB), artifact ID `16797167625`; SHA-256 `a4cda6c2fd5c889b6a5c9045fa0be8ec20316bebb930c09d5d79bc38c135ec0c`. Expires `2026-12-21 19:01:59 UTC`. Use [the workflow artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49364879997/artifacts/16797167625) or [direct ZIP API URL](https://api.github.com/repos/mYagoSec/BitChord-Desktop-Revived-Fork/actions/artifacts/16797167625/zip).
+- **Remaining validation:** user's manual Windows testing of the reported UX issues. Do not mark them user-verified until feedback is received.
+### Previous successful Windows portable ZIP — cross-playlist move fix
 
 - **Workflow run:** [#49206358826](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49206358826)
 - **Commit tested:** `40ad9596b89729e478538c6f2ca46c1b8ad42b74` (`fix(desktop): run account source removal asynchronously`).
 - **Result:** completed successfully. The Windows job and all 12 workflow steps passed: checkout/setup, Windows desktop tests, portable application build, Automix native runtime/on-demand model verification, ZIP packaging, in-place updater test, and artifact upload.
 - **Artifact:** `BitChord-Custom-Portable-dev-test`, 279,193,477 bytes (about 279.2 MB), artifact ID `16715003100`; SHA-256 `05453537e32f91c0fe4a1a0f9d94c241ed33560e77eb43b1f7d752e565bc347f`. It expires on 2026-12-21.
-- This validates application commit `40ad959` and its cross-playlist move compile fix only; it predates the UX regression pass and does not validate current application code. The older ZIP is available from [the workflow run](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49206358826) / [artifact download](https://api.github.com/repos/mYagoSec/BitChord-Desktop-Revived-Fork/actions/artifacts/16715003100/zip).
+- This earlier artifact validates application commit `40ad959` only and predates the current UX regression pass. It is retained here for historical reference; use artifact `16797167625` for current manual testing.
 - **Still pending:** the user must manually validate the portable ZIP on Windows, especially local-to-local, account-to-account and account-to-local playlist moves, duplicate occurrences, stale-source conflicts, and safe failure messaging. CI passing is not manual validation.
 
 ### Previous documentation-only handoff refresh run
@@ -97,9 +93,9 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 
 ### Current immediate next action
 
-Complete run [#49364879997](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49364879997) for application commit `61d084d`. If green, confirm the portable ZIP artifact and only then ask the user to validate the UX fixes: click-to-play versus explicit drag handle; New/Trending selection and drag; Top Songs menu plus selection; filled checks/row highlight/tooltips; responsive stats; all sidebar playlist outlines, hover fill and auto-scroll; artwork retention/load time; artist section “View all” navigation; and explicit view counts. If the run fails, inspect its logs and fix the actual error before sending any ZIP for manual testing.
+Run [#49364879997](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49364879997) is green and has uploaded artifact `16797167625`. The next action is for the user to download and manually validate that exact ZIP on Windows: click-to-play versus explicit drag handle; New/Trending selection and drag; Top Songs menu plus selection; filled checks/row highlight/tooltips; stats hidden on narrow windows; persistent sidebar outlines, hovered-target fill and auto-scroll; artwork loading/retention after navigation; artist section “View all” navigation; and view counts only where explicitly supplied.
 
-After UX validation, continue cross-playlist move validation (local-to-local, account-to-account and account-to-local), including duplicate tracks and stale-source conflicts, then implement unified cross-playlist Undo.
+After the user reports those results, fix any remaining UX regressions. Then validate cross-playlist moves (local-to-local, account-to-account and account-to-local), including duplicate tracks and stale-source conflicts, before implementing unified cross-playlist Undo.
 
 The move implementation uses verified origins: owned account playlists use stable set-video IDs; local playlists use saved indices plus Song snapshots. Local-to-local moves persist both lists in one update. Cross-boundary moves add and verify the destination before removing the source. Source removal re-checks current entries and refuses to delete rows that changed, disappeared or cannot be uniquely identified. Unowned account playlists, non-playlist pages and incomplete/unresolved YouTube selections remain copy-only. Focused tests cover repeated account tracks, duplicate local occurrences, transactional local moves and stale-source refusal; the current Windows CI run passed.
 
@@ -157,7 +153,7 @@ Status labels:
 | Artist page section headings could not open full lists | SectionTitle now accepts click actions; artist shelves with YouTube `moreBrowseId` expose the heading and a “View all” action. Top Songs uses the artist page's official `moreSongsBrowseId`. | Open Albums, Singles & EPs, videos/live sections, and Top Songs; verify each opens its full list rather than a fabricated route. |
 | Top Songs lacked view counts | Added optional `Song.viewCountText`, parsed only when the subtitle has an explicit “views” tally; display is wired into Top Songs and collection rows. | Confirm counts appear only where YouTube supplies views; plays and track totals must not be mislabeled as views. |
 
-**Automated tests added/updated in this pass:** responsive-statistics width threshold; view-count parsing distinguishing `views` from `plays`/track totals; updated decoded-artwork and Coil cache-budget assertions. The current Windows Actions run #49363321358 is still pending, so none of these changes should yet be marked CI-green or manually validated.
+**Automated tests added/updated in this pass:** responsive-statistics width threshold; view-count parsing distinguishing `views` from `plays`/track totals; updated decoded-artwork and Coil cache-budget assertions. Windows CI run #49364879997 passed for the current app-code commit. All listed fixes are **CI-built/tested**, but their visual/interaction behavior remains **pending user verification** on Windows.
 
 **Follow-up fixes:** commit `62c0f57` removes the accidental `selected` reference from `BrowseRow` (a non-song navigation row) and puts the selected-row highlight on `TypeaheadSongRow`. Commit `61d084d` renames the drag-state helper to `setDragInProgress` to avoid the JVM setter collision caught by Windows CI. Run #49364879997 is the authoritative validation for current app code.
 ### Latest user clarification — playlist statistics placement (2026-12-13)
@@ -166,7 +162,7 @@ Status labels:
 - On a wide desktop layout, place a compact statistics block on the far right of the playlist header. The left side keeps playlist artwork, title, privacy/metadata and existing controls; use the otherwise empty right side of this header.
 - Keep it visually small and polished, with pleasant hover feedback on each metric. Initial lightweight metrics: track count, duration, and artist count.
 - When the playlist is still loading, label the figures as loaded/partial and explain that they update as more pages load. Avoid running the expensive duplicate scan just to paint the always-visible header.
-- At narrower widths, allow the compact summary to wrap below the header instead of squeezing the title and buttons.
+- At narrower widths, **hide the statistics entirely** when the available header width is insufficient. Do not wrap them below the header, overlap the title, or squeeze the actions; current implementation hides them below 1,280 dp and has a threshold unit test.
 - Keep the existing right-hand playback sidebar exclusively for Now Playing, lyrics, artist info, credits and queue.
 - Remove the old `PLAYLIST_STATS` side-panel mode and the old overflow-menu action; stats should be visible directly in the playlist header.
 
