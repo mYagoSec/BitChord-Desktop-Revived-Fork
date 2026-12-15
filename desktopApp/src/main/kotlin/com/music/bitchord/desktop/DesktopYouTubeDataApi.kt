@@ -1,0 +1,341 @@
+package com.music.bitchord.desktop
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.buildJsonObject
+import java.awt.image.ImageReader
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.URI
+import java.net.URLEncoder
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.charset.StandardCharsets
+import java.time.Duration
+import javax.imageio.ImageIO
+
+/**
+ * Narrow YouTube Data API v3 surface for custom playlist artwork.
+ *
+ * This client deliberately accepts an OAuth access token from its caller. YouTube Music cookies
+ * and the Google Drive appData OAuth grant are not interchangeable with this API's grant.
+ */
+internal class DesktopYouTubeDataApi(
+    private val httpClient: HttpClient = HttpClient.newBuilder()
+        .connectTimeout(Duration.ofSeconds(15))
+        .build(),
+    private val apiBaseUrl: String = API_BASE_URL,
+    private val uploadBaseUrl: String = UPLOAD_BASE_URL,
+) {
+    data class PlaylistImage(
+        val id: String,
+        val playlistId: String,
+        val type: String,
+        val width: Int?,
+        val height: Int?,
+    )
+
+    class ApiException(
+        val statusCode: Int,
+        val reason: String?,
+        message: String,
+    ) : IOException(message)
+
+    class PlaylistNotOwnedException(
+        val playlistId: String,
+        val playlistChannelId: String,
+    ) : SecurityException("Playlist $playlistId is not owned by a channel authorized by this account")
+
+    /**
+     * Verifies playlist ownership against channels returned by channels.list(mine=true), then
+     * inserts or replaces the custom hero image. It never changes the playlist itself.
+     */
+    suspend fun setPlaylistImage(
+        accessToken: String,
+        playlistId: String,
+        imageBytes: ByteArray,
+        mimeType: String,
+    ): PlaylistImage = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank()) { "YouTube Data API sign-in is required" }
+        require(playlistId.isNotBlank()) { "Playlist ID is missing" }
+        validateImage(imageBytes, mimeType)
+
+        val ownedChannelIds = listOwnedChannelIds(accessToken)
+        if (ownedChannelIds.isEmpty()) {
+            throw SecurityException("The authorized Google account has no YouTube channel available for playlist edits")
+        }
+
+        val playlistChannelId = playlistChannelId(accessToken, playlistId)
+            ?: throw SecurityException("YouTube could not verify this playlist's owner channel")
+        if (playlistChannelId !in ownedChannelIds) {
+            throw PlaylistNotOwnedException(playlistId, playlistChannelId)
+        }
+
+        val existing = findHeroImage(accessToken, playlistId)
+        if (existing != null) {
+            updateImage(accessToken, existing.id, existing.playlistId, imageBytes, mimeType)
+        } else {
+            try {
+                insertImage(accessToken, playlistId, imageBytes, mimeType)
+            } catch (failure: ApiException) {
+                // Another BitChord instance (or YouTube client) may have created the hero image
+                // after our list call. Re-list and update only when the server confirms that race.
+                if (failure.statusCode != 409 || failure.reason != IMAGE_ALREADY_EXISTS) throw failure
+                val racedImage = findHeroImage(accessToken, playlistId) ?: throw failure
+                updateImage(accessToken, racedImage.id, racedImage.playlistId, imageBytes, mimeType)
+            }
+        }
+    }
+
+    private fun listOwnedChannelIds(accessToken: String): Set<String> {
+        val result = linkedSetOf<String>()
+        var pageToken: String? = null
+        do {
+            val query = mutableListOf(
+                "part" to "id",
+                "mine" to "true",
+                "maxResults" to "50",
+            )
+            pageToken?.let { query += "pageToken" to it }
+            val body = getJson(accessToken, apiUrl("channels", query))
+            body.array("items").forEach { item ->
+                item.jsonObjectOrNull()?.string("id")?.takeIf(String::isNotBlank)?.let(result::add)
+            }
+            pageToken = body.string("nextPageToken")
+        } while (pageToken != null)
+        result
+    }
+
+    private fun playlistChannelId(accessToken: String, playlistId: String): String? {
+        val body = getJson(
+            accessToken,
+            apiUrl(
+                "playlists",
+                listOf(
+                    "part" to "snippet",
+                    "id" to playlistId,
+                    "maxResults" to "1",
+                ),
+            ),
+        )
+        return body.array("items").firstOrNull()?.jsonObjectOrNull()
+            ?.get("snippet")?.jsonObjectOrNull()
+            ?.string("channelId")
+    }
+
+    private fun findHeroImage(accessToken: String, playlistId: String): PlaylistImage? {
+        val body = getJson(
+            accessToken,
+            apiUrl(
+                "playlistImages",
+                listOf(
+                    "part" to "snippet",
+                    "playlistId" to playlistId,
+                    "maxResults" to "50",
+                ),
+            ),
+        )
+        return body.array("items").firstNotNullOfOrNull { element ->
+            val item = element.jsonObjectOrNull() ?: return@firstNotNullOfOrNull null
+            val snippet = item["snippet"]?.jsonObjectOrNull() ?: return@firstNotNullOfOrNull null
+            if (snippet.string("type") != IMAGE_TYPE_HERO) return@firstNotNullOfOrNull null
+            PlaylistImage(
+                id = item.string("id") ?: return@firstNotNullOfOrNull null,
+                playlistId = snippet.string("playlistId") ?: playlistId,
+                type = IMAGE_TYPE_HERO,
+                width = snippet.int("width"),
+                height = snippet.int("height"),
+            )
+        }
+    }
+
+    private fun insertImage(
+        accessToken: String,
+        playlistId: String,
+        imageBytes: ByteArray,
+        mimeType: String,
+    ): PlaylistImage {
+        val metadata = buildJsonObject {
+            put(
+                "snippet",
+                buildJsonObject {
+                    put("playlistId", playlistId)
+                    put("type", IMAGE_TYPE_HERO)
+                },
+            )
+        }
+        val url = uploadUrl("playlistImages", listOf("part" to "snippet"))
+        val body = uploadMultipart(accessToken, url, "POST", metadata.toString().toByteArray(), imageBytes, mimeType)
+        return body.toPlaylistImage(playlistId)
+    }
+
+    private fun updateImage(
+        accessToken: String,
+        imageId: String,
+        playlistId: String,
+        imageBytes: ByteArray,
+        mimeType: String,
+    ): PlaylistImage {
+        // The official media-upload update route rejects both the part query parameter and snippet.
+        val metadata = buildJsonObject { put("id", imageId) }
+        val body = uploadMultipart(
+            accessToken = accessToken,
+            url = uploadUrl("playlistImages"),
+            method = "PUT",
+            metadataBytes = metadata.toString().toByteArray(),
+            imageBytes = imageBytes,
+            mimeType = mimeType,
+        )
+        return body.toPlaylistImage(playlistId)
+    }
+
+    private fun getJson(accessToken: String, url: String): JsonObject {
+        val request = HttpRequest.newBuilder(URI(url))
+            .timeout(Duration.ofSeconds(30))
+            .header("Authorization", "Bearer $accessToken")
+            .header("Accept", "application/json")
+            .GET()
+            .build()
+        return execute(request)
+    }
+
+    private fun uploadMultipart(
+        accessToken: String,
+        url: String,
+        method: String,
+        metadataBytes: ByteArray,
+        imageBytes: ByteArray,
+        mimeType: String,
+    ): JsonObject {
+        val boundary = "bitchord-" + java.lang.Long.toHexString(System.nanoTime())
+        val body = ByteArrayOutputStream(metadataBytes.size + imageBytes.size + 512).apply {
+            write("--$boundary\r\n".toByteArray(StandardCharsets.UTF_8))
+            write("Content-Type: application/json; charset=UTF-8\r\n\r\n".toByteArray(StandardCharsets.UTF_8))
+            write(metadataBytes)
+            write("\r\n--$boundary\r\n".toByteArray(StandardCharsets.UTF_8))
+            write("Content-Type: $mimeType\r\n".toByteArray(StandardCharsets.UTF_8))
+            write("Content-Transfer-Encoding: binary\r\n\r\n".toByteArray(StandardCharsets.UTF_8))
+            write(imageBytes)
+            write("\r\n--$boundary--\r\n".toByteArray(StandardCharsets.UTF_8))
+        }.toByteArray()
+
+        val request = HttpRequest.newBuilder(URI(url))
+            .timeout(Duration.ofSeconds(90))
+            .header("Authorization", "Bearer $accessToken")
+            .header("Content-Type", "multipart/related; boundary=$boundary")
+            .method(method, HttpRequest.BodyPublishers.ofByteArray(body))
+            .build()
+        return execute(request)
+    }
+
+    private fun execute(request: HttpRequest): JsonObject {
+        val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
+        val parsed = response.body().takeIf(String::isNotBlank)?.let { raw ->
+            runCatching { json.parseToJsonElement(raw).jsonObjectOrNull() }.getOrNull()
+        }
+        if (response.statusCode() !in 200..299) {
+            val error = parsed?.get("error")?.jsonObjectOrNull()
+            val firstDetail = (error?.get("errors") as? JsonArray)?.firstOrNull()?.jsonObjectOrNull()
+            val reason = firstDetail?.string("reason")
+            val message = error?.string("message")
+                ?: "YouTube Data API request failed (HTTP ${response.statusCode()})"
+            throw ApiException(response.statusCode(), reason, message)
+        }
+        return parsed ?: throw IOException("YouTube Data API returned an empty or invalid response")
+    }
+
+    private fun validateImage(bytes: ByteArray, mimeType: String) {
+        require(bytes.isNotEmpty()) { "The selected image is empty" }
+        require(bytes.size <= MAX_IMAGE_BYTES) { "YouTube playlist images must be 50 MiB or smaller" }
+        require(mimeType == MIME_JPEG || mimeType == MIME_PNG) {
+            "Choose a JPEG or PNG image"
+        }
+
+        val input = ImageIO.createImageInputStream(ByteArrayInputStream(bytes))
+            ?: throw IllegalArgumentException("The selected file is not a readable image")
+        var reader: ImageReader? = null
+        try {
+            reader = ImageIO.getImageReaders(input).asSequence().firstOrNull()
+                ?: throw IllegalArgumentException("The selected file is not a supported JPEG or PNG image")
+            reader.input = input
+            val format = reader.formatName
+            val formatMatchesMime = when (mimeType) {
+                MIME_JPEG -> format.equals("JPEG", ignoreCase = true)
+                MIME_PNG -> format.equals("PNG", ignoreCase = true)
+                else -> false
+            }
+            require(formatMatchesMime) { "The selected file contents do not match its image type" }
+
+            val width = reader.getWidth(0)
+            val height = reader.getHeight(0)
+            require(width > 0 && height > 0) { "The selected image has invalid dimensions" }
+            val squareRatio = minOf(width, height).toDouble() / maxOf(width, height).toDouble()
+            require(squareRatio >= MIN_SQUARE_RATIO) {
+                "YouTube playlist artwork must be square (within 5%); crop the image before uploading"
+            }
+        } finally {
+            reader?.dispose()
+            input.close()
+        }
+    }
+
+    private fun apiUrl(path: String, query: List<Pair<String, String>>): String =
+        buildUrl(apiBaseUrl, path, query)
+
+    private fun uploadUrl(path: String, query: List<Pair<String, String>> = emptyList()): String =
+        buildUrl(uploadBaseUrl, path, query)
+
+    private fun buildUrl(base: String, path: String, query: List<Pair<String, String>>): String =
+        buildString {
+            append(base.trimEnd('/')).append('/').append(path.trimStart('/'))
+            if (query.isNotEmpty()) {
+                append('?')
+                append(query.joinToString("&") { (key, value) -> "${enc(key)}=${enc(value)}" })
+            }
+        }
+
+    private fun enc(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8)
+
+    private fun JsonObject.toPlaylistImage(fallbackPlaylistId: String): PlaylistImage {
+        val snippet = this["snippet"]?.jsonObjectOrNull()
+        return PlaylistImage(
+            id = string("id") ?: throw IOException("YouTube did not return the playlist image ID"),
+            playlistId = snippet?.string("playlistId") ?: fallbackPlaylistId,
+            type = snippet?.string("type") ?: IMAGE_TYPE_HERO,
+            width = snippet?.int("width"),
+            height = snippet?.int("height"),
+        )
+    }
+
+    private fun JsonObject.string(key: String): String? =
+        this[key]?.jsonPrimitive?.contentOrNull
+
+    private fun JsonObject.int(key: String): Int? =
+        this[key]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+
+    private fun JsonObject.array(key: String): JsonArray =
+        this[key] as? JsonArray ?: JsonArray(emptyList())
+
+    private fun JsonElement.jsonObjectOrNull(): JsonObject? = this as? JsonObject
+
+    companion object {
+        private const val API_BASE_URL = "https://youtube.googleapis.com/youtube/v3"
+        private const val UPLOAD_BASE_URL = "https://youtube.googleapis.com/upload/youtube/v3"
+        private const val IMAGE_TYPE_HERO = "hero"
+        private const val MIME_JPEG = "image/jpeg"
+        private const val MIME_PNG = "image/png"
+        private const val IMAGE_ALREADY_EXISTS = "imageTypeAlreadyExists"
+        private const val MAX_IMAGE_BYTES = 50L * 1024L * 1024L
+        private const val MIN_SQUARE_RATIO = 0.95
+        private val json = Json { ignoreUnknownKeys = true }
+    }
+}
