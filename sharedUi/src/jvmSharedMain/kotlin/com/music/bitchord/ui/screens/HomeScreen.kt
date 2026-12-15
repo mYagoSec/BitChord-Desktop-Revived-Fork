@@ -725,7 +725,7 @@ fun CompactTrackRow(
             }
             if (selectionToggle != null && (rowHovered || selected)) {
                 Box(
-                    Modifier.size(25.dp).clip(CircleShape)
+                    Modifier.size(23.dp).clip(CircleShape)
                         .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
                         .clickable(onClick = selectionToggle),
                     contentAlignment = Alignment.Center,
@@ -735,11 +735,11 @@ fun CompactTrackRow(
                             SfStyleIcons.CheckCircle,
                             "Selected",
                             tint = Color.White,
-                            modifier = Modifier.size(15.dp),
+                            modifier = Modifier.size(13.dp),
                         )
                     } else {
                         Box(
-                            Modifier.size(13.dp).border(
+                            Modifier.size(11.dp).border(
                                 width = 1.4.dp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 shape = CircleShape,

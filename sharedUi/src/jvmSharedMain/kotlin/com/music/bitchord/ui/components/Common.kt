@@ -815,7 +815,7 @@ private fun SongRowContent(
         if (onSelectionToggle != null && (rowHovered || selected)) {
             Box(
                 Modifier
-                    .size(26.dp)
+                    .size(23.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onSelectionToggle),
                 contentAlignment = Alignment.Center,
@@ -825,11 +825,11 @@ private fun SongRowContent(
                         SfStyleIcons.CheckCircle,
                         contentDescription = stringResource(Res.string.selected),
                         tint = activeTint,
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(13.dp),
                     )
                 } else {
                     Box(
-                        Modifier.size(13.dp).border(
+                        Modifier.size(11.dp).border(
                             width = 1.4.dp,
                             color = subtitleColor.copy(alpha = 0.88f),
                             shape = CircleShape,
@@ -843,7 +843,7 @@ private fun SongRowContent(
                 SfStyleIcons.CheckCircle,
                 contentDescription = stringResource(Res.string.selected),
                 tint = activeTint,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(14.dp),
             )
         }
         if (isCurrent && trackNumber == null && !searchPlayingStyle) {

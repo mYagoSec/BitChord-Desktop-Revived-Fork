@@ -10317,7 +10317,7 @@ private fun DesktopLibrarySongContent(
                                     Modifier
                                         .align(Alignment.TopEnd)
                                         .padding(8.dp)
-                                        .size(28.dp)
+                                        .size(23.dp)
                                         .clip(CircleShape)
                                         .background(Color.Black.copy(alpha = 0.5f))
                                         .clickable(onClick = selectionToggle),
@@ -10325,13 +10325,13 @@ private fun DesktopLibrarySongContent(
                                 ) {
                                     if (selected) {
                                         Box(
-                                            Modifier.size(16.dp).clip(CircleShape).background(DesktopTheme.palette.navAccent),
+                                            Modifier.size(14.dp).clip(CircleShape).background(DesktopTheme.palette.navAccent),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            Icon(DesktopIcons.Actions.CheckCircle, "Selected", tint = Color.White, modifier = Modifier.size(16.dp))
+                                            Icon(DesktopIcons.Actions.CheckCircle, "Selected", tint = Color.White, modifier = Modifier.size(12.dp))
                                         }
                                     } else {
-                                        Box(Modifier.size(13.dp).border(1.4.dp, Color.White.copy(alpha = 0.9f), CircleShape))
+                                        Box(Modifier.size(11.dp).border(1.4.dp, Color.White.copy(alpha = 0.9f), CircleShape))
                                     }
                                 }
                             }
@@ -12232,16 +12232,26 @@ private fun DesktopCollectionSongRow(
     ) {
         val nowPlaying = song.isNowPlaying()
         if (!reorderable && onToggleSelection != null) {
-            IconButton(onClick = onToggleSelection, modifier = Modifier.size(30.dp)) {
+            IconButton(
+                onClick = onToggleSelection,
+                modifier = Modifier.size(if (collectionType == BrowseType.PLAYLIST) 30.dp else 23.dp),
+            ) {
                 if (selected) {
                     Box(
-                        Modifier.size(19.dp).clip(CircleShape).background(DesktopTheme.palette.navAccent),
+                        Modifier.size(if (collectionType == BrowseType.PLAYLIST) 19.dp else 14.dp)
+                            .clip(CircleShape)
+                            .background(DesktopTheme.palette.navAccent),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(DesktopIcons.Actions.CheckCircle, "Selected", tint = Color.White, modifier = Modifier.size(16.dp))
+                        Icon(
+                            DesktopIcons.Actions.CheckCircle,
+                            "Selected",
+                            tint = Color.White,
+                            modifier = Modifier.size(if (collectionType == BrowseType.PLAYLIST) 16.dp else 12.dp),
+                        )
                     }
                 } else {
-                    Canvas(Modifier.size(17.dp)) {
+                    Canvas(Modifier.size(if (collectionType == BrowseType.PLAYLIST) 17.dp else 12.dp)) {
                         drawCircle(
                             color = DesktopSecondary.copy(alpha = 0.72f),
                             style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx()),
@@ -12854,18 +12864,18 @@ private fun DesktopSongRow(
     ) {
         if (onSelectionToggle != null && (rowHovered || selected)) {
             Box(
-                Modifier.size(25.dp).clip(CircleShape).clickable(onClick = onSelectionToggle),
+                Modifier.size(23.dp).clip(CircleShape).clickable(onClick = onSelectionToggle),
                 contentAlignment = Alignment.Center,
             ) {
                 if (selected) {
                     Box(
-                        Modifier.size(16.dp).clip(CircleShape).background(DesktopTheme.palette.navAccent),
+                        Modifier.size(14.dp).clip(CircleShape).background(DesktopTheme.palette.navAccent),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(DesktopIcons.Actions.CheckCircle, "Selected", tint = Color.White, modifier = Modifier.size(16.dp))
+                        Icon(DesktopIcons.Actions.CheckCircle, "Selected", tint = Color.White, modifier = Modifier.size(12.dp))
                     }
                 } else {
-                    Box(Modifier.size(13.dp).border(1.4.dp, DesktopSecondary, CircleShape))
+                    Box(Modifier.size(11.dp).border(1.4.dp, DesktopSecondary, CircleShape))
                 }
             }
             Spacer(Modifier.width(4.dp))
