@@ -598,3 +598,22 @@ The user confirmed the previous portable build's responsive playlist statistics 
 - Exact-commit Windows Portable ZIP CI for `8eca67626ac2521942684b7764fce384d7d3f59e`: [#49640491080](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49640491080), currently `in_progress`. No artifact or final result yet.
 - **Next step:** wait for #49640491080 and inspect all steps. If green, the account/channel/ownership API foundation is ready for a separately scoped consent/settings UI change; if red, fix only the specific failure. Keep upload controls hidden until the authorization UI and live channel flow are added and tested.
 - No end-user OAuth UI, disclosure, live channel picker, image picker/crop, playlist-header upload action or real authenticated upload has been implemented. Keep PR #11 open/draft; no merge and no intermediate ZIP delivery.
+
+
+### YouTube Data API exact playlist-owner guard — successful Windows CI (2026-12-15)
+
+- Exact application commit `8eca67626ac2521942684b7764fce384d7d3f59e` passed Windows Portable ZIP workflow [#49640491080](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49640491080). All stages succeeded: Windows desktop tests, portable build, Automix verification, ZIP packaging, real in-place updater helper test and artifact upload.
+- Artifact: `BitChord-Custom-Portable-dev-test`, 279,529,196 bytes; ID `16928647372`; SHA-256 `b9c3e26d2edb7624050da52881af593b40ee0f90109c1b36bcb2c55d47a7ef47`; expires `2026-12-22T20:45:21Z`. Intermediate only; do not send as the consolidated user ZIP.
+
+### YouTube Data API consent and channel-selection UI — implementation and CI (2026-12-15)
+
+- Application commit: `cf602f013e457b7444a6c1337d9ea7b0999f5d3e`.
+- Files changed: `DesktopIntegrationsDialog.kt`, `DesktopApp.kt`, `DesktopAccounts.kt`, and `DesktopYouTubeDataAccountTest.kt`.
+- The Integrations page now has a distinct YouTube playlist-artwork section. It does not reuse the YouTube Music cookie/session or alter the active Music profile.
+- Before opening Google, the UI explains that it requests `openid`, `email`, and `youtube.force-ssl`. It explicitly states Google's scope description: the grant can see, edit and permanently delete YouTube videos, ratings, comments and captions; it is broader than playlist artwork, not cover-only.
+- OAuth signs in using the saved BitChord account email as a one-time hint/match. The returned verified identity is linked to the exact captured account. If the active account changed or binding fails, the new grant is revoked rather than attached to a different account.
+- The UI authorizes via the separate Data API token store, loads official owned channels, allows explicit channel selection, reconciles stale selections without fallback, and supports disconnect (local token removal plus remote revocation request). It shows a not-configured state if this build has no OAuth client ID. Build configuration already passes the optional client ID to the runtime.
+- No playlist-image upload button, file picker, crop tool or playlist-header action is exposed yet. The already CI-tested API requires exact selected-channel/playlist-owner ID equality before any image-list or upload request.
+- Added pure account tests for unlinking only the matching OIDC subject and clearing only its channel selection without changing YouTube Music profile IDs.
+- Exact-commit Windows Portable ZIP CI: [#49643960719](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49643960719), currently `in_progress` at this handoff update; Windows desktop tests are still running and no artifact/result exists yet.
+- **Next step:** inspect the full run. Fix any compile/test issue before continuing. After green CI, review/correct the interaction details (cancellation, session-only token warning and disconnect error handling) before adding any image upload UX. Keep PR #11 open/draft; no merge and no intermediate ZIP delivery.
