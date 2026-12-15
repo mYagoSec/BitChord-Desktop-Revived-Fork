@@ -12100,12 +12100,24 @@ private fun DesktopCollectionPage(
                     .padding(vertical = 8.dp),
             )
             activeUndoNotice?.let { entry ->
+                val undoNoticeHasError = undoNoticeError != null
+                val undoNoticeIsBusy = historyBusyId == entry.id
+                val undoNoticeAccent = if (undoNoticeHasError) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.inversePrimary
+                }
                 Surface(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(horizontal = 16.dp, vertical = 22.dp)
                         .widthIn(max = 560.dp)
-                        .fillMaxWidth(),
+                        .fillMaxWidth()
+                        .border(
+                            width = 1.dp,
+                            color = undoNoticeAccent.copy(alpha = 0.28f),
+                            shape = RoundedCornerShape(16.dp),
+                        ),
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.inverseSurface,
                     contentColor = MaterialTheme.colorScheme.inverseOnSurface,
@@ -12113,14 +12125,53 @@ private fun DesktopCollectionPage(
                     shadowElevation = 10.dp,
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(undoNoticeAccent.copy(alpha = 0.14f))
+                                .border(
+                                    width = 1.dp,
+                                    color = undoNoticeAccent.copy(alpha = 0.22f),
+                                    shape = CircleShape,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (undoNoticeIsBusy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = undoNoticeAccent,
+                                    strokeWidth = 2.dp,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = DesktopIcons.Actions.Undo,
+                                    contentDescription = null,
+                                    tint = undoNoticeAccent,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
                         Column(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
+                            Text(
+                                text = when {
+                                    undoNoticeHasError -> "UNDO NEEDS ATTENTION"
+                                    undoNoticeIsBusy -> "UNDOING CHANGE"
+                                    else -> "UNDO AVAILABLE"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = undoNoticeAccent,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                             Text(
                                 entry.undoNoticeMessage(),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -12145,7 +12196,7 @@ private fun DesktopCollectionPage(
                                 contentColor = MaterialTheme.colorScheme.inversePrimary,
                             ),
                         ) {
-                            Text(if (historyBusyId == entry.id) "Undoing…" else "Undo")
+                            Text(if (undoNoticeIsBusy) "Undoing…" else "Undo")
                         }
                         TextButton(
                             enabled = historyBusyId == null,
