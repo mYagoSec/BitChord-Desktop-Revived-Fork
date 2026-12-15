@@ -12,13 +12,14 @@
 - **Integration target branch:** `custom`
 - **Integration PR:** [#11 — Integration: custom desktop build with isolated data and playback improvements](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/pull/11)
 - **Snapshot date:** 2026-12-15 (America/Sao_Paulo).
-- **Branch HEAD before this handoff refresh:** application/test commit `4f074f82001a94dc7edec8d916458eb572f580a0`.
-- **Current application-code commit:** `4f074f82001a94dc7edec8d916458eb572f580a0`, isolating SMTC callback unit tests from native WinRT startup. The earlier visual commit `cd29b2d` adds a 620 ms Compose transition to the playlist-header ambience glow and cover shadow, without changing artwork loading, playback or layout.
+- **Branch HEAD before this handoff refresh:** cover-hover implementation commit `8dcac6cb987ca667a216142e1faecedce9a01bb9`.
+- **Current application-code commit:** `8dcac6cb987ca667a216142e1faecedce9a01bb9`, adding subtle hover lift/scale and a soft accent shadow to the artist Latest Release cover and downloaded-playlist cover tiles. Prior application commits include the SMTC test isolation (`4f074f8`) and 620 ms playlist-header ambience color transition (`cd29b2d`).
 - **Latest completed Windows CI:** [#49449798947](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49449798947) completed successfully for parent application commit `690fa35`. All workflow steps passed, including Windows tests, portable build, Automix runtime/model verification, ZIP packaging, in-place updater validation and artifact upload.
 - **Latest artifact:** `BitChord-Custom-Portable-dev-test`, 279,417,123 bytes; ID `16837898092`; SHA-256 `44591387e011b729b380cc78ef823cbb3444e79c631549842fe595f25d85e129`; expires `2026-12-22 03:00:48 UTC`. [Workflow artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49449798947/artifacts/16837898092). This intermediate ZIP is recorded for traceability, but do not send it as the user's next build; the user asked to receive one consolidated ZIP after remaining approved work is completed.
 - **Latest CI for visual commit `cd29b2d`:** [#49451803404](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49451803404) failed in `:desktopApp:test`: Gradle Test Executor 4 exited with `-1073740791` (`0xC0000409`, native Windows fast-fail status). Shared/runtime/UI tests and main/test Kotlin compilation completed before the crash; no portable ZIP was produced.
 - **Retry of #49451803404:** the failed job was re-run, but the retry was cancelled when the SMTC test-isolation commit was pushed to the working branch. It is not a second failure and provides no additional result.
-- **Latest Windows CI for commit `4f074f8`:** [#49455217829](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49455217829) completed successfully. Windows desktop tests, portable application build, Automix native-runtime/model verification, ZIP packaging, real portable in-place updater validation and artifact upload all passed.
+- **Latest completed Windows CI:** [#49455217829](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49455217829) completed successfully for parent commit `4f074f8`. Windows desktop tests, portable application build, Automix native-runtime/model verification, ZIP packaging, real portable in-place updater validation and artifact upload all passed.
+- **Current Windows CI for cover-hover commit `8dcac6c`:** [#49457953120](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49457953120) is in progress. Setup, checkout, JDK, Gradle cache, `local.properties` and version validation passed; Windows desktop tests are running. Build, Automix verification, packaging, updater validation and artifact upload are pending.
 - **Latest artifact:** `BitChord-Custom-Portable-dev-test`, 279,416,356 bytes; ID `16840293572`; SHA-256 `6096c672423a5bd58b6157e030d6be71a6ce75c355eddfc4ff04e52c4ed0224e`; expires `2026-12-22 03:41:13 UTC`. [Workflow artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49455217829/artifacts/16840293572). This is an intermediate ZIP for traceability only; do not send it as the user's next build because the approved work is not finished.
 - **Test isolation result:** the SMTC callback-routing test change in `4f074f8` passed the Windows unit-test suite. This does not validate the real native SMTC integration or user-session behavior; those still need manual testing in the consolidated ZIP.
 - **Previous successful Windows Portable ZIP before selector sizing:** run [#49442763044](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49442763044), on commit `9e7322b`, passed all steps. Artifact `BitChord-Custom-Portable-dev-test`: 279,416,415 bytes; ID `16834597958`; SHA-256 `6b55d72c10ec6a24732f29b22d196ac8b6c8518b0b79cacb619e174171ea270c`; expires `2026-12-22 02:07:47 UTC`. This artifact predates commit `690fa35` and is not the selector-size build.
@@ -99,17 +100,17 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 - Intended sequence: Windows tests → build portable app → verify Automix native runtime/on-demand model packaging → package portable ZIP → exercise in-place portable updater → upload portable ZIP.
 - Do not claim a release ZIP exists until a successful run for the current HEAD (or its exact tested descendant) has uploaded the artifact.
 
-### Latest failed Windows run — move feature
+### Historical failed Windows run — move feature (resolved in a later descendant)
 
 - **Workflow run:** [#49205433055](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49205433055)
 - **Commit tested:** `aa7bd5768b2383a712bc362042098fdc68b28e21`
-- **Result:** failed at `:desktopApp:compileKotlin`. The log identified a suspend function called from the non-suspending local-playlist drop handler at `DesktopApp.kt:2340`. Earlier module/native tasks passed; the ZIP and packaging steps were skipped.
-- **Fix in progress:** launch account-source removal in the app coroutine scope, but only after the destination's local playlist save has succeeded.
+- **Result at the time:** failed at `:desktopApp:compileKotlin` because a suspend function was called from the non-suspending local-playlist drop handler at `DesktopApp.kt:2340`; no ZIP was produced.
+- **Current status:** this is historical, not an active blocker. The later branch descendant `4f074f8` passed the complete Windows workflow #49455217829, including desktop compilation/tests, portable packaging and updater validation.
 
 ### Current immediate next action
 
-1. Continue the next approved visual task as a separate commit: cover-hover movement/glow. Keep the existing darken/play hover behavior and click/drag actions intact; implement only a subtle lift/scale and soft accent shadow on the artwork surface, not a whole-card bounce.
-2. After the implementation, run the relevant tests and a Windows Portable ZIP workflow. Do not stack notification/Undo polish or scrollbar refinements until this visual change's CI result is known.
+1. Monitor Windows Portable ZIP run [#49457953120](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49457953120) for exact application commit `8dcac6cb987ca667a216142e1faecedce9a01bb9`. Inspect Windows tests, portable build, Automix verification, ZIP packaging, updater validation and artifact upload.
+2. The cover-hover change is implemented but is not CI-green or manually verified yet. Do not stack notification/Undo polish or scrollbar refinements until this run finishes.
 3. Do not send an intermediate ZIP; the user asked for one consolidated ZIP after the remaining approved work.
 4. Keep the final Windows validation checklist current: whole-row playlist drag/reorder, hovered-only sidebar target, wheel/edge scrolling, All / Made by me, optional covers, artist/Home shelf destinations, compact selectors, action tooltips, move Undo, unavailable-track replacement, JSON restore, Discord Rich Presence, SMTC and Island.
 5. Keep work on `test/integrated-windows-build`; PR #11 stays draft, base `custom`. Do not merge without explicit user approval.
@@ -243,8 +244,9 @@ Do not invent extra feature scope while finishing the approved list.
 
 ## 8. Recommended execution order
 
-1. The playlist-header ambience color transition in `cd29b2d` and SMTC callback-test isolation in `4f074f8` both passed Windows CI run [#49455217829](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49455217829).
-2. Next: implement cover-hover movement/glow as one isolated change. Then address notification/Undo polish and scrollbar refinements in separate steps. Investigate YouTube playlist-cover sync feasibility against the authenticated endpoint before any implementation claim.
+1. The playlist-header ambience color transition in `cd29b2d` and SMTC callback-test isolation in `4f074f8` passed Windows CI run [#49455217829](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49455217829).
+2. Cover-hover movement/glow is implemented in `8dcac6c`; its exact-commit Windows CI run #49457953120 is in progress. Wait for that result before continuing.
+3. Then address notification/Undo polish and scrollbar refinements in separate steps. Investigate YouTube playlist-cover sync feasibility against the authenticated endpoint before any implementation claim.
 3. Continue performance work in isolated steps: pause Canvas when hidden/minimized; audit/cancel background tasks safely; add CPU/RAM/cache diagnostics; modularize `DesktopApp.kt` gradually. Preserve audio and image quality.
 4. Review playlist-search semantics for entries on pages not yet loaded, while keeping the normalized cache index and existing pagination behavior.
 5. Once the approved remaining scope and CI are green, provide one consolidated Windows portable ZIP for manual validation. Include: drag from a playlist row with no row handle, reorder, only-hovered sidebar drop target, wheel + edge scrolling, All/Made by me, optional playlist covers, artist/Home shelf navigation, compact selector sizing outside playlists, selection tooltips, move Undo, replacement flow and JSON restore choices.
@@ -314,3 +316,13 @@ The user confirmed the previous portable build's responsive playlist statistics 
 - Artifact: `BitChord-Custom-Portable-dev-test`; ID `16840293572`; size 279,416,356 bytes; SHA-256 `6096c672423a5bd58b6157e030d6be71a6ce75c355eddfc4ff04e52c4ed0224e`; expiry `2026-12-22 03:41:13 UTC`. [Download record](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49455217829/artifacts/16840293572). Keep as an intermediate artifact; do not send to the user yet.
 - CI confirms the JVM tests no longer need to start the Windows SMTC native message pump. It does not replace real desktop validation of SMTC, seek controls, minimized mode or Island.
 - Next approved feature: subtle cover hover lift/movement and soft glow, preserving existing darken/play overlay, click behavior, menus and drag sources. Keep this as a separate application commit.
+
+
+### Visual change — cover hover lift and accent glow (2026-12-15)
+
+- Application commits: `e22090d` implements the effect; `8dcac6c` refines hover detection so the lift responds only while the pointer is over the artwork itself.
+- File changed: `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopApp.kt` only.
+- Targets: artist page's 145 dp Latest Release cover and the square downloaded-playlist cover tile. Other cards/rows and mini thumbnails are unchanged.
+- Effect: 200 ms Compose animations for a 3 dp upward lift, 1.025 scale and 13 dp soft shadow using the desktop accent color. The outer layer does not clip the shadow; the inner artwork remains clipped to its existing rounded shape.
+- Existing parent hover continues to drive the original darken overlay and menu visibility. A separate cover hover interaction drives only lift/scale/glow. Click targets, labels, badges, download progress and drag interactions are otherwise unchanged.
+- No dedicated visual unit test exists; exact-commit Windows CI [#49457953120](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49457953120) is in progress. Manual visual confirmation remains pending. Do not send the already-green intermediate ZIP from run #49455217829.
