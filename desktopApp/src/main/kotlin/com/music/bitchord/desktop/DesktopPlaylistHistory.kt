@@ -44,6 +44,7 @@ internal enum class DesktopPlaylistHistoryAction {
     ADD,
     REMOVE,
     MOVE,
+    REPLACE,
 }
 
 @Serializable
@@ -93,6 +94,7 @@ internal data class DesktopPlaylistHistoryEntry(
     val afterOrder: List<String> = emptyList(),
     val tracks: List<DesktopPlaylistHistoryTrack> = emptyList(),
     val move: DesktopPlaylistHistoryMove? = null,
+    val replacementTrack: DesktopPlaylistHistoryTrack? = null,
     val undoneAtEpochMs: Long? = null,
 )
 
@@ -109,6 +111,15 @@ internal fun DesktopPlaylistHistoryEntry.undoNoticeMessage(): String {
         DesktopPlaylistHistoryAction.MOVE -> {
             val move = move ?: return "Moved ${trackCount()}"
             "Moved ${tracks.size} ${if (tracks.size == 1) "track" else "tracks"} from “${move.sourcePlaylistTitle}” to “${move.destinationPlaylistTitle}”"
+        }
+        DesktopPlaylistHistoryAction.REPLACE -> {
+            val before = tracks.singleOrNull()
+            val after = replacementTrack
+            if (before == null || after == null) {
+                "Replaced " + trackCount() + " in" + playlist
+            } else {
+                "Replaced “" + before.title + "” with “" + after.title + "” in" + playlist
+            }
         }
     }
 }
@@ -286,6 +297,46 @@ internal class DesktopPlaylistHistoryStore(private val file: Path) {
                 beforeOrder = beforeOrder.toList(),
                 afterOrder = afterOrder.toList(),
                 tracks = tracks.toList(),
+            ),
+        )
+    }
+
+    fun recordReplaced(
+        playlistId: String,
+        playlistTitle: String,
+        beforeOrder: List<String>,
+        afterOrder: List<String>,
+        replacedTrack: DesktopPlaylistHistoryTrack,
+        replacementTrack: DesktopPlaylistHistoryTrack,
+    ): Result<DesktopPlaylistHistoryEntry?> {
+        val valid = playlistId.isNotBlank() &&
+            validOrder(beforeOrder) &&
+            validOrder(afterOrder) &&
+            beforeOrder.size == afterOrder.size &&
+            replacedTrack.entryId.isNotBlank() &&
+            replacedTrack.videoId.isNotBlank() &&
+            replacementTrack.entryId.isNotBlank() &&
+            replacementTrack.videoId.isNotBlank() &&
+            replacedTrack.entryId in beforeOrder &&
+            replacedTrack.entryId !in afterOrder &&
+            replacementTrack.entryId !in beforeOrder &&
+            afterOrder == beforeOrder.map { id ->
+                if (id == replacedTrack.entryId) replacementTrack.entryId else id
+            }
+        if (!valid) {
+            return Result.failure(IllegalArgumentException("The replacement history does not describe one confirmed playlist entry change."))
+        }
+        return append(
+            DesktopPlaylistHistoryEntry(
+                id = UUID.randomUUID().toString(),
+                playlistId = playlistId,
+                playlistTitle = playlistTitle,
+                action = DesktopPlaylistHistoryAction.REPLACE,
+                createdAtEpochMs = System.currentTimeMillis(),
+                beforeOrder = beforeOrder.toList(),
+                afterOrder = afterOrder.toList(),
+                tracks = listOf(replacedTrack),
+                replacementTrack = replacementTrack,
             ),
         )
     }
@@ -471,6 +522,24 @@ internal object DesktopPlaylistHistory {
         afterOrder: List<String>,
     ) = publish(store.recordRemoved(playlistId, playlistTitle, tracks, beforeOrder, afterOrder))
 
+    fun recordReplaced(
+        playlistId: String,
+        playlistTitle: String,
+        beforeOrder: List<String>,
+        afterOrder: List<String>,
+        replacedTrack: DesktopPlaylistHistoryTrack,
+        replacementTrack: DesktopPlaylistHistoryTrack,
+    ) = publish(
+        store.recordReplaced(
+            playlistId,
+            playlistTitle,
+            beforeOrder,
+            afterOrder,
+            replacedTrack,
+            replacementTrack,
+        ),
+    )
+
     fun recordMove(
         move: DesktopPlaylistHistoryMove,
         tracks: List<DesktopPlaylistHistoryTrack>,
@@ -544,6 +613,7 @@ internal fun DesktopPlaylistHistoryDialog(
                                             DesktopPlaylistHistoryAction.ADD -> "Tracks added"
                                             DesktopPlaylistHistoryAction.REMOVE -> "Tracks removed"
                                             DesktopPlaylistHistoryAction.MOVE -> "Tracks moved"
+                                            DesktopPlaylistHistoryAction.REPLACE -> "Track replaced"
                                         },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
@@ -558,6 +628,9 @@ internal fun DesktopPlaylistHistoryDialog(
                                             DesktopPlaylistHistoryAction.MOVE -> entry.move?.let { move ->
                                                 "${move.sourcePlaylistTitle} → ${move.destinationPlaylistTitle}"
                                             } ?: "Moved ${entry.tracks.size} tracks"
+                                            DesktopPlaylistHistoryAction.REPLACE ->
+                                                "“" + entry.tracks.singleOrNull()?.title.orEmpty() +
+                                                    "” → “" + entry.replacementTrack?.title.orEmpty() + "”"
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,

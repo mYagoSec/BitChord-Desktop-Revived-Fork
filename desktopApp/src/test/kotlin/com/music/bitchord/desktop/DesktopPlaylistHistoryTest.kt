@@ -208,6 +208,41 @@ class DesktopPlaylistHistoryTest {
     }
 
     @Test
+    fun replacementHistoryPersistsBothTracksAndShowsAnUndoNotice() {
+        val entry = assertNotNull(
+            store.recordReplaced(
+                playlistId = "playlist-one",
+                playlistTitle = "Mix",
+                beforeOrder = listOf("a", "old", "b"),
+                afterOrder = listOf("a", "new", "b"),
+                replacedTrack = DesktopPlaylistHistoryTrack("old", "unavailable", "Old song", "Artist"),
+                replacementTrack = DesktopPlaylistHistoryTrack("new", "replacement", "New song", "Artist"),
+            ).getOrThrow(),
+        )
+
+        assertEquals(DesktopPlaylistHistoryAction.REPLACE, entry.action)
+        assertEquals("Replaced “Old song” with “New song” in “Mix”", entry.undoNoticeMessage())
+        assertEquals(entry, DesktopPlaylistHistoryStore(file).entries("playlist-one").single())
+        store.markUndone("playlist-one", entry.id).getOrThrow()
+        assertNotNull(DesktopPlaylistHistoryStore(file).entries("playlist-one").single().undoneAtEpochMs)
+    }
+
+    @Test
+    fun replacementHistoryRejectsAnOrderThatDidNotReplaceOneEntryInPlace() {
+        assertTrue(
+            store.recordReplaced(
+                playlistId = "playlist-one",
+                playlistTitle = "Mix",
+                beforeOrder = listOf("a", "old", "b"),
+                afterOrder = listOf("a", "b", "new"),
+                replacedTrack = DesktopPlaylistHistoryTrack("old", "unavailable"),
+                replacementTrack = DesktopPlaylistHistoryTrack("new", "replacement"),
+            ).isFailure,
+        )
+        assertTrue(store.entries("playlist-one").isEmpty())
+    }
+
+    @Test
     fun moveHistoryIsVisibleFromBothPlaylistEndpointsAndSurvivesReload() {
         val move = DesktopPlaylistHistoryMove(
             sourceKind = DesktopPlaylistHistoryEndpointKind.LOCAL,
