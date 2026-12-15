@@ -571,3 +571,17 @@ The user confirmed the previous portable build's responsive playlist statistics 
 - Current PR #11 remains open, unmerged, draft, base `custom`, head `test/integrated-windows-build`. No reviews or review threads were returned. Do not merge.
 - The YouTube Data API and separate YouTube OAuth/PKCE foundation are implemented and compile in production code, but the OAuth tests are awaiting the corrected CI run. Active BitChord account-to-OIDC-subject association, live channel enumeration/selection, settings/consent disclosure, image picker/crop UX, playlist-header integration and a real authenticated upload test remain unimplemented. Do not expose upload controls or imply cover sync works.
 - **Next step (follow the approved order):** complete exact-head CI run #49608536537. After green CI, persist the verified OIDC `sub` association on the active BitChord Google account and enumerate channels returned by `channels.list(mine=true)`. Use only a returned exact channel ID and verify the target playlist's `snippet.channelId` against it; fail closed when a channel is not returned. Do not infer channel IDs from YouTube Music cookies, `pageId`, `profileId` or `dataSyncId`. Only after account/channel ownership is solid should scope disclosure/settings UI, image picker/crop and playlist-header integration be added. Keep upload controls hidden and PR #11 draft; do not merge or send an interim ZIP.
+
+
+### YouTube Data API channel selection persistence — implementation and CI (2026-12-15)
+
+- Application commit: `bddd9d6cbe408c1f4d2e40722d5289cf1cf9438f`.
+- Files changed: `DesktopAccounts.kt` and `DesktopYouTubeDataAccountTest.kt`.
+- `DesktopGoogleAccount` now persists a separate nullable `youtubeDataChannelId`; old account JSON remains backward-compatible.
+- `DesktopAccounts.selectYouTubeDataChannel(accountId, expectedSubject, channel)` saves the explicitly chosen channel only on the account captured before OAuth and only while the linked OIDC `sub` matches. It does not change the active YouTube Music profile, `pageId`, or `dataSyncId`.
+- A fresh owned-channel list can be reconciled with `reconcileYouTubeDataChannelSelection`: a saved ID that is no longer present is cleared, and no replacement channel is selected automatically. A changed or unlinked OIDC subject fails closed.
+- Account recapture retains the selected channel only while the saved Google email remains the same (or account details are temporarily missing); changing email clears both the OAuth subject and channel selection.
+- Tests cover legacy JSON, exact account/subject binding, blank channel IDs, no impact to Music profile identifiers, unavailable-channel clearing without fallback, and selection preservation/clearing on recapture.
+- Exact-commit Windows Portable ZIP CI: [#49632554405](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49632554405), currently `in_progress` at this handoff update. No artifact/result is available yet.
+- **Next step after CI:** require the persisted selected channel ID as a mandatory argument to `setPlaylistImage`, and compare the playlist's `snippet.channelId` for exact equality with that selected ID before listing or uploading any image. It is not sufficient that some other channel owned by the same Google user owns the playlist.
+- OAuth consent/settings UI, live channel picker, image picker/crop, playlist-header upload action and real authenticated testing remain unimplemented. Keep upload controls hidden. Keep PR #11 open/draft; no merge and no intermediate ZIP delivery.
