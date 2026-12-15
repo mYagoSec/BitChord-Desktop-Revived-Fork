@@ -113,6 +113,28 @@ internal fun DesktopGoogleAccount.withAvailableYouTubeDataChannel(
     return copy(youtubeDataChannelId = stillAvailable)
 }
 
+
+/** Removes the Data API grant and selected channel only from the matching linked Google subject. */
+internal fun DesktopGoogleAccount.withoutYouTubeDataIdentity(
+    expectedSubject: String,
+): DesktopGoogleAccount? {
+    val expected = expectedSubject.trim()
+    val linked = youtubeDataOidcSubject?.trim().orEmpty()
+    if (expected.isBlank() || linked.isBlank() || linked != expected) return null
+    return copy(youtubeDataOidcSubject = null, youtubeDataChannelId = null)
+}
+
+internal fun accountsWithoutYouTubeDataIdentity(
+    savedAccounts: List<DesktopGoogleAccount>,
+    targetAccountId: String,
+    expectedSubject: String,
+): List<DesktopGoogleAccount>? {
+    val index = savedAccounts.indexOfFirst { it.accountId == targetAccountId }
+    if (index < 0) return null
+    val unlinked = savedAccounts[index].withoutYouTubeDataIdentity(expectedSubject) ?: return null
+    return savedAccounts.toMutableList().also { it[index] = unlinked }
+}
+
 /** Pure validation keeps OAuth identity binding testable without touching local preferences. */
 internal fun DesktopGoogleAccount.withVerifiedYouTubeDataIdentity(
     expectedEmail: String,
@@ -428,6 +450,16 @@ internal object DesktopAccounts {
         return true
     }
 
+
+
+    /** Clears the Data API link after its token has been locally removed/revoked. */
+    @Synchronized
+    fun unlinkYouTubeDataIdentity(accountId: String, expectedSubject: String): Boolean {
+        val updated = accountsWithoutYouTubeDataIdentity(accounts(), accountId, expectedSubject)
+            ?: return false
+        write(updated)
+        return true
+    }
 
     /**
      * Stores an explicitly selected Data API channel on the exact account captured before OAuth.

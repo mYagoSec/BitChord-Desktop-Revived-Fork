@@ -329,6 +329,73 @@ class DesktopYouTubeDataAccountTest {
         assertNull(account.withAvailableYouTubeDataChannel("different-google-sub", listOf(available)))
     }
 
+
+    @Test
+    fun unlinkingDataApiIdentityClearsOnlyTheMatchingGrantAndChannelSelection() {
+        val musicProfile = DesktopYouTubeProfile(
+            profileId = "music-profile",
+            name = "Alice",
+            pageId = "music-page-id",
+            dataSyncId = "music-data-sync-id",
+        )
+        val account = DesktopGoogleAccount(
+            accountId = "captured-account",
+            email = "alice@example.com",
+            profiles = listOf(musicProfile),
+            activeProfileId = musicProfile.profileId,
+            youtubeDataOidcSubject = "alice-google-sub",
+            youtubeDataChannelId = "UC-selected-channel",
+        )
+        val other = DesktopGoogleAccount(
+            accountId = "other-account",
+            email = "bob@example.com",
+            youtubeDataOidcSubject = "bob-google-sub",
+            youtubeDataChannelId = "UC-bob-channel",
+        )
+
+        val updated = accountsWithoutYouTubeDataIdentity(
+            savedAccounts = listOf(account, other),
+            targetAccountId = account.accountId,
+            expectedSubject = "alice-google-sub",
+        ) ?: error("The matching linked account should be unlinked")
+
+        assertNull(updated[0].youtubeDataOidcSubject)
+        assertNull(updated[0].youtubeDataChannelId)
+        assertEquals(listOf(musicProfile), updated[0].profiles)
+        assertEquals(musicProfile.profileId, updated[0].activeProfileId)
+        assertEquals("music-page-id", updated[0].profiles.single().pageId)
+        assertEquals("music-data-sync-id", updated[0].profiles.single().dataSyncId)
+        assertEquals("bob-google-sub", updated[1].youtubeDataOidcSubject)
+        assertEquals("UC-bob-channel", updated[1].youtubeDataChannelId)
+    }
+
+    @Test
+    fun unlinkingRejectsMissingAccountOrChangedSubject() {
+        val account = DesktopGoogleAccount(
+            accountId = "captured-account",
+            email = "alice@example.com",
+            youtubeDataOidcSubject = "alice-google-sub",
+            youtubeDataChannelId = "UC-selected-channel",
+        )
+
+        assertNull(account.withoutYouTubeDataIdentity("different-google-sub"))
+        assertNull(account.withoutYouTubeDataIdentity(" "))
+        assertNull(
+            accountsWithoutYouTubeDataIdentity(
+                savedAccounts = listOf(account),
+                targetAccountId = "missing-account",
+                expectedSubject = "alice-google-sub",
+            ),
+        )
+        assertNull(
+            accountsWithoutYouTubeDataIdentity(
+                savedAccounts = listOf(account),
+                targetAccountId = account.accountId,
+                expectedSubject = "different-google-sub",
+            ),
+        )
+    }
+
     private fun identity(
         subject: String = "google-opaque-subject",
         email: String = "alice@example.com",

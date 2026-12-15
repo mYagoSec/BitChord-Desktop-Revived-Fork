@@ -6440,6 +6440,12 @@ internal fun BitChordDesktopApp(
                                                 },
                                             )
                                             DesktopSettingsPage.INTEGRATIONS -> DesktopIntegrationsDialog(
+                                                youtubeDataAccount = activeAccount,
+                                                onYouTubeDataAccountChanged = {
+                                                    accounts = DesktopAccounts.accounts()
+                                                    activeAccountId = DesktopAccounts.activeAccountId()
+                                                    activeProfileId = DesktopAccounts.activeProfileId()
+                                                },
                                                 onOpenYouTube = { overlays.accounts = true },
                                                 song = playback.song,
                                                 spotifyConnected = spotifyCanvasCookie.isNotBlank(),
