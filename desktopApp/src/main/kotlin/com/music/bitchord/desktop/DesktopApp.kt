@@ -10500,17 +10500,21 @@ private fun DesktopCollectionPage(
     var listQuery by remember(collection.browseId) { mutableStateOf("") }
     var sortMenuOpen by remember(collection.browseId) { mutableStateOf(false) }
     var sortMode by remember(collection.browseId) { mutableStateOf("default") }
-    val shownSongs = remember(songs, listQuery, sortMode, reorderMode) {
-        val needle = listQuery.trim()
-        val filtered = songs.withIndex().filter { (_, song) ->
-            reorderMode || needle.isBlank() || song.title.contains(needle, ignoreCase = true) ||
-                song.artist.contains(needle, ignoreCase = true) ||
-                song.albumName.orEmpty().contains(needle, ignoreCase = true)
-        }
-        if (reorderMode) filtered else when (sortMode) {
-            "title-asc" -> filtered.sortedBy { (_, song) -> song.title.lowercase() }
-            "title-desc" -> filtered.sortedByDescending { (_, song) -> song.title.lowercase() }
-            else -> filtered
+    // Cache normalized search text and title sort keys once per loaded playlist snapshot.
+    // Typing into the filter now scans the prebuilt index instead of lowercasing every row again.
+    // Reorder mode skips the index entirely, because each drag intentionally replaces the list.
+    val playlistSearchIndex = remember(songs, reorderMode) {
+        if (reorderMode) emptyList() else buildDesktopPlaylistSearchIndex(songs)
+    }
+    val shownSongs = remember(songs, playlistSearchIndex, listQuery, sortMode, reorderMode) {
+        if (reorderMode) {
+            songs.withIndex().toList()
+        } else {
+            filterDesktopPlaylistSearchIndex(
+                index = playlistSearchIndex,
+                query = listQuery,
+                sortMode = sortMode,
+            )
         }
     }
     val playlistDragSourceKind = when {
