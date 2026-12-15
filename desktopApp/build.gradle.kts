@@ -89,6 +89,7 @@ val lastfmApiKey = localProperty("LASTFM_API_KEY")
 val lastfmSecret = localProperty("LASTFM_SECRET")
 val driveClientId = localProperty("DRIVE_CLIENT_ID")
 val driveClientSecret = localProperty("DRIVE_CLIENT_SECRET")
+val youtubeDataClientId = localProperty("YOUTUBE_DATA_CLIENT_ID")
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
@@ -523,6 +524,7 @@ val windowsPortableAssemble by tasks.registering {
     val lastfmSharedSecret = lastfmSecret
     val driveOAuthClientId = driveClientId
     val driveOAuthClientSecret = driveClientSecret
+    val youtubeDataOAuthClientId = youtubeDataClientId
     val mainClass = composeMainClass
     // Declared, not implied.
     inputs.file(appJar)
@@ -531,6 +533,7 @@ val windowsPortableAssemble by tasks.registering {
     inputs.property("moduleIndex", moduleIndex)
     inputs.property("lastfm", lastfmKey.isNotBlank())
     inputs.property("driveOAuth", driveOAuthClientId.isNotBlank())
+    inputs.property("youtubeDataOAuth", youtubeDataOAuthClientId.isNotBlank())
     inputs.property("mainClass", mainClass)
     outputs.dir(stage)
     doLast {
@@ -568,6 +571,9 @@ val windowsPortableAssemble by tasks.registering {
                     if (driveOAuthClientSecret.isNotBlank()) {
                         append(" -Dbitchord.drive.clientSecret=$driveOAuthClientSecret")
                     }
+                }
+                if (youtubeDataOAuthClientId.isNotBlank()) {
+                    append(" -Dbitchord.youtubeData.clientId=$youtubeDataOAuthClientId")
                 }
                 appendLine(" -cp \"%HERE%lib\\*\" $mainClass %*")
                 appendLine("endlocal")
@@ -669,6 +675,9 @@ compose.desktop {
             if (driveClientSecret.isNotBlank()) {
                 jvmArgs("-Dbitchord.drive.clientSecret=$driveClientSecret")
             }
+        }
+        if (youtubeDataClientId.isNotBlank()) {
+            jvmArgs("-Dbitchord.youtubeData.clientId=$youtubeDataClientId")
         }
         if (listenTogetherServer.isNotBlank()) {
             jvmArgs("-Dbitchord.listentogether.server=$listenTogetherServer")

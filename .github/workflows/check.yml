@@ -23,3 +23,4 @@ jobs:
     uses: ./.github/workflows/build-windows-portable.yml
     with:
       version: ${{ inputs.version || 'dev-test' }}
+    secrets: inherit

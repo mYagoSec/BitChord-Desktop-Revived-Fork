@@ -4,6 +4,7 @@ import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 
 class DesktopAppIdentityTest {
     @Test
@@ -63,5 +64,18 @@ class DesktopAppIdentityTest {
     fun updaterIsPinnedToTheForkRatherThanTheOriginalProject() {
         assertEquals("mYagoSec/BitChord-Desktop-Revived-Fork", DesktopUpdateChecker.REPOSITORY)
         assertEquals(DesktopAppIdentity.UPDATE_REPOSITORY, DesktopUpdateChecker.REPOSITORY)
+    }
+
+    @Test
+    fun youtubeDataOAuthUsesIndependentCredentialNamespaces() {
+        assertNotEquals(
+            DesktopAppIdentity.DRIVE_PREFERENCES_NODE,
+            DesktopAppIdentity.YOUTUBE_DATA_PREFERENCES_NODE,
+        )
+        assertNotEquals(
+            DesktopAppIdentity.DRIVE_SECRET_SERVICE,
+            DesktopAppIdentity.YOUTUBE_DATA_SECRET_SERVICE,
+        )
+        assertTrue(DesktopAppIdentity.YOUTUBE_DATA_PREFERENCES_NODE.endsWith("youtube-data-auth"))
     }
 }

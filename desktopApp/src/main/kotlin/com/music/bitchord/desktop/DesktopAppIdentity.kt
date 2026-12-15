@@ -17,6 +17,8 @@ internal object DesktopAppIdentity {
     const val DRIVE_PREFERENCES_NODE = "$PREFERENCES_NODE/drive-auth"
 
     const val DRIVE_SECRET_SERVICE = "bitchord-custom-drive-v1"
+    const val YOUTUBE_DATA_PREFERENCES_NODE = "$PREFERENCES_NODE/youtube-data-auth"
+    const val YOUTUBE_DATA_SECRET_SERVICE = "bitchord-custom-youtube-data-v1"
     const val CACHE_DIRECTORY = "bitchord-custom"
     const val STATE_DIRECTORY = "bitchord-custom"
     const val DOWNLOAD_DIRECTORY = "BitChord Custom"
