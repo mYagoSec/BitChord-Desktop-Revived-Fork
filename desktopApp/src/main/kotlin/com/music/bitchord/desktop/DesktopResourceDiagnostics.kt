@@ -233,10 +233,10 @@ private fun ResourceCacheRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
-            if (used == null || limit == null) {
-                "Measuring…"
-            } else {
-                "${formatDesktopResourceBytes(used)} / ${formatDesktopResourceBytes(limit)}"
+            when {
+                limit == null -> "Measuring…"
+                used == null -> "Unavailable"
+                else -> "${formatDesktopResourceBytes(used)} / ${formatDesktopResourceBytes(limit)}"
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface,
