@@ -113,13 +113,9 @@ class DesktopYouTubeDataApiTest {
     }
 
     @Test
-    fun listsOwnedChannelsWithMetadataAcrossAllPagesAndDeduplicatesIds() {
-        val channels = runBlocking {
-            withServer { server ->
-                server.paginateChannels = true
-                server.api().listOwnedChannels("access-token")
-            }
-        }
+    fun listsOwnedChannelsWithMetadataAcrossAllPagesAndDeduplicatesIds() = withServer { server ->
+        server.paginateChannels = true
+        val channels = runBlocking { server.api().listOwnedChannels("access-token") }
 
         assertEquals(listOf("channel-one", "channel-two", "channel-three"), channels.map { it.id })
         assertEquals("Main channel", channels[0].title)
@@ -129,6 +125,11 @@ class DesktopYouTubeDataApiTest {
         assertEquals("Second channel", channels[1].title)
         assertEquals("Third channel", channels[2].title)
         assertEquals(3, channels.size)
+        assertEquals(2, server.channelListCalls)
+        assertTrue(server.channelQueries[0].contains("part=id%2Csnippet"))
+        assertTrue(server.channelQueries[0].contains("mine=true"))
+        assertTrue(server.channelQueries[0].contains("maxResults=50"))
+        assertTrue(server.channelQueries[1].contains("pageToken=page-two"))
     }
 
     @Test
