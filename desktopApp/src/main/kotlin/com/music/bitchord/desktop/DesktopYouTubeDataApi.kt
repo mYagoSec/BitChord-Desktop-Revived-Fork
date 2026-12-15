@@ -10,7 +10,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.buildJsonObject
-import java.awt.image.ImageReader
+import javax.imageio.ImageReader
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -173,7 +173,7 @@ internal class DesktopYouTubeDataApi(
                 },
             )
         }
-        val url = uploadUrl("playlistImages", listOf("part" to "snippet"))
+        val url = uploadUrl("playlistImages", listOf("part" to "snippet", "uploadType" to "multipart"))
         val body = uploadMultipart(accessToken, url, "POST", metadata.toString().toByteArray(), imageBytes, mimeType)
         return body.toPlaylistImage(playlistId)
     }
@@ -189,7 +189,7 @@ internal class DesktopYouTubeDataApi(
         val metadata = buildJsonObject { put("id", imageId) }
         val body = uploadMultipart(
             accessToken = accessToken,
-            url = uploadUrl("playlistImages"),
+            url = uploadUrl("playlistImages", listOf("uploadType" to "multipart")),
             method = "PUT",
             metadataBytes = metadata.toString().toByteArray(),
             imageBytes = imageBytes,
