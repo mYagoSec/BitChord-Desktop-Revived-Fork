@@ -18,8 +18,9 @@
 - **Latest artifact:** `BitChord-Custom-Portable-dev-test`, 279,417,123 bytes; ID `16837898092`; SHA-256 `44591387e011b729b380cc78ef823cbb3444e79c631549842fe595f25d85e129`; expires `2026-12-22 03:00:48 UTC`. [Workflow artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49449798947/artifacts/16837898092). This intermediate ZIP is recorded for traceability, but do not send it as the user's next build; the user asked to receive one consolidated ZIP after remaining approved work is completed.
 - **Latest CI for visual commit `cd29b2d`:** [#49451803404](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49451803404) failed in `:desktopApp:test`: Gradle Test Executor 4 exited with `-1073740791` (`0xC0000409`, native Windows fast-fail status). Shared/runtime/UI tests and main/test Kotlin compilation completed before the crash; no portable ZIP was produced.
 - **Retry of #49451803404:** the failed job was re-run, but the retry was cancelled when the SMTC test-isolation commit was pushed to the working branch. It is not a second failure and provides no additional result.
-- **Current Windows CI for commit `4f074f8`:** [#49455217829](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49455217829) is queued/pending. It includes both the playlist-header color transition and the SMTC test-isolation change. Do not mark either new change CI-green until this run completes successfully.
-- **Diagnostic limitation:** the Windows workflow currently does not upload JUnit XML/HTML or JVM crash logs when tests fail. If #49455217829 repeats a native test-process crash, add failure-only diagnostics and isolate the responsible test before continuing features.
+- **Latest Windows CI for commit `4f074f8`:** [#49455217829](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49455217829) completed successfully. Windows desktop tests, portable application build, Automix native-runtime/model verification, ZIP packaging, real portable in-place updater validation and artifact upload all passed.
+- **Latest artifact:** `BitChord-Custom-Portable-dev-test`, 279,416,356 bytes; ID `16840293572`; SHA-256 `6096c672423a5bd58b6157e030d6be71a6ce75c355eddfc4ff04e52c4ed0224e`; expires `2026-12-22 03:41:13 UTC`. [Workflow artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49455217829/artifacts/16840293572). This is an intermediate ZIP for traceability only; do not send it as the user's next build because the approved work is not finished.
+- **Test isolation result:** the SMTC callback-routing test change in `4f074f8` passed the Windows unit-test suite. This does not validate the real native SMTC integration or user-session behavior; those still need manual testing in the consolidated ZIP.
 - **Previous successful Windows Portable ZIP before selector sizing:** run [#49442763044](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49442763044), on commit `9e7322b`, passed all steps. Artifact `BitChord-Custom-Portable-dev-test`: 279,416,415 bytes; ID `16834597958`; SHA-256 `6b55d72c10ec6a24732f29b22d196ac8b6c8518b0b79cacb619e174171ea270c`; expires `2026-12-22 02:07:47 UTC`. This artifact predates commit `690fa35` and is not the selector-size build.
 - **Manual Windows validation:** the user confirmed the preceding build fixed the stats overlap and artwork loading, and that the tested interactions were working. The newer full-row playlist drag/reorder, scroll-with-wheel while dragging, all/made-by-me sidebar filter, optional playlist covers, playlist-move Undo, unavailable-track replacement and newer navigation still need verification in a later consolidated ZIP. Do not send an interim ZIP just for the selector-size change.
 
@@ -107,12 +108,12 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 
 ### Current immediate next action
 
-1. Monitor Windows Portable ZIP run [#49455217829](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49455217829), which tests application commit `4f074f82001a94dc7edec8d916458eb572f580a0`. Inspect desktop tests, app build, Automix verification, ZIP packaging, updater validation and artifact upload.
-2. Commit `4f074f8` factors callback routing into `dispatchButton` / `dispatchSeek`; `DesktopWindowsMediaTest` now tests those same functions directly without calling `DesktopWindowsMedia.start()` or initializing WinRT. This is test isolation, not proof that native SMTC works on the runner or on the user's desktop.
-3. If the new run passes, continue the next approved visual task as a separate commit: cover-hover movement/glow. Do not stack it before CI finishes.
-4. Do not send an intermediate ZIP; the user asked for one consolidated ZIP after the remaining approved work.
-5. Keep the final Windows validation checklist current: whole-row playlist drag/reorder, hovered-only sidebar target, wheel/edge scrolling, All / Made by me, optional covers, artist/Home shelf destinations, compact selectors, action tooltips, move Undo, unavailable-track replacement, JSON restore, Discord Rich Presence, SMTC and Island.
-6. Keep work on `test/integrated-windows-build`; PR #11 stays draft, base `custom`. Do not merge without explicit user approval.
+1. Continue the next approved visual task as a separate commit: cover-hover movement/glow. Keep the existing darken/play hover behavior and click/drag actions intact; implement only a subtle lift/scale and soft accent shadow on the artwork surface, not a whole-card bounce.
+2. After the implementation, run the relevant tests and a Windows Portable ZIP workflow. Do not stack notification/Undo polish or scrollbar refinements until this visual change's CI result is known.
+3. Do not send an intermediate ZIP; the user asked for one consolidated ZIP after the remaining approved work.
+4. Keep the final Windows validation checklist current: whole-row playlist drag/reorder, hovered-only sidebar target, wheel/edge scrolling, All / Made by me, optional covers, artist/Home shelf destinations, compact selectors, action tooltips, move Undo, unavailable-track replacement, JSON restore, Discord Rich Presence, SMTC and Island.
+5. Keep work on `test/integrated-windows-build`; PR #11 stays draft, base `custom`. Do not merge without explicit user approval.
+
 
 The current move implementation includes conflict-aware, single-operation Undo for eligible local↔local, account↔account and account↔local moves. Manual Windows validation of the whole move + Undo flow is still required; do not silently remove a source occurrence when identity or concurrent state cannot be verified.
 
@@ -242,8 +243,8 @@ Do not invent extra feature scope while finishing the approved list.
 
 ## 8. Recommended execution order
 
-1. The first smooth playlist-header ambience transition is implemented in commit `cd29b2d`; exact-commit Windows CI is pending as described above.
-2. Once it passes, continue the remaining approved visual tasks in separate commits: cover-hover movement/glow, notification/Undo polish and scrollbar refinements. Investigate YouTube playlist-cover sync feasibility against the authenticated endpoint before any implementation claim.
+1. The playlist-header ambience color transition in `cd29b2d` and SMTC callback-test isolation in `4f074f8` both passed Windows CI run [#49455217829](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49455217829).
+2. Next: implement cover-hover movement/glow as one isolated change. Then address notification/Undo polish and scrollbar refinements in separate steps. Investigate YouTube playlist-cover sync feasibility against the authenticated endpoint before any implementation claim.
 3. Continue performance work in isolated steps: pause Canvas when hidden/minimized; audit/cancel background tasks safely; add CPU/RAM/cache diagnostics; modularize `DesktopApp.kt` gradually. Preserve audio and image quality.
 4. Review playlist-search semantics for entries on pages not yet loaded, while keeping the normalized cache index and existing pagination behavior.
 5. Once the approved remaining scope and CI are green, provide one consolidated Windows portable ZIP for manual validation. Include: drag from a playlist row with no row handle, reorder, only-hovered sidebar drop target, wheel + edge scrolling, All/Made by me, optional playlist covers, artist/Home shelf navigation, compact selector sizing outside playlists, selection tooltips, move Undo, replacement flow and JSON restore choices.
@@ -304,3 +305,12 @@ The user confirmed the previous portable build's responsive playlist statistics 
 - Extracted the pure media-button and seek callback routing into `dispatchButton` and `dispatchSeek`. The JNI entry points now delegate to those functions, while unit tests exercise the same functions directly.
 - The tests no longer call `DesktopWindowsMedia.start()`; this prevents the JVM unit-test process from attempting to load the native SMTC DLL, create a WinRT window or start its message-pump thread. Native SMTC behavior still needs separate integration/manual validation.
 - Motivation: run #49451803404 had a test-executor process exit with `0xC0000409`. Native SMTC startup was a plausible source of unnecessary platform coupling in this unit test, but the exact cause of the prior process exit was not proven. Run #49455217829 is the validating CI for this isolation change.
+
+
+### Windows CI — cover-hover prerequisite passed (2026-12-15)
+
+- Exact application commit: `4f074f82001a94dc7edec8d916458eb572f580a0`.
+- Workflow [#49455217829](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49455217829) completed with success for all steps: setup, Windows desktop tests, portable build, Automix native runtime/on-demand model verification, ZIP packaging, in-place updater validation and artifact upload.
+- Artifact: `BitChord-Custom-Portable-dev-test`; ID `16840293572`; size 279,416,356 bytes; SHA-256 `6096c672423a5bd58b6157e030d6be71a6ce75c355eddfc4ff04e52c4ed0224e`; expiry `2026-12-22 03:41:13 UTC`. [Download record](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49455217829/artifacts/16840293572). Keep as an intermediate artifact; do not send to the user yet.
+- CI confirms the JVM tests no longer need to start the Windows SMTC native message pump. It does not replace real desktop validation of SMTC, seek controls, minimized mode or Island.
+- Next approved feature: subtle cover hover lift/movement and soft glow, preserving existing darken/play overlay, click behavior, menus and drag sources. Keep this as a separate application commit.
