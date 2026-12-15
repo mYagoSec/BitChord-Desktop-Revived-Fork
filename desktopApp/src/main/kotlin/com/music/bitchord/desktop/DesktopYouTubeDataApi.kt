@@ -112,7 +112,7 @@ internal class DesktopYouTubeDataApi(
             }
             pageToken = body.string("nextPageToken")
         } while (pageToken != null)
-        result
+        return result
     }
 
     private fun playlistChannelId(accessToken: String, playlistId: String): String? {
