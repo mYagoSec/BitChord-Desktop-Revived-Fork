@@ -45,7 +45,7 @@ import java.util.concurrent.ConcurrentHashMap
  * A playlist's ownership is not always stated by its library card. Keep the three
  * possible answers distinct so an unreadable header is never mistaken for a subscription.
  */
-internal data class PlaylistOwnershipSnapshot(
+data class PlaylistOwnershipSnapshot(
     val owned: Set<String>,
     val saved: Set<String>,
     val unknown: Set<String>,
