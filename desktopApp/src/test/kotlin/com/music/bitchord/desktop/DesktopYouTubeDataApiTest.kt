@@ -129,7 +129,7 @@ class DesktopYouTubeDataApiTest {
 
         private val executor = Executors.newSingleThreadExecutor()
         private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
-            this.executor = this@ApiStub.executor
+            setExecutor(this@ApiStub.executor)
             createContext("/") { exchange -> handle(exchange) }
             start()
         }
