@@ -10333,6 +10333,7 @@ private fun DesktopCollectionPage(
     var historyBusyId by remember(collection.browseId) { mutableStateOf<String?>(null) }
     var historyError by remember(collection.browseId) { mutableStateOf<String?>(null) }
     var undoNoticeError by remember(collection.browseId) { mutableStateOf<String?>(null) }
+    var replacementTarget by remember(collection.browseId) { mutableStateOf<Song?>(null) }
     val latestUndoNotice by DesktopPlaylistHistory.latestUndoNotice.collectAsState()
     val activeUndoNotice = latestUndoNotice?.takeIf { notice ->
         val age = (System.currentTimeMillis() - notice.createdAtEpochMs).coerceAtLeast(0L)
@@ -10382,6 +10383,183 @@ private fun DesktopCollectionPage(
             }
     }
 
+    suspend fun replaceUnavailableTrack(
+        unavailableTrack: Song,
+        replacement: Song,
+    ): Result<Unit> {
+        var beforeOrder: List<String>? = null
+        var addedEntryId: String? = null
+        var originalRemovalStarted = false
+
+        return try {
+            check(collection.type == BrowseType.PLAYLIST &&
+                collection.owned == true &&
+                collection.browseId.startsWith("VL")
+            ) {
+                "Only playlists owned by this account can replace unavailable tracks."
+            }
+            check(!unavailableTrack.isAvailable) {
+                "This track is no longer marked unavailable. Refresh the playlist before replacing it."
+            }
+            check(replacement.isAvailable && !replacement.isVideo &&
+                DesktopSearchClient.isVideoId(replacement.videoId)
+            ) {
+                "Choose an available YouTube Music song as the replacement."
+            }
+            check(replacement.videoId != unavailableTrack.videoId) {
+                "The replacement must be a different recording."
+            }
+
+            val beforeRows = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+            val capturedOrder = beforeRows.map { row ->
+                row.setVideoId?.takeIf(String::isNotBlank)
+                    ?: error("This playlist does not expose stable entry IDs for every track.")
+            }
+            check(capturedOrder.isNotEmpty() && capturedOrder.size == capturedOrder.distinct().size) {
+                "The playlist entries could not be identified uniquely. Nothing was changed."
+            }
+            beforeOrder = capturedOrder
+
+            val oldEntryId = unavailableTrack.setVideoId?.takeIf(String::isNotBlank)
+                ?: error("The unavailable track has no stable playlist entry ID.")
+            check(beforeRows.count { row ->
+                row.setVideoId == oldEntryId &&
+                    row.videoId == unavailableTrack.videoId &&
+                    !row.isAvailable
+            } == 1) {
+                "The playlist changed or this unavailable entry is no longer present. Refresh before trying again."
+            }
+
+            val addedPairs = DesktopSearchClient.addToPlaylistEntries(
+                collection.playlistId,
+                listOf(replacement.videoId),
+            ).getOrThrow()
+            val created = addedPairs.singleOrNull()
+            check(created != null &&
+                created.first == replacement.videoId &&
+                created.second.isNotBlank()
+            ) {
+                "YouTube did not confirm the new playlist entry. Refresh the playlist before trying again."
+            }
+            addedEntryId = created.second
+
+            val afterAddRows = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+            val plan = planUnavailableTrackReplacement(
+                beforeRows = beforeRows,
+                afterAddRows = afterAddRows,
+                unavailableTrack = unavailableTrack,
+                replacement = replacement,
+                addedEntryId = created.second,
+            ) ?: error(
+                "The playlist changed while the replacement was being added. The original track was left in place."
+            )
+
+            val afterAddOrder = afterAddRows.map { it.setVideoId.orEmpty() }
+            DesktopSearchClient.reorderPlaylist(
+                collection.playlistId,
+                afterAddOrder,
+                plan.orderWithBothEntries,
+            ).getOrThrow()
+
+            val reorderedRows = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+            val reorderedOrder = reorderedRows.map { row ->
+                row.setVideoId?.takeIf(String::isNotBlank)
+                    ?: error("The temporary playlist order could not be verified.")
+            }
+            check(reorderedOrder == plan.orderWithBothEntries) {
+                "BitChord could not confirm the replacement position. The original track was not removed."
+            }
+
+            // Once this request starts, its remote outcome may be ambiguous if the response is lost.
+            // Leave both rows untouched on failure and let the user refresh instead of risking data loss.
+            originalRemovalStarted = true
+            DesktopSearchClient.removeFromPlaylist(
+                collection.playlistId,
+                listOf(plan.oldEntryId to plan.oldVideoId),
+            ).getOrThrow()
+
+            val finalRows = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+            val finalOrder = finalRows.map { row ->
+                row.setVideoId?.takeIf(String::isNotBlank)
+                    ?: error("The updated playlist could not be verified.")
+            }
+            check(finalOrder == plan.finalOrder) {
+                "The replacement may have been saved, but BitChord could not confirm the final playlist order. Refresh before making another change."
+            }
+
+            DesktopPlaylistHistory.recordReplaced(
+                playlistId = collection.playlistId,
+                playlistTitle = collection.title,
+                beforeOrder = capturedOrder,
+                afterOrder = plan.finalOrder,
+                replacedTrack = plan.oldTrack,
+                replacementTrack = plan.replacementTrack,
+            ).onFailure { failure ->
+                DesktopTrackLog.log(
+                    "playlist history: could not record replacement in " +
+                        collection.playlistId + ": " + failure.message,
+                )
+                DesktopPlayerHost.showMessage(
+                    "Track replaced, but the Undo record could not be saved. " +
+                        "Check playlist history before making another edit.",
+                )
+            }
+            onPlaylistOrderRestored(finalRows)
+            Result.success(Unit)
+        } catch (failure: kotlinx.coroutines.CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            val knownAddedEntryId = addedEntryId
+            val originalOrder = beforeOrder
+            if (!originalRemovalStarted && knownAddedEntryId != null && originalOrder != null) {
+                val rollback = runCatching {
+                    val latestRows = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                    val latestOrder = latestRows.map { row ->
+                        row.setVideoId?.takeIf(String::isNotBlank)
+                            ?: error("The playlist no longer exposes stable entry IDs.")
+                    }
+                    val addedRows = latestRows.filter { it.setVideoId == knownAddedEntryId }
+                    check(addedRows.size == 1 && addedRows.single().videoId == replacement.videoId &&
+                        latestOrder.filterNot { it == knownAddedEntryId } == originalOrder
+                    ) {
+                        "The playlist changed after the suggestion was added; the new row was left untouched."
+                    }
+                    DesktopSearchClient.removeFromPlaylist(
+                        collection.playlistId,
+                        listOf(knownAddedEntryId to replacement.videoId),
+                    ).getOrThrow()
+                    val confirmedRows = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                    val confirmedOrder = confirmedRows.map { row ->
+                        row.setVideoId?.takeIf(String::isNotBlank)
+                            ?: error("The rollback could not be verified.")
+                    }
+                    check(confirmedOrder == originalOrder) {
+                        "The suggestion was removed, but the original playlist order could not be confirmed."
+                    }
+                }
+                if (rollback.isFailure) {
+                    return Result.failure(
+                        IllegalStateException(
+                            "The replacement stopped before removing the unavailable song. " +
+                                "BitChord could not safely roll back the added suggestion; refresh and inspect the playlist. " +
+                                (rollback.exceptionOrNull()?.message.orEmpty()),
+                            failure,
+                        ),
+                    )
+                }
+            } else if (!originalRemovalStarted && knownAddedEntryId == null && originalOrder != null) {
+                return Result.failure(
+                    IllegalStateException(
+                        "The add request did not return a stable entry ID. The unavailable song was not removed; " +
+                            "refresh the playlist to check whether YouTube added a second row.",
+                        failure,
+                    ),
+                )
+            }
+            Result.failure(failure)
+        }
+    }
+
     fun undoPlaylistHistoryEntry(entry: DesktopPlaylistHistoryEntry) {
         if (historyBusyId != null || entry.undoneAtEpochMs != null) return
         historyBusyId = entry.id
@@ -10391,6 +10569,59 @@ private fun DesktopCollectionPage(
                 when (entry.action) {
                     DesktopPlaylistHistoryAction.MOVE -> {
                         onUndoMove(entry).getOrThrow()
+                    }
+                    DesktopPlaylistHistoryAction.REPLACE -> {
+                        var currentRows = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                        var plan = planUnavailableTrackReplacementUndo(entry, currentRows)
+                            ?: error("The playlist changed outside BitChord. The replacement was not undone.")
+
+                        if (plan.phase == DesktopPlaylistReplacementUndoPhase.ADD_ORIGINAL) {
+                            val original = entry.tracks.singleOrNull()
+                                ?: error("The replacement history has no original track snapshot.")
+                            val added = DesktopSearchClient.addToPlaylistEntries(
+                                collection.playlistId,
+                                listOf(original.videoId),
+                            ).getOrThrow()
+                            check(added.size == 1 &&
+                                added.single().first == original.videoId &&
+                                added.single().second.isNotBlank()
+                            ) {
+                                "YouTube did not confirm restoring the original track. Retry Undo to finish."
+                            }
+                            currentRows = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                            plan = planUnavailableTrackReplacementUndo(entry, currentRows)
+                                ?: error("The restored original track could not be identified safely. Retry Undo to finish.")
+                        }
+
+                        if (plan.phase == DesktopPlaylistReplacementUndoPhase.REORDER_BOTH) {
+                            val currentOrder = currentRows.map { row ->
+                                row.setVideoId?.takeIf(String::isNotBlank)
+                                    ?: error("The playlist no longer exposes stable entry IDs.")
+                            }
+                            DesktopSearchClient.reorderPlaylist(
+                                collection.playlistId,
+                                currentOrder,
+                                plan.orderWithBothEntries,
+                            ).getOrThrow()
+                            currentRows = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                            plan = planUnavailableTrackReplacementUndo(entry, currentRows)
+                                ?: error("The original track was restored, but its position could not be verified. Retry Undo.")
+                        }
+
+                        if (plan.phase == DesktopPlaylistReplacementUndoPhase.REMOVE_REPLACEMENT) {
+                            DesktopSearchClient.removeFromPlaylist(
+                                collection.playlistId,
+                                listOf(plan.replacementEntryId to plan.replacementVideoId),
+                            ).getOrThrow()
+                            currentRows = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                            plan = planUnavailableTrackReplacementUndo(entry, currentRows)
+                                ?: error("The replacement row was removed, but the restored playlist could not be verified.")
+                        }
+
+                        check(plan.phase == DesktopPlaylistReplacementUndoPhase.ALREADY_RESTORED) {
+                            "The replacement could not be safely undone. Refresh the playlist before trying again."
+                        }
+                        onPlaylistOrderRestored(currentRows)
                     }
                     DesktopPlaylistHistoryAction.RENAME -> {
                         val expectedTitle = entry.afterTitle
@@ -11495,6 +11726,15 @@ private fun DesktopCollectionPage(
                     reorderItemCount = songs.size,
                     onMove = ::movePlaylistSong,
                     onRemove = onRemoveFromPlaylist?.takeIf { !reorderMode && song.setVideoId != null },
+                    onFindReplacement = if (
+                        !reorderMode &&
+                        !song.isAvailable &&
+                        collection.type == BrowseType.PLAYLIST &&
+                        collection.owned == true &&
+                        collection.browseId.startsWith("VL")
+                    ) {
+                        { replacementTarget = song }
+                    } else null,
                     selected = !reorderMode && DesktopSongSelection.isSelected(song),
                     onSelectionClick = if (reorderMode) null else { control, shift ->
                         DesktopSongSelection.select(song, shownSongs.map { it.value }, control, shift)
@@ -11665,14 +11905,25 @@ private fun DesktopCollectionPage(
             },
         )
     }
+    replacementTarget?.let { target ->
+        DesktopUnavailableTrackReplacementDialog(
+            unavailableTrack = target,
+            onDismissRequest = { replacementTarget = null },
+            onReplace = { candidate -> replaceUnavailableTrack(target, candidate) },
+        )
+    }
 }
 
 /**
  * The width of a collection row's action cluster, fixed so the duration column lines up down the
  * table whichever rows can be removed.
  */
-private fun collectionActionsWidth(hasRemove: Boolean): Dp =
-    if (hasRemove) 170.dp else 136.dp
+private fun collectionActionsWidth(hasRemove: Boolean, hasReplacement: Boolean): Dp =
+    when {
+        hasRemove && hasReplacement -> 204.dp
+        hasRemove || hasReplacement -> 170.dp
+        else -> 136.dp
+    }
 
 @Composable
 private fun DesktopCollectionSongRow(
@@ -11695,6 +11946,8 @@ private fun DesktopCollectionSongRow(
     striped: Boolean,
     /** Takes this row out of the playlist being read. */
     onRemove: ((Song) -> Unit)? = null,
+    /** Opens the manual, confidence-ranked replacement picker. */
+    onFindReplacement: (() -> Unit)? = null,
     selected: Boolean = false,
     onSelectionClick: ((control: Boolean, shift: Boolean) -> Unit)? = null,
     onToggleSelection: (() -> Unit)? = null,
@@ -11849,7 +12102,10 @@ private fun DesktopCollectionSongRow(
             style = MaterialTheme.typography.bodySmall,
         )
         Row(
-            Modifier.width(if (reorderable) 34.dp else collectionActionsWidth(onRemove != null)),
+            Modifier.width(
+                if (reorderable) 34.dp
+                else collectionActionsWidth(onRemove != null, onFindReplacement != null),
+            ),
             horizontalArrangement = Arrangement.End,
         ) {
             onRemove?.let { remove ->
@@ -11860,6 +12116,11 @@ private fun DesktopCollectionSongRow(
                         tint = DesktopSecondary,
                         modifier = Modifier.size(18.dp),
                     )
+                }
+            }
+            onFindReplacement?.let { find ->
+                DesktopSelectionToolbarButton("Find a replacement for this track", find, size = 34.dp) {
+                    Icon(BitChordIcons.Search, null, tint = DesktopSecondary, modifier = Modifier.size(18.dp))
                 }
             }
             onToggleLike?.let { onLike ->
