@@ -9491,6 +9491,8 @@ private fun DesktopArtistLatestRelease(
 ) {
     val hoverInteraction = remember { MutableInteractionSource() }
     val hovered by hoverInteraction.collectIsHoveredAsState()
+    val coverHoverInteraction = remember { MutableInteractionSource() }
+    val coverHovered by coverHoverInteraction.collectIsHoveredAsState()
     val shape = RoundedCornerShape(8.dp)
     Column(modifier) {
         SectionTitle("Latest Release", gutter = 0.dp)
@@ -9506,7 +9508,8 @@ private fun DesktopArtistLatestRelease(
             Box(
                 Modifier
                     .size(145.dp)
-                    .desktopCoverHover(hovered, shape),
+                    .hoverable(coverHoverInteraction)
+                    .desktopCoverHover(coverHovered, shape),
             ) {
                 Box(
                     Modifier
@@ -9885,13 +9888,16 @@ private fun DesktopPlaylistDownloadTile(
 ) {
     val tileHoverInteraction = remember { MutableInteractionSource() }
     val tileHovered by tileHoverInteraction.collectIsHoveredAsState()
+    val coverHoverInteraction = remember { MutableInteractionSource() }
+    val coverHovered by coverHoverInteraction.collectIsHoveredAsState()
     val coverShape = RoundedCornerShape(14.dp)
     Column(Modifier.fillMaxWidth().hoverable(tileHoverInteraction).desktopNoHoverClickable { onOpen() }) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .desktopCoverHover(tileHovered, coverShape),
+                .hoverable(coverHoverInteraction)
+                .desktopCoverHover(coverHovered, coverShape),
         ) {
             Box(Modifier.matchParentSize().clip(coverShape)) {
                 DesktopArtwork(
