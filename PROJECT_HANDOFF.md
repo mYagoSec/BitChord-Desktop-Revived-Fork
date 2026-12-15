@@ -435,3 +435,13 @@ The user confirmed the previous portable build's responsive playlist statistics 
 - Dependency validation is green: exact retry [#49476533677](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49476533677) passed all Windows portable workflow steps on app commit `eaab7d3bd9dca4cc487085c65bc6d40228d3ac5d`. Artifact ID `16850143701`, SHA-256 `7e8945abd1ecd80554d3a7aa2b157bb9876122699ed6cb194af0147b279ba02c`, expires `2026-12-22 06:20:04 UTC`.
 - Next narrow code change is to assign the two static Canvas scopes to `DesktopApplicationResources.owner.scope`: `DesktopCanvasClient.lookupScope` for deduplicated provider lookups and `DesktopCanvasCache.warmScope` for background HLS prefetch. Keep `Dispatchers.IO` behavior by relying on the owner scope's IO dispatcher; retain the same map/lock/deduplication/finally logic and keep jobs running while tray-hidden. This ties both services to orderly application shutdown.
 - Do not change `DesktopPlayerHost.scope`, `DesktopListenTogether.scope`, playback host lifetime, or window presentation gating in this change. Run Windows Portable ZIP CI against the exact Canvas-scope commit; no user ZIP until it passes.
+
+
+### Canvas background scope ownership — implementation and CI (2026-12-15)
+
+- Application commit: `803c54d613ec70f95b72eb96c99d2ee7b404939c`.
+- File changed: `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopCanvas.kt` only.
+- `DesktopCanvasClient.lookupScope` and `DesktopCanvasCache.warmScope` now use `DesktopApplicationResources.owner.scope` instead of independent `CoroutineScope(SupervisorJob() + Dispatchers.IO)` instances. This keeps provider lookups and background HLS prefetch on the application's IO service scope while the window is hidden/tray mode, and makes the work cancellable during orderly application shutdown.
+- Existing in-flight lookup deduplication, deferred lifecycle, HLS warming key tracking, error handling and cache behavior were left unchanged. Removed only the now-unused `CoroutineScope` and `SupervisorJob` imports. The separate `DesktopPlayerHost` and `DesktopListenTogether` scopes were not touched.
+- Exact-commit Windows Portable ZIP CI: [#49479415443](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49479415443), run #164, commit `803c54d613ec70f95b72eb96c99d2ee7b404939c`. Latest observed status: `queued`; no build steps have run and no artifact exists yet.
+- **Next step:** wait for #49479415443. Fix any exact-commit issue before another application change. Manual Windows verification remains pending for the diagnostics panel, Canvas while tray-hidden, and the broader consolidated feature checklist.
