@@ -39,6 +39,8 @@ data class DesktopGoogleAccount(
     val sourceProfile: String? = null,
     /** Opaque OpenID Connect subject used only for YouTube Data API authorization. */
     val youtubeDataOidcSubject: String? = null,
+    /** Explicit YouTube Data API channel ID selected for playlist artwork operations. */
+    val youtubeDataChannelId: String? = null,
 )
 
 /**
@@ -57,6 +59,58 @@ internal fun accountsWithYouTubeDataIdentity(
     val linked = savedAccounts[index].withVerifiedYouTubeDataIdentity(expectedEmail, identity)
         ?: return null
     return savedAccounts.toMutableList().also { it[index] = linked }
+}
+
+
+/**
+ * Selects only a channel returned by the authenticated Data API for the captured account.
+ * The OIDC subject must still match the grant linked to that account; Music profile IDs are
+ * deliberately not consulted or changed here.
+ */
+internal fun DesktopGoogleAccount.withSelectedYouTubeDataChannel(
+    expectedSubject: String,
+    channel: DesktopYouTubeDataApi.OwnedChannel,
+): DesktopGoogleAccount? {
+    val expected = expectedSubject.trim()
+    val linkedSubject = youtubeDataOidcSubject?.trim().orEmpty()
+    val channelId = channel.id.trim()
+    if (expected.isBlank() || linkedSubject.isBlank() || linkedSubject != expected || channelId.isBlank()) {
+        return null
+    }
+    return copy(youtubeDataChannelId = channelId)
+}
+
+/** Applies an explicit selection to the exact account captured before the OAuth flow. */
+internal fun accountsWithSelectedYouTubeDataChannel(
+    savedAccounts: List<DesktopGoogleAccount>,
+    targetAccountId: String,
+    expectedSubject: String,
+    channel: DesktopYouTubeDataApi.OwnedChannel,
+): List<DesktopGoogleAccount>? {
+    val index = savedAccounts.indexOfFirst { it.accountId == targetAccountId }
+    if (index < 0) return null
+    val selected = savedAccounts[index].withSelectedYouTubeDataChannel(expectedSubject, channel)
+        ?: return null
+    return savedAccounts.toMutableList().also { it[index] = selected }
+}
+
+/**
+ * Reconciles a saved selection against a fresh channels.list(mine=true) result.
+ * A disappeared channel is cleared; another owned channel is never selected automatically.
+ */
+internal fun DesktopGoogleAccount.withAvailableYouTubeDataChannel(
+    expectedSubject: String,
+    ownedChannels: List<DesktopYouTubeDataApi.OwnedChannel>,
+): DesktopGoogleAccount? {
+    val expected = expectedSubject.trim()
+    val linkedSubject = youtubeDataOidcSubject?.trim().orEmpty()
+    if (expected.isBlank() || linkedSubject.isBlank() || linkedSubject != expected) return null
+    val availableIds = ownedChannels.asSequence()
+        .map { it.id.trim() }
+        .filter(String::isNotBlank)
+        .toSet()
+    val stillAvailable = youtubeDataChannelId?.takeIf { it in availableIds }
+    return copy(youtubeDataChannelId = stillAvailable)
 }
 
 /** Pure validation keeps OAuth identity binding testable without touching local preferences. */
@@ -110,6 +164,7 @@ internal fun recapturedDesktopGoogleAccount(
         activeProfileId = activeProfileId,
         sourceProfile = sourceProfile ?: previous?.sourceProfile,
         youtubeDataOidcSubject = previous?.youtubeDataOidcSubject.takeIf { sameGoogleEmail },
+        youtubeDataChannelId = previous?.youtubeDataChannelId.takeIf { sameGoogleEmail },
     )
 }
 
@@ -370,6 +425,44 @@ internal object DesktopAccounts {
         val updated = accountsWithYouTubeDataIdentity(accounts(), accountId, expectedEmail, identity)
             ?: return false
         write(updated)
+        return true
+    }
+
+
+    /**
+     * Stores an explicitly selected Data API channel on the exact account captured before OAuth.
+     * This does not switch or rewrite the active YouTube Music profile.
+     */
+    @Synchronized
+    fun selectYouTubeDataChannel(
+        accountId: String,
+        expectedSubject: String,
+        channel: DesktopYouTubeDataApi.OwnedChannel,
+    ): Boolean {
+        val updated = accountsWithSelectedYouTubeDataChannel(
+            savedAccounts = accounts(),
+            targetAccountId = accountId,
+            expectedSubject = expectedSubject,
+            channel = channel,
+        ) ?: return false
+        write(updated)
+        return true
+    }
+
+    /** Clears a stale selection after a fresh owned-channel query, without choosing a fallback. */
+    @Synchronized
+    fun reconcileYouTubeDataChannelSelection(
+        accountId: String,
+        expectedSubject: String,
+        ownedChannels: List<DesktopYouTubeDataApi.OwnedChannel>,
+    ): Boolean {
+        val saved = accounts()
+        val index = saved.indexOfFirst { it.accountId == accountId }
+        if (index < 0) return false
+        val reconciled = saved[index].withAvailableYouTubeDataChannel(expectedSubject, ownedChannels)
+            ?: return false
+        if (reconciled == saved[index]) return true
+        write(saved.toMutableList().also { it[index] = reconciled })
         return true
     }
 

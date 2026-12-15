@@ -16,6 +16,7 @@ class DesktopYouTubeDataAccountTest {
         )
 
         assertNull(account.youtubeDataOidcSubject)
+        assertNull(account.youtubeDataChannelId)
     }
 
     @Test
@@ -114,6 +115,7 @@ class DesktopYouTubeDataAccountTest {
             avatar = "https://example.com/alice.png",
             sourceProfile = "browser-profile",
             youtubeDataOidcSubject = "google-opaque-subject",
+            youtubeDataChannelId = "UC-saved-channel",
         )
         val profile = DesktopYouTubeProfile(profileId = "music-profile", name = "Alice")
 
@@ -131,6 +133,7 @@ class DesktopYouTubeDataAccountTest {
         assertEquals("https://example.com/alice.png", updated.avatar)
         assertEquals("browser-profile", updated.sourceProfile)
         assertEquals("google-opaque-subject", updated.youtubeDataOidcSubject)
+        assertEquals("UC-saved-channel", updated.youtubeDataChannelId)
         assertEquals(listOf(profile), updated.profiles)
     }
 
@@ -142,6 +145,7 @@ class DesktopYouTubeDataAccountTest {
             email = "alice@example.com",
             avatar = "https://example.com/old.png",
             youtubeDataOidcSubject = "google-opaque-subject",
+            youtubeDataChannelId = "UC-saved-channel",
         )
         val profiles = listOf(DesktopYouTubeProfile(profileId = "music-profile", name = "Alice"))
 
@@ -161,6 +165,7 @@ class DesktopYouTubeDataAccountTest {
         assertEquals("ALICE@example.com", sameAccount.email)
         assertEquals("https://example.com/old.png", sameAccount.avatar)
         assertEquals("google-opaque-subject", sameAccount.youtubeDataOidcSubject)
+        assertEquals("UC-saved-channel", sameAccount.youtubeDataChannelId)
 
         val changedAccount = recapturedDesktopGoogleAccount(
             accountId = previous.accountId,
@@ -176,6 +181,7 @@ class DesktopYouTubeDataAccountTest {
         )
         assertEquals("different@example.com", changedAccount.email)
         assertNull(changedAccount.youtubeDataOidcSubject)
+        assertNull(changedAccount.youtubeDataChannelId)
         assertNull(changedAccount.avatar)
 
         val changedWithMissingPresentation = recapturedDesktopGoogleAccount(
@@ -194,6 +200,7 @@ class DesktopYouTubeDataAccountTest {
         assertEquals("different@example.com", changedWithMissingPresentation.email)
         assertNull(changedWithMissingPresentation.avatar)
         assertNull(changedWithMissingPresentation.youtubeDataOidcSubject)
+        assertNull(changedWithMissingPresentation.youtubeDataChannelId)
     }
 
     @Test
@@ -221,6 +228,105 @@ class DesktopYouTubeDataAccountTest {
         assertEquals("Alice Updated", updated.name)
         assertEquals("alice@example.com", updated.email)
         assertEquals("google-opaque-subject", updated.youtubeDataOidcSubject)
+    }
+
+
+    @Test
+    fun selectedDataApiChannelIsBoundToCapturedAccountAndDoesNotChangeMusicProfile() {
+        val profile = DesktopYouTubeProfile(
+            profileId = "music-profile",
+            name = "Alice's Music channel",
+            pageId = "music-page-id",
+            dataSyncId = "music-data-sync-id",
+        )
+        val target = DesktopGoogleAccount(
+            accountId = "captured-account",
+            email = "alice@example.com",
+            profiles = listOf(profile),
+            activeProfileId = profile.profileId,
+            youtubeDataOidcSubject = "alice-google-sub",
+        )
+        val other = DesktopGoogleAccount(
+            accountId = "other-account",
+            email = "bob@example.com",
+            youtubeDataOidcSubject = "bob-google-sub",
+        )
+        val channel = DesktopYouTubeDataApi.OwnedChannel(
+            id = "UC-selected-channel",
+            title = "Alice's YouTube channel",
+            customUrl = "@alice",
+            description = null,
+            thumbnailUrl = null,
+        )
+
+        val updated = accountsWithSelectedYouTubeDataChannel(
+            savedAccounts = listOf(other, target),
+            targetAccountId = target.accountId,
+            expectedSubject = "alice-google-sub",
+            channel = channel,
+        ) ?: error("The channel returned by the matching OAuth identity should be selectable")
+
+        assertNull(updated[0].youtubeDataChannelId)
+        assertEquals("UC-selected-channel", updated[1].youtubeDataChannelId)
+        assertEquals(listOf(profile), updated[1].profiles)
+        assertEquals(profile.profileId, updated[1].activeProfileId)
+        assertEquals("music-page-id", updated[1].profiles.single().pageId)
+        assertEquals("music-data-sync-id", updated[1].profiles.single().dataSyncId)
+    }
+
+    @Test
+    fun channelSelectionRejectsDifferentSubjectMissingAccountAndBlankChannelId() {
+        val account = DesktopGoogleAccount(
+            accountId = "captured-account",
+            email = "alice@example.com",
+            youtubeDataOidcSubject = "alice-google-sub",
+        )
+        val channel = DesktopYouTubeDataApi.OwnedChannel(
+            id = "UC-selected-channel",
+            title = "Alice",
+            customUrl = null,
+            description = null,
+            thumbnailUrl = null,
+        )
+        val blankIdChannel = channel.copy(id = " ")
+
+        assertNull(account.withSelectedYouTubeDataChannel("different-google-sub", channel))
+        assertNull(account.withSelectedYouTubeDataChannel("alice-google-sub", blankIdChannel))
+        assertNull(
+            accountsWithSelectedYouTubeDataChannel(
+                savedAccounts = listOf(account),
+                targetAccountId = "missing-account",
+                expectedSubject = "alice-google-sub",
+                channel = channel,
+            ),
+        )
+        assertNull(account.withSelectedYouTubeDataChannel(" ", channel))
+    }
+
+    @Test
+    fun freshOwnedChannelListClearsUnavailableSelectionWithoutChoosingAnotherChannel() {
+        val account = DesktopGoogleAccount(
+            accountId = "captured-account",
+            email = "alice@example.com",
+            youtubeDataOidcSubject = "alice-google-sub",
+            youtubeDataChannelId = "UC-previous-selection",
+        )
+        val available = DesktopYouTubeDataApi.OwnedChannel(
+            id = "UC-another-owned-channel",
+            title = "Another channel",
+            customUrl = null,
+            description = null,
+            thumbnailUrl = null,
+        )
+
+        val reconciled = account.withAvailableYouTubeDataChannel(
+            expectedSubject = "alice-google-sub",
+            ownedChannels = listOf(available),
+        ) ?: error("Matching OAuth identity should allow reconciliation")
+
+        assertNull(reconciled.youtubeDataChannelId)
+        assertEquals("UC-previous-selection", account.youtubeDataChannelId)
+        assertNull(account.withAvailableYouTubeDataChannel("different-google-sub", listOf(available)))
     }
 
     private fun identity(
