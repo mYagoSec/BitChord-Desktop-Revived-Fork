@@ -74,6 +74,7 @@ import androidx.compose.runtime.SideEffect
 import com.music.bitchord.data.model.QueueTier
 import com.music.bitchord.data.model.PlaylistVideoOrder
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.LinearEasing
@@ -11339,6 +11340,11 @@ private fun DesktopCollectionPage(
                     val showHeaderAmbience = collection.type != BrowseType.PLAYLIST || playlistHeaderAmbience
                     val coverPalette = if (showHeaderAmbience) rememberArtworkColors(coverUrl) else null
                     val glowColor = coverPalette?.colors?.firstOrNull() ?: DesktopAccent
+                    val animatedGlowColor by animateColorAsState(
+                        targetValue = glowColor,
+                        animationSpec = tween(durationMillis = 620),
+                        label = "playlist-header-artwork-ambience",
+                    )
                     val artworkShape = RoundedCornerShape(10.dp)
                     val artwork: @Composable () -> Unit = {
                         Box(Modifier.size(artworkSize), contentAlignment = Alignment.Center) {
@@ -11351,8 +11357,8 @@ private fun DesktopCollectionPage(
                                         .offset(y = 8.dp)
                                         .background(
                                             Brush.radialGradient(
-                                                0.0f to glowColor.copy(alpha = 0.28f),
-                                                0.62f to glowColor.copy(alpha = 0.10f),
+                                                0.0f to animatedGlowColor.copy(alpha = 0.28f),
+                                                0.62f to animatedGlowColor.copy(alpha = 0.10f),
                                                 1.0f to Color.Transparent,
                                             ),
                                         ),
@@ -11379,8 +11385,8 @@ private fun DesktopCollectionPage(
                                         elevation = if (showHeaderAmbience) 20.dp else 0.dp,
                                         shape = artworkShape,
                                         clip = false,
-                                        ambientColor = glowColor.copy(alpha = 0.45f),
-                                        spotColor = glowColor.copy(alpha = 0.45f),
+                                        ambientColor = animatedGlowColor.copy(alpha = 0.45f),
+                                        spotColor = animatedGlowColor.copy(alpha = 0.45f),
                                     )
                                     .clip(artworkShape),
                             ) {
