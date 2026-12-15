@@ -688,13 +688,13 @@ internal fun DesktopSettingsScreen(
         )
         row(
             "Live resource usage",
-            "Process CPU, RAM and cache usage; refreshes every 3 seconds",
+            "Process CPU, RAM and image cache every 3 seconds; disk cache every 30 seconds",
             "diagnostics system monitor memory cpu cache",
             icon = true,
         ) {
             DesktopSettingsControl(
                 title = "Live resource usage",
-                subtitle = "Read-only process metrics and cache occupancy.",
+                subtitle = "Read-only metrics with separate 3-second and 30-second refresh intervals.",
                 icon = DesktopIcons.Settings.Performance,
             ) {
                 DesktopResourceDiagnosticsPanel()
