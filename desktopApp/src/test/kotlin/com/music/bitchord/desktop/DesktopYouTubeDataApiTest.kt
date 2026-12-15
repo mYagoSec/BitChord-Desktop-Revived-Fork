@@ -112,6 +112,37 @@ class DesktopYouTubeDataApiTest {
         assertTrue(server.uploads.isEmpty())
     }
 
+    @Test
+    fun listsOwnedChannelsWithMetadataAcrossAllPagesAndDeduplicatesIds() {
+        val channels = runBlocking {
+            withServer { server ->
+                server.paginateChannels = true
+                server.api().listOwnedChannels("access-token")
+            }
+        }
+
+        assertEquals(listOf("channel-one", "channel-two", "channel-three"), channels.map { it.id })
+        assertEquals("Main channel", channels[0].title)
+        assertEquals("@mainchannel", channels[0].customUrl)
+        assertEquals("Channel description", channels[0].description)
+        assertEquals("https://example.com/main-high.jpg", channels[0].thumbnailUrl)
+        assertEquals("Second channel", channels[1].title)
+        assertEquals("Third channel", channels[2].title)
+        assertEquals(3, channels.size)
+    }
+
+    @Test
+    fun repeatedChannelPaginationTokenFailsClosedInsteadOfLoopingForever() = withServer { server ->
+        server.repeatChannelPageToken = true
+        try {
+            runBlocking { server.api().listOwnedChannels("access-token") }
+            fail("Expected repeated pagination token to be rejected")
+        } catch (expected: java.io.IOException) {
+            assertTrue(expected.message.orEmpty().contains("repeated"))
+        }
+        assertEquals(2, server.channelListCalls)
+    }
+
     private fun png(width: Int, height: Int): ByteArray {
         val image = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
         return ByteArrayOutputStream().use { output ->
@@ -140,6 +171,9 @@ class DesktopYouTubeDataApiTest {
         var conflictOnNextInsert = false
         var channelListCalls = 0
         var imageListCalls = 0
+        var paginateChannels = false
+        var repeatChannelPageToken = false
+        val channelQueries = mutableListOf<String>()
         val uploads = mutableListOf<Upload>()
 
         fun api() = DesktopYouTubeDataApi(
@@ -153,7 +187,53 @@ class DesktopYouTubeDataApiTest {
             when {
                 path == "/youtube/v3/channels" -> {
                     channelListCalls += 1
-                    respond(exchange, 200, """{"items":[{"id":"channel-owned"}]}""")
+                    channelQueries += query
+                    when {
+                        repeatChannelPageToken -> {
+                            val pageToken = query.substringAfter("pageToken=", "").substringBefore("&")
+                            respond(
+                                exchange,
+                                200,
+                                if (pageToken.isBlank()) {
+                                    """{"items":[{"id":"channel-one","snippet":{"title":"Main channel"}}],"nextPageToken":"repeat-me"}"""
+                                } else {
+                                    """{"items":[{"id":"channel-two","snippet":{"title":"Second channel"}}],"nextPageToken":"repeat-me"}"""
+                                },
+                            )
+                        }
+                        paginateChannels -> {
+                            val pageToken = query.substringAfter("pageToken=", "").substringBefore("&")
+                            if (pageToken == "page-two") {
+                                respond(
+                                    exchange,
+                                    200,
+                                    """{"items":[
+                                        {"id":"channel-two","snippet":{"title":"Duplicate should not replace"}},
+                                        {"id":"channel-three","snippet":{"title":"Third channel"}}
+                                    ]}""",
+                                )
+                            } else {
+                                respond(
+                                    exchange,
+                                    200,
+                                    """{"items":[
+                                        {"id":"channel-one","snippet":{
+                                            "title":"Main channel",
+                                            "customUrl":"@mainchannel",
+                                            "description":"Channel description",
+                                            "thumbnails":{"default":{"url":"https://example.com/main-default.jpg"},"high":{"url":"https://example.com/main-high.jpg"}}
+                                        }},
+                                        {"id":"channel-two","snippet":{"title":"Second channel"}}
+                                    ],"nextPageToken":"page-two"}""",
+                                )
+                            }
+                        }
+                        else -> respond(
+                            exchange,
+                            200,
+                            """{"items":[{"id":"channel-owned","snippet":{"title":"Owned channel"}}]}""",
+                        )
+                    }
                 }
                 path == "/youtube/v3/playlists" -> {
                     respond(

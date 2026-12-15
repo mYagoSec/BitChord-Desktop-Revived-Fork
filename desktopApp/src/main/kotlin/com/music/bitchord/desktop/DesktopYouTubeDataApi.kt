@@ -44,6 +44,15 @@ internal class DesktopYouTubeDataApi(
         val height: Int?,
     )
 
+    /** A channel returned by the authenticated channels.list(mine=true) query. */
+    data class OwnedChannel(
+        val id: String,
+        val title: String,
+        val customUrl: String?,
+        val description: String?,
+        val thumbnailUrl: String?,
+    )
+
     class ApiException(
         val statusCode: Int,
         val reason: String?,
@@ -96,24 +105,43 @@ internal class DesktopYouTubeDataApi(
         }
     }
 
-    private fun listOwnedChannelIds(accessToken: String): Set<String> {
-        val result = linkedSetOf<String>()
+    suspend fun listOwnedChannels(accessToken: String): List<OwnedChannel> = withContext(Dispatchers.IO) {
+        listOwnedChannelsBlocking(accessToken)
+    }
+
+    /**
+     * Lists only channels the OAuth-authenticated Google user owns. Every page is requested
+     * (50 records at a time); repeated page tokens fail closed and IDs are de-duplicated in API order.
+     * No YouTube Music profile/page/dataSync identifiers are accepted or inferred here.
+     */
+    private fun listOwnedChannelsBlocking(accessToken: String): List<OwnedChannel> {
+        require(accessToken.isNotBlank()) { "YouTube Data API sign-in is required" }
+        val result = linkedMapOf<String, OwnedChannel>()
+        val requestedPageTokens = mutableSetOf<String>()
         var pageToken: String? = null
         do {
+            val currentPageToken = pageToken
+            if (currentPageToken != null && !requestedPageTokens.add(currentPageToken)) {
+                throw IOException("YouTube returned a repeated channel-list pagination token")
+            }
             val query = mutableListOf(
-                "part" to "id",
+                "part" to "id,snippet",
                 "mine" to "true",
                 "maxResults" to "50",
             )
-            pageToken?.let { query += "pageToken" to it }
+            currentPageToken?.let { query += "pageToken" to it }
             val body = getJson(accessToken, apiUrl("channels", query))
-            body.array("items").forEach { item ->
-                item.jsonObjectOrNull()?.string("id")?.takeIf(String::isNotBlank)?.let(result::add)
+            body.array("items").forEach { element ->
+                val channel = element.jsonObjectOrNull()?.toOwnedChannelOrNull() ?: return@forEach
+                result.putIfAbsent(channel.id, channel)
             }
-            pageToken = body.string("nextPageToken")
+            pageToken = body.string("nextPageToken")?.takeIf(String::isNotBlank)
         } while (pageToken != null)
-        return result
+        return result.values.toList()
     }
+
+    private fun listOwnedChannelIds(accessToken: String): Set<String> =
+        listOwnedChannelsBlocking(accessToken).mapTo(linkedSetOf()) { it.id }
 
     private fun playlistChannelId(accessToken: String, playlistId: String): String? {
         val body = getJson(
@@ -304,6 +332,24 @@ internal class DesktopYouTubeDataApi(
         }
 
     private fun enc(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8)
+
+    private fun JsonObject.toOwnedChannelOrNull(): OwnedChannel? {
+        val channelId = string("id")?.takeIf(String::isNotBlank) ?: return null
+        val snippet = this["snippet"]?.jsonObjectOrNull()
+        val thumbnails = snippet?.get("thumbnails")?.jsonObjectOrNull()
+        val thumbnailUrl = listOf("high", "medium", "default").firstNotNullOfOrNull { size ->
+            thumbnails?.get(size)?.jsonObjectOrNull()
+                ?.string("url")
+                ?.takeIf(String::isNotBlank)
+        }
+        return OwnedChannel(
+            id = channelId,
+            title = snippet?.string("title")?.takeIf(String::isNotBlank) ?: channelId,
+            customUrl = snippet?.string("customUrl")?.takeIf(String::isNotBlank),
+            description = snippet?.string("description")?.takeIf(String::isNotBlank),
+            thumbnailUrl = thumbnailUrl,
+        )
+    }
 
     private fun JsonObject.toPlaylistImage(fallbackPlaylistId: String): PlaylistImage {
         val snippet = this["snippet"]?.jsonObjectOrNull()
