@@ -247,19 +247,20 @@ Status labels:
 
 ### C. Approved aesthetic improvements
 
-These are approved, but not all are complete:
+These are approved and must remain part of the release scope. Track the pieces separately; do not call the playlist-header redesign or custom-cover feature complete just because adjacent work exists:
 
-- Two album-art-derived ambience modes: one for the whole app and one subtle mode for playlist headers.
-- Better playlist header layout.
-- Smooth color transitions when changing playlists.
-- Album-cover hover glow / movement.
-- Change a playlist cover from inside the app and sync it back to YouTube Music. **Not implemented yet; endpoint feasibility confirmed:** YouTube Data API v3 exposes `playlistImages.insert/update` for custom playlist artwork. It requires a separate OAuth grant with `youtube.force-ssl` (or broader `youtube`) and an eligible channel; keep it account-owned only and do not reuse the Drive-only OAuth grant or assume a YouTube Music cookie is equivalent to OAuth.
-- Compact playlist statistics on the **right side of the playlist header**, in the otherwise empty header space near the search/overflow controls. Keep the existing playback sidebar for Now Playing, lyrics, artist information, credits and queue; do not create a second stats sidebar.
-- More polished multi-selection action bar — implemented in `8a03493`; Windows CI #49558435125 running, visual verification pending.
-- Better notifications, especially Undo.
-- Scrollbar visual refinements.
+- **Playlist-header information hierarchy — partial; explicit follow-up required.** The user described the left side as a square playlist cover, playlist name, a clear privacy indicator (private / unlisted / public), and a cleaner secondary metadata line containing the Playlist label, year and song count. The current compact header already renders square artwork, title, optional credit/owner text, description, and a metadata line with type/year/current loaded-song count/duration. However, the current metadata builder does not explicitly render playlist privacy. The requested information hierarchy and visual polish are therefore **not fully complete**; implement and visually review the missing privacy state and the final hierarchy rather than treating the compact header as finished.
+- **Custom playlist artwork — not implemented in the user-facing playlist flow.** The goal is to choose/change a playlist cover from inside BitChord, preview/crop it appropriately, save it to the correct playlist and synchronize it back to YouTube Music. The API foundation and account/channel authorization UI are separate prerequisites, not the finished feature. Still required: image picker, square crop/preview, playlist-level upload/update action, progress/success/error feedback, permission/channel eligibility handling, and a real authenticated test against an owned playlist. The official YouTube Data API v3 exposes `playlistImages.insert/update`; it requires a separate OAuth grant with `youtube.force-ssl` (or broader `youtube`) and an eligible channel. Restrict it to positively verified account-owned playlists; do not reuse the Drive-only OAuth grant or treat YouTube Music cookies as OAuth.
+- **Playlist covers in the sidebar — already implemented, but distinct from custom-cover upload.** The All / Made by me sidebar filter and optional display of each playlist's existing cover are present. This does not let the user choose a new cover.
+- **Album-art-derived ambience — implemented.** There are independent settings for ambience across the app and subtle ambience in playlist headers.
+- **Smooth color transitions — implemented.** Playlist-header accent/ambience color transitions animate when the artwork palette changes.
+- **Cover hover movement/glow — implemented for specific targets, not every artwork surface.** The lift/scale/accent-glow effect is limited to the artist Latest Release cover and square downloaded-playlist cover tile. Do not describe it as a global hover effect across every playlist/album cover.
+- **Compact playlist statistics — implemented in the right side of the playlist header.** It shows track count, duration and artist count with hover feedback; loading state indicates partial data and values update as pages load. It is hidden when the available header width is below 1,280 dp so it never wraps below the header or overlaps the title/actions. It must not occupy the existing Now Playing / Lyrics / Artist / Credits / Queue sidebar.
+- **Multi-selection action-bar polish — implemented and exact-commit Windows CI green** in `8a03493` / run #49558435125; manual visual confirmation is still pending.
+- **Undo notifications — presentation polish implemented.** The notice has clear available/working/needs-attention states, Undo affordance and retry/error persistence; manual visual timing and failure feedback still need validation.
+- **Scrollbar visual refinements — implemented and Windows CI green.** Rounded narrow thumb, hover accent and transition; track-click paging, dragging and middle-button auto-scroll are retained. Manual visual verification remains pending.
 
-Commit `2ce84b8` adds user-selectable app-wide and playlist-header ambience settings. The multi-selection action bars were visually refined in `8a03493` and are awaiting exact-commit Windows CI and manual visual verification. The major remaining visual feature is playlist-cover upload/synchronization. Official upload route is confirmed through the YouTube Data API, but separate OAuth/channel eligibility and a real authenticated upload test are still required. Never claim cover sync works without that test.
+Do not conflate the existing optional sidebar covers with custom playlist-cover upload. Do not conflate a compact header implementation with the user's full requested title/privacy/year/song-count hierarchy. These are separate acceptance criteria.
 
 ### D. Approved performance work
 
