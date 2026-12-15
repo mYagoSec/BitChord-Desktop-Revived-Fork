@@ -12,11 +12,12 @@
 - **Integration target branch:** `custom`
 - **Integration PR:** [#11 — Integration: custom desktop build with isolated data and playback improvements](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/pull/11)
 - **Snapshot date:** 2026-12-15 (America/Sao_Paulo).
-- **Branch HEAD before this handoff refresh:** documentation-only commit `5ce3037a4e3ecb3e4935991a939a0bccbf481010` (it only refreshed this handoff; it did not change application code).
-- **Current application-code commit:** `690fa35fa43974c9912315f9dbc7038bb78e431e`, adding smaller selection controls on non-playlist surfaces while preserving the larger playlist-row selector.
-- **Latest Windows CI:** [#49449798947](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49449798947) completed successfully for exact application commit `690fa35`. All 12 workflow steps passed, including Windows tests, portable build, Automix runtime/model verification, ZIP packaging, in-place updater validation and artifact upload.
+- **Branch HEAD before this handoff refresh:** application-code commit `cd29b2d377cba36780df178f6618955fe5395057`.
+- **Current application-code commit:** `cd29b2d377cba36780df178f6618955fe5395057`, adding a 620 ms Compose color transition to the playlist-header artwork ambience glow and cover shadow. This does not change artwork loading, playback or layout.
+- **Latest completed Windows CI:** [#49449798947](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49449798947) completed successfully for parent application commit `690fa35`. All workflow steps passed, including Windows tests, portable build, Automix runtime/model verification, ZIP packaging, in-place updater validation and artifact upload.
 - **Latest artifact:** `BitChord-Custom-Portable-dev-test`, 279,417,123 bytes; ID `16837898092`; SHA-256 `44591387e011b729b380cc78ef823cbb3444e79c631549842fe595f25d85e129`; expires `2026-12-22 03:00:48 UTC`. [Workflow artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49449798947/artifacts/16837898092). This intermediate ZIP is recorded for traceability, but do not send it as the user's next build; the user asked to receive one consolidated ZIP after remaining approved work is completed.
-- **Latest successful Windows Portable ZIP before the selector-size patch:** run [#49442763044](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49442763044), on commit `9e7322b`, passed all steps. Artifact `BitChord-Custom-Portable-dev-test`: 279,416,415 bytes; ID `16834597958`; SHA-256 `6b55d72c10ec6a24732f29b22d196ac8b6c8518b0b79cacb619e174171ea270c`; expires `2026-12-22 02:07:47 UTC`. This artifact predates commit `690fa35` and is not the selector-size build.
+- **Current CI for `cd29b2d`:** pending. The commit-specific Actions lookup did not return a run yet at this handoff refresh; do not call the new color-transition change tested or CI-green until a run for this exact commit succeeds. Run `#49449798947` validates only the parent commit `690fa35`.
+- **Previous successful Windows Portable ZIP before selector sizing:** run [#49442763044](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49442763044), on commit `9e7322b`, passed all steps. Artifact `BitChord-Custom-Portable-dev-test`: 279,416,415 bytes; ID `16834597958`; SHA-256 `6b55d72c10ec6a24732f29b22d196ac8b6c8518b0b79cacb619e174171ea270c`; expires `2026-12-22 02:07:47 UTC`. This artifact predates commit `690fa35` and is not the selector-size build.
 - **Manual Windows validation:** the user confirmed the preceding build fixed the stats overlap and artwork loading, and that the tested interactions were working. The newer full-row playlist drag/reorder, scroll-with-wheel while dragging, all/made-by-me sidebar filter, optional playlist covers, playlist-move Undo, unavailable-track replacement and newer navigation still need verification in a later consolidated ZIP. Do not send an interim ZIP just for the selector-size change.
 
 The integration branch is intentionally separate from `custom`. PR #11 is open and draft. **Do not merge it** until the Windows build is green, the user has tested the portable ZIP, and the accepted requirements have been reviewed. Do not modify the upstream repository.
@@ -103,10 +104,11 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 
 ### Current immediate next action
 
-1. Begin the next approved visual task as one isolated change: smoothly interpolate the playlist-header artwork ambience color when navigating between playlists, without changing playback, artwork loading, header layout or the existing ambience toggle.
-2. Run the Windows Portable ZIP workflow for that code change and record the exact test/CI result. Do not send the intermediate artifact; the user asked for one consolidated ZIP after the remaining approved work.
-3. Keep the consolidated Windows validation checklist current: whole-row drag inside a playlist (no drag icon there), direct row reordering while Reorder mode is active, only the hovered sidebar playlist outlined/red-filled, wheel scrolling plus edge auto-scroll during drag, All / Made by me filter, optional sidebar covers, artist/Home shelf destinations, compact selector sizing and selection tooltips, move Undo, replacement and JSON restore.
-4. Keep all app-code changes on `test/integrated-windows-build`; PR #11 remains draft and must not be merged without explicit user approval.
+1. Monitor/register the Windows Portable ZIP run for exact application commit `cd29b2d377cba36780df178f6618955fe5395057`; inspect the test, build, Automix, ZIP, updater and artifact steps. Until it finishes, do not stack another application-code change.
+2. If this run passes, continue the next approved visual task as a separate commit: cover-hover movement/glow. Keep the current color-transition change limited to the playlist-header ambience glow and shadow.
+3. Do not send an intermediate ZIP; the user asked for one consolidated ZIP after the remaining approved work.
+4. Keep the consolidated Windows validation checklist current: whole-row drag inside a playlist (no drag icon there), direct row reordering while Reorder mode is active, only the hovered sidebar playlist outlined/red-filled, wheel scrolling plus edge auto-scroll during drag, All / Made by me filter, optional sidebar covers, artist/Home shelf destinations, compact selector sizing and selection tooltips, move Undo, replacement and JSON restore.
+5. Keep all app-code changes on `test/integrated-windows-build`; PR #11 remains draft and must not be merged without explicit user approval.
 
 The current move implementation includes conflict-aware, single-operation Undo for eligible local↔local, account↔account and account↔local moves. Manual Windows validation of the whole move + Undo flow is still required; do not silently remove a source occurrence when identity or concurrent state cannot be verified.
 
@@ -236,8 +238,8 @@ Do not invent extra feature scope while finishing the approved list.
 
 ## 8. Recommended execution order
 
-1. Implement smooth transitions between playlist artwork colors, starting with the existing playlist-header ambience glow, in one small isolated commit and run Windows CI.
-2. Continue the remaining approved visual tasks in separate commits: cover-hover movement/glow, notification/Undo polish and scrollbar refinements. Investigate YouTube playlist-cover sync feasibility against the authenticated endpoint before any implementation claim.
+1. The first smooth playlist-header ambience transition is implemented in commit `cd29b2d`; exact-commit Windows CI is pending as described above.
+2. Once it passes, continue the remaining approved visual tasks in separate commits: cover-hover movement/glow, notification/Undo polish and scrollbar refinements. Investigate YouTube playlist-cover sync feasibility against the authenticated endpoint before any implementation claim.
 3. Continue performance work in isolated steps: pause Canvas when hidden/minimized; audit/cancel background tasks safely; add CPU/RAM/cache diagnostics; modularize `DesktopApp.kt` gradually. Preserve audio and image quality.
 4. Review playlist-search semantics for entries on pages not yet loaded, while keeping the normalized cache index and existing pagination behavior.
 5. Once the approved remaining scope and CI are green, provide one consolidated Windows portable ZIP for manual validation. Include: drag from a playlist row with no row handle, reorder, only-hovered sidebar drop target, wheel + edge scrolling, All/Made by me, optional playlist covers, artist/Home shelf navigation, compact selector sizing outside playlists, selection tooltips, move Undo, replacement flow and JSON restore choices.
@@ -282,3 +284,10 @@ The user explicitly asked for incremental work and no interim ZIP containing onl
 - **Current selection-size commit:** `690fa35` passed Windows CI run [#49449798947](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49449798947) and produced artifact `16837898092` (details above). The user asked that all approved remaining work be finished before receiving another ZIP; do not send this interim artifact.
 
 The user confirmed the previous portable build's responsive playlist statistics and artwork loading worked. That feedback does not automatically verify the newer row drag/reorder, wheel scrolling while dragging, ownership filter, sidebar covers, move Undo, replacement flow, remote restore or selector-size pass.
+
+
+### Visual change — playlist-header ambience transition (2026-12-15)
+
+- Commit `cd29b2d377cba36780df178f6618955fe5395057` changes only `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopApp.kt`.
+- The collection artwork header's extracted cover color now drives a Compose `animateColorAsState` transition (620 ms) used by the radial ambience gradient and artwork shadow. The existing ambience setting, cover renderer, blur, layout and playback behavior are unchanged.
+- No standalone unit test was added for this Compose animation. The exact commit's Windows Portable ZIP CI is pending registration/result; do not mark it compiled, tested or CI-green yet. Manual visual verification remains pending regardless of CI.
