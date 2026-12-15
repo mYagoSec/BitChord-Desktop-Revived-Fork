@@ -748,6 +748,10 @@ internal fun BitChordDesktopApp(
     var statsCountedSongs by remember { mutableStateOf<Set<String>>(emptySet()) }
     var playlistTarget by remember { mutableStateOf<Song?>(null) }
     var playlistBatchTarget by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var pendingPlaylistJsonImport by remember { mutableStateOf<DesktopPlaylistExport.ImportedPlaylist?>(null) }
+    var playlistJsonImportBusy by remember { mutableStateOf(false) }
+    var playlistJsonImportProgress by remember { mutableStateOf<String?>(null) }
+    var playlistJsonImportError by remember { mutableStateOf<String?>(null) }
     var selectionContextMenuOpen by remember { mutableStateOf(false) }
     // One busy flag and one message for every playlist edit: only one of them can be in flight,
     // because each is driven by a dialog that is modal.
@@ -4874,8 +4878,9 @@ internal fun BitChordDesktopApp(
 
     }
 
-    /** Restores a BitChord JSON backup as a separate local playlist. */
+    /** Opens a validated backup and lets the listener choose where to restore it. */
     fun importBitChordPlaylistJson() {
+        if (pendingPlaylistJsonImport != null || playlistJsonImportBusy) return
         val source = DesktopPlaylistExport.chooseJsonSource() ?: return
         scope.launch {
             val decoded = runCatching {
@@ -4883,27 +4888,181 @@ internal fun BitChordDesktopApp(
             }
             if (decoded.isFailure) {
                 DesktopPlayerHost.showMessage(
-                    "Could not import playlist: ${decoded.exceptionOrNull()?.message ?: "Invalid backup file"}",
+                    "Could not import playlist: " + (decoded.exceptionOrNull()?.message ?: "Invalid backup file"),
                 )
                 return@launch
             }
+            pendingPlaylistJsonImport = decoded.getOrThrow()
+            playlistJsonImportError = null
+            playlistJsonImportProgress = null
+        }
+    }
 
-            val backup = decoded.getOrThrow()
-            val updatedPlaylists = playlists + DesktopPlaylist(title = backup.title, songs = backup.songs)
-            val saved = runCatching {
-                withContext(Dispatchers.IO) { persistence.savePlaylists(updatedPlaylists) }
-            }
-            if (saved.isFailure) {
-                DesktopPlayerHost.showMessage(
-                    "Could not save imported playlist: ${saved.exceptionOrNull()?.message ?: "Storage error"}",
+    fun finishPlaylistJsonImport(message: String) {
+        pendingPlaylistJsonImport = null
+        playlistJsonImportError = null
+        playlistJsonImportProgress = null
+        DesktopPlayerHost.showMessage(message)
+    }
+
+    fun restorePlaylistJsonOnDevice() {
+        val backup = pendingPlaylistJsonImport ?: return
+        if (playlistJsonImportBusy) return
+        playlistJsonImportBusy = true
+        playlistJsonImportError = null
+        playlistJsonImportProgress = "Saving playlist on this device…"
+        scope.launch {
+            try {
+                check(localLibrary.await() != null) { "Could not restore the local library." }
+                val updated = playlists + DesktopPlaylist(title = backup.title, songs = backup.songs)
+                withContext(Dispatchers.IO) { persistence.savePlaylists(updated) }
+                playlists = updated
+                finishPlaylistJsonImport(
+                    "Restored '" + backup.title + "' with " + backup.songs.size + " tracks to On device.",
                 )
-                return@launch
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                playlistJsonImportError = failure.message ?: "Could not save the local playlist."
+            } finally {
+                playlistJsonImportBusy = false
             }
+        }
+    }
 
-            playlists = updatedPlaylists
-            DesktopPlayerHost.showMessage(
-                "Restored '${backup.title}' with ${backup.songs.size} tracks to On device.",
-            )
+    fun restorePlaylistJsonToAccount() {
+        val backup = pendingPlaylistJsonImport ?: return
+        if (playlistJsonImportBusy) return
+        if (!youtubeSignedIn || !DesktopYouTubeAuth.isSignedIn) {
+            playlistJsonImportError = "Sign in to YouTube Music before restoring to your account."
+            return
+        }
+        val remoteSongs = backup.songs.filter { song ->
+            song.isAvailable && DesktopSearchClient.isVideoId(song.videoId)
+        }
+        if (remoteSongs.isEmpty()) {
+            playlistJsonImportError = "This backup has no available YouTube Music tracks to restore remotely."
+            return
+        }
+
+        playlistJsonImportBusy = true
+        playlistJsonImportError = null
+        playlistJsonImportProgress = "Creating a new private playlist…"
+        scope.launch {
+            var createdPlaylistId: String? = null
+            var addedCount = 0
+            var restoredRows: List<Song> = emptyList()
+            try {
+                val playlistId = DesktopSearchClient.createPlaylist(
+                    title = backup.title,
+                    privacy = PlaylistPrivacy.PRIVATE,
+                ).getOrThrow()
+                createdPlaylistId = playlistId
+                val browseId = "VL" + playlistId
+
+                remoteSongs.chunked(50).forEachIndexed { chunkIndex, chunk ->
+                    playlistJsonImportProgress =
+                        "Adding tracks: " + addedCount + " of " + remoteSongs.size + "…"
+                    val added = DesktopSearchClient.addToPlaylistEntries(
+                        playlistId,
+                        chunk.map(Song::videoId),
+                    ).getOrThrow()
+                    val expectedCounts = chunk.groupingBy(Song::videoId).eachCount()
+                    val addedCounts = added.groupingBy { it.first }.eachCount()
+                    val addedEntryIds = added.map { it.second }
+                    check(
+                        added.size == chunk.size &&
+                            addedCounts == expectedCounts &&
+                            addedEntryIds.all(String::isNotBlank) &&
+                            addedEntryIds.size == addedEntryIds.distinct().size
+                    ) {
+                        "YouTube Music did not confirm every entry in batch " + (chunkIndex + 1) +
+                            ". The private playlist was kept; refresh it before retrying."
+                    }
+                    addedCount += chunk.size
+                }
+
+                playlistJsonImportProgress = "Restoring the original playlist order…"
+                val currentRows = DesktopSearchClient.playlistEntries(browseId).getOrThrow()
+                val expectedVideoIds = remoteSongs.map(Song::videoId)
+                val targetOrder = remotePlaylistRestoreOrder(expectedVideoIds, currentRows)
+                    ?: error(
+                        "The playlist entries returned by YouTube Music did not match the backup. " +
+                            "The new private playlist was kept; its current contents are shown in your library."
+                    )
+                val currentOrder = currentRows.map { row ->
+                    row.setVideoId?.takeIf(String::isNotBlank)
+                        ?: error("YouTube Music returned an entry without a stable ID.")
+                }
+                if (currentOrder != targetOrder) {
+                    DesktopSearchClient.reorderPlaylist(playlistId, currentOrder, targetOrder).getOrThrow()
+                }
+
+                playlistJsonImportProgress = "Verifying the restored playlist…"
+                restoredRows = DesktopSearchClient.playlistEntries(browseId).getOrThrow()
+                val verifiedOrder = remotePlaylistRestoreOrder(expectedVideoIds, restoredRows)
+                check(
+                    verifiedOrder == targetOrder &&
+                        restoredRows.map(Song::videoId) == expectedVideoIds
+                ) {
+                    "YouTube Music did not confirm the backup's exact track order. " +
+                        "The private playlist was kept; check it before retrying."
+                }
+
+                editPlaylistShelf { items ->
+                    listOf(
+                        ShelfItem(
+                            title = backup.title,
+                            subtitle = remoteSongs.size.toString() + " songs",
+                            thumbnailUrl = restoredRows.firstOrNull()?.thumbnailUrl,
+                            videoId = null,
+                            browseId = browseId,
+                        ),
+                    ) + items.filterNot { it.browseId == browseId }
+                }
+                libraryStale = true
+
+                val skipped = backup.songs.size - remoteSongs.size
+                finishPlaylistJsonImport(
+                    "Created private playlist '" + backup.title + "' with " + remoteSongs.size +
+                        " tracks in the original order." +
+                        (if (skipped > 0) " " + skipped + " local or unavailable entries were skipped." else "")
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                val createdId = createdPlaylistId
+                if (createdId == null) {
+                    playlistJsonImportError = failure.message ?: "Could not create the private playlist."
+                } else {
+                    // Keep a partially restored playlist visible. Never delete a playlist that
+                    // YouTube may already have accepted, and never tell the user to retry blindly.
+                    val browseId = "VL" + createdId
+                    restoredRows = DesktopSearchClient.playlistEntries(browseId).getOrNull().orEmpty()
+                    editPlaylistShelf { items ->
+                        listOf(
+                            ShelfItem(
+                                title = backup.title,
+                                subtitle = restoredRows.size.toString() + " songs",
+                                thumbnailUrl = restoredRows.firstOrNull()?.thumbnailUrl
+                                    ?: remoteSongs.firstOrNull()?.thumbnailUrl,
+                                videoId = null,
+                                browseId = browseId,
+                            ),
+                        ) + items.filterNot { it.browseId == browseId }
+                    }
+                    libraryStale = true
+                    val skipped = backup.songs.size - remoteSongs.size
+                    finishPlaylistJsonImport(
+                        "The private playlist '" + backup.title + "' was created, but the import stopped after " +
+                            restoredRows.size + " confirmed tracks. Refresh it and inspect its contents before retrying. " +
+                            (failure.message ?: "The final order could not be confirmed.") +
+                            (if (skipped > 0) " " + skipped + " local or unavailable entries were omitted." else "")
+                    )
+                }
+            } finally {
+                playlistJsonImportBusy = false
+            }
         }
     }
 
@@ -4912,6 +5071,7 @@ internal fun BitChordDesktopApp(
     }
 
     val shortcutBlockedByModal = showFirstLaunchWelcome ||
+        pendingPlaylistJsonImport != null ||
         overlays.accounts || overlays.signIn || overlays.playlistDialog || overlays.spotifyImport ||
         playlistTarget != null || overlays.rename || overlays.delete || overlays.downloadManager ||
         overlays.lastfmLogin || overlays.listenBrainzToken || overlays.discordToken ||
@@ -5960,6 +6120,24 @@ internal fun BitChordDesktopApp(
                         DesktopSpotifyImportDialog(
                             onImport = ::importSpotifyPlaylist,
                             onDismiss = { overlays.spotifyImport = false },
+                        )
+                    }
+                    pendingPlaylistJsonImport?.let { backup ->
+                        DesktopPlaylistJsonImportDialog(
+                            backup = backup,
+                            signedIn = youtubeSignedIn,
+                            busy = playlistJsonImportBusy,
+                            progress = playlistJsonImportProgress,
+                            error = playlistJsonImportError,
+                            onRestoreLocal = ::restorePlaylistJsonOnDevice,
+                            onRestoreAccount = ::restorePlaylistJsonToAccount,
+                            onDismiss = {
+                                if (!playlistJsonImportBusy) {
+                                    pendingPlaylistJsonImport = null
+                                    playlistJsonImportError = null
+                                    playlistJsonImportProgress = null
+                                }
+                            },
                         )
                     }
                     if (overlays.playlistDialog || playlistTarget != null) {

@@ -50,7 +50,7 @@ internal fun DesktopPlaylistJsonImportDialog(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "\${backup.songs.size} tracks in this backup. The original backup stays unchanged.",
+                    "${backup.songs.size} tracks in this backup. The original backup stays unchanged.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -70,7 +70,7 @@ internal fun DesktopPlaylistJsonImportDialog(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    "\${remoteSongs.size} tracks can be recreated remotely; $omittedCount will be skipped because they are local or unavailable.",
+                    "${remoteSongs.size} tracks can be recreated remotely; $omittedCount will be skipped because they are local or unavailable.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
