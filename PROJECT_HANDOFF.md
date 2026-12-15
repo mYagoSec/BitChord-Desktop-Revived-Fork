@@ -11,10 +11,11 @@
 - **Working branch:** `test/integrated-windows-build`
 - **Integration target branch:** `custom`
 - **Integration PR:** [#11 — Integration: custom desktop build with isolated data and playback improvements](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/pull/11)
-- **Snapshot date:** 2026-12-14 (GitHub timestamps after 00:00 UTC still correspond to the evening of 2026-12-14 in the user's America/Sao_Paulo timezone).
-- **Branch HEAD before this handoff refresh:** application-code commit `690fa35fa43974c9912315f9dbc7038bb78e431e`.
+- **Snapshot date:** 2026-12-15 (America/Sao_Paulo).
+- **Branch HEAD before this handoff refresh:** documentation-only commit `5ce3037a4e3ecb3e4935991a939a0bccbf481010` (it only refreshed this handoff; it did not change application code).
 - **Current application-code commit:** `690fa35fa43974c9912315f9dbc7038bb78e431e`, adding smaller selection controls on non-playlist surfaces while preserving the larger playlist-row selector.
-- **Current Windows CI:** [#49449798947](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49449798947) is running for exact application commit `690fa35`. Do not call this commit CI-green until that run completes successfully.
+- **Latest Windows CI:** [#49449798947](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49449798947) completed successfully for exact application commit `690fa35`. All 12 workflow steps passed, including Windows tests, portable build, Automix runtime/model verification, ZIP packaging, in-place updater validation and artifact upload.
+- **Latest artifact:** `BitChord-Custom-Portable-dev-test`, 279,417,123 bytes; ID `16837898092`; SHA-256 `44591387e011b729b380cc78ef823cbb3444e79c631549842fe595f25d85e129`; expires `2026-12-22 03:00:48 UTC`. [Workflow artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49449798947/artifacts/16837898092). This intermediate ZIP is recorded for traceability, but do not send it as the user's next build; the user asked to receive one consolidated ZIP after remaining approved work is completed.
 - **Latest successful Windows Portable ZIP before the selector-size patch:** run [#49442763044](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49442763044), on commit `9e7322b`, passed all steps. Artifact `BitChord-Custom-Portable-dev-test`: 279,416,415 bytes; ID `16834597958`; SHA-256 `6b55d72c10ec6a24732f29b22d196ac8b6c8518b0b79cacb619e174171ea270c`; expires `2026-12-22 02:07:47 UTC`. This artifact predates commit `690fa35` and is not the selector-size build.
 - **Manual Windows validation:** the user confirmed the preceding build fixed the stats overlap and artwork loading, and that the tested interactions were working. The newer full-row playlist drag/reorder, scroll-with-wheel while dragging, all/made-by-me sidebar filter, optional playlist covers, playlist-move Undo, unavailable-track replacement and newer navigation still need verification in a later consolidated ZIP. Do not send an interim ZIP just for the selector-size change.
 
@@ -32,12 +33,14 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 
 ## 3. Current build / CI state — highest priority
 
-### Current Windows run — non-playlist selection sizing
+### Latest successful Windows run — non-playlist selection sizing
 
 - **Workflow run:** [#49449798947](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49449798947)
 - **Commit tested:** `690fa35fa43974c9912315f9dbc7038bb78e431e`.
-- **Status at handoff refresh:** in progress. The run is for the exact current application commit. Record its final result and artifact only after it completes.
+- **Result:** completed successfully. All workflow steps passed: Windows desktop tests, portable application build, Automix native runtime/on-demand model verification, ZIP packaging, real in-place updater helper validation and artifact upload.
+- **Artifact:** `BitChord-Custom-Portable-dev-test`, 279,417,123 bytes; ID `16837898092`; SHA-256 `44591387e011b729b380cc78ef823cbb3444e79c631549842fe595f25d85e129`; expires `2026-12-22 03:00:48 UTC`. [Workflow artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49449798947/artifacts/16837898092).
 - **Change in this commit:** non-playlist selection affordances were reduced to a 23 dp hit area with smaller selected/check/ring graphics. The 30 dp playlist-row selection control is intentionally preserved. No drag, reorder, playback, or selection behavior was changed.
+- **Manual Windows validation:** pending; this ZIP remains an intermediate artifact and should not be sent as the next user build.
 
 ### Previous successful Windows ZIP — full feature integration before selector sizing
 
@@ -100,10 +103,10 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 
 ### Current immediate next action
 
-1. Finish and inspect Windows run [#49449798947](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49449798947) for commit `690fa35`. Do not call it green until all steps pass.
-2. Continue one coherent approved improvement at a time. Do not produce an interim ZIP now; the user explicitly asked for the remaining approved scope to be completed before receiving another build.
-3. Keep the new interaction details visible in the next consolidated Windows validation checklist: whole-row drag inside a playlist (no drag icon there), direct row reordering while Reorder mode is active, only the hovered sidebar playlist outlined/red-filled, wheel scrolling plus edge auto-scroll during drag, All / Made by me filter, optional sidebar covers, and every artist/Home shelf header opening a destination.
-4. Verify the latest non-playlist selector sizing: 23 dp controls outside playlist pages and the original larger 30 dp selector inside playlist pages.
+1. Begin the next approved visual task as one isolated change: smoothly interpolate the playlist-header artwork ambience color when navigating between playlists, without changing playback, artwork loading, header layout or the existing ambience toggle.
+2. Run the Windows Portable ZIP workflow for that code change and record the exact test/CI result. Do not send the intermediate artifact; the user asked for one consolidated ZIP after the remaining approved work.
+3. Keep the consolidated Windows validation checklist current: whole-row drag inside a playlist (no drag icon there), direct row reordering while Reorder mode is active, only the hovered sidebar playlist outlined/red-filled, wheel scrolling plus edge auto-scroll during drag, All / Made by me filter, optional sidebar covers, artist/Home shelf destinations, compact selector sizing and selection tooltips, move Undo, replacement and JSON restore.
+4. Keep all app-code changes on `test/integrated-windows-build`; PR #11 remains draft and must not be merged without explicit user approval.
 
 The current move implementation includes conflict-aware, single-operation Undo for eligible local↔local, account↔account and account↔local moves. Manual Windows validation of the whole move + Undo flow is still required; do not silently remove a source occurrence when identity or concurrent state cannot be verified.
 
@@ -165,7 +168,7 @@ Status labels:
 
 **Automated tests added/updated in this pass:** responsive-statistics width threshold; view-count parsing distinguishing `views` from `plays`/track totals; updated decoded-artwork and Coil cache-budget assertions. Windows CI run #49364879997 passed for the current app-code commit. All listed fixes are **CI-built/tested**, but their visual/interaction behavior remains **pending user verification** on Windows.
 
-**Follow-up implementation after the original UX pass:** `aad7db2` adds Home/artist shelf navigation fallback, the sidebar All / Made by me filter and optional playlist-cover display; `ea0ffdc` moves playlist drag/reorder to the row and adds scroll-wheel support while dragging, with hover-only sidebar target emphasis; `927620f` adds unified move Undo; `0794f39` adds user-confirmed unavailable-track replacement; `2e71678`/`abc29e5` add remote playlist JSON restore choices; `2ce84b8` adds app-wide and playlist-header ambience controls; `9e7322b` optimizes playlist search; `690fa35` compacts non-playlist selection controls. Run #49449798947 is authoritative for the newest selector-size code once it finishes.
+**Follow-up implementation after the original UX pass:** `aad7db2` adds Home/artist shelf navigation fallback, the sidebar All / Made by me filter and optional playlist-cover display; `ea0ffdc` moves playlist drag/reorder to the row and adds scroll-wheel support while dragging, with hover-only sidebar target emphasis; `927620f` adds unified move Undo; `0794f39` adds user-confirmed unavailable-track replacement; `2e71678`/`abc29e5` add remote playlist JSON restore choices; `2ce84b8` adds app-wide and playlist-header ambience controls; `9e7322b` optimizes playlist search; `690fa35` compacts non-playlist selection controls. Run #49449798947 passed all Windows workflow steps and produced the artifact recorded above.
 ### Latest user clarification — playlist statistics placement (2026-12-13)
 
 - User clarified that playlist statistics must **not** open in a separate side panel and must **not** occupy the existing BitChord playback sidebar.
@@ -233,8 +236,8 @@ Do not invent extra feature scope while finishing the approved list.
 
 ## 8. Recommended execution order
 
-1. Finish/inspect the exact Windows run for commit `690fa35`; record success and artifact before calling the change CI-green.
-2. Continue the remaining approved visual tasks in small, separate commits: smooth transitions between playlist colors, cover-hover movement/glow, notification/Undo polish and scrollbar refinements. Investigate YouTube playlist-cover sync feasibility against the authenticated endpoint before any implementation claim.
+1. Implement smooth transitions between playlist artwork colors, starting with the existing playlist-header ambience glow, in one small isolated commit and run Windows CI.
+2. Continue the remaining approved visual tasks in separate commits: cover-hover movement/glow, notification/Undo polish and scrollbar refinements. Investigate YouTube playlist-cover sync feasibility against the authenticated endpoint before any implementation claim.
 3. Continue performance work in isolated steps: pause Canvas when hidden/minimized; audit/cancel background tasks safely; add CPU/RAM/cache diagnostics; modularize `DesktopApp.kt` gradually. Preserve audio and image quality.
 4. Review playlist-search semantics for entries on pages not yet loaded, while keeping the normalized cache index and existing pagination behavior.
 5. Once the approved remaining scope and CI are green, provide one consolidated Windows portable ZIP for manual validation. Include: drag from a playlist row with no row handle, reorder, only-hovered sidebar drop target, wheel + edge scrolling, All/Made by me, optional playlist covers, artist/Home shelf navigation, compact selector sizing outside playlists, selection tooltips, move Undo, replacement flow and JSON restore choices.
@@ -276,6 +279,6 @@ The user explicitly asked for incremental work and no interim ZIP containing onl
 - **Sidebar playlist filter:** All / Made by me is implemented. The latter checks account playlist ownership against each playlist page rather than assuming every saved playlist belongs to the user. An optional setting shows playlist covers in the sidebar.
 - **Home and artist pages:** Home shelf headings can open their supplied full browse destination or a local page of already-loaded items when no remote browse id exists. Artist sections use official browse IDs where supplied; Top Songs uses the artist's more-songs browse id. Video/live/playlist/fan-recommendation shelves must be checked with real artist pages because YouTube can omit a dedicated destination.
 - **Selection action tooltips:** both the global toolbar and playlist toolbar use hover tooltips for Play, Play Next, Queue, Add to playlist, Download, Remove and Clear.
-- **Current selection-size commit:** `690fa35` is under Windows CI run [#49449798947](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49449798947). The user asked that all approved remaining work be finished before receiving another ZIP; do not send an interim artifact.
+- **Current selection-size commit:** `690fa35` passed Windows CI run [#49449798947](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49449798947) and produced artifact `16837898092` (details above). The user asked that all approved remaining work be finished before receiving another ZIP; do not send this interim artifact.
 
 The user confirmed the previous portable build's responsive playlist statistics and artwork loading worked. That feedback does not automatically verify the newer row drag/reorder, wheel scrolling while dragging, ownership filter, sidebar covers, move Undo, replacement flow, remote restore or selector-size pass.
