@@ -135,11 +135,10 @@ internal fun planUnavailableTrackReplacementUndo(
     val currentIds = currentRows.map { it.setVideoId?.takeIf(String::isNotBlank) ?: return null }
     if (currentIds.size != currentIds.distinct().size) return null
     val afterSet = after.toSet()
-    val replacementRow = currentRows.getOrNull(oldIndex)
 
     if (currentIds == after &&
-        replacementRow?.setVideoId == replacement.entryId &&
-        replacementRow.videoId == replacement.videoId
+        currentRows.getOrNull(oldIndex)?.setVideoId == replacement.entryId &&
+        currentRows.getOrNull(oldIndex)?.videoId == replacement.videoId
     ) {
         return DesktopPlaylistReplacementUndoPlan(
             phase = DesktopPlaylistReplacementUndoPhase.ADD_ORIGINAL,
@@ -150,13 +149,14 @@ internal fun planUnavailableTrackReplacementUndo(
 
     val extras = currentRows.filterNot { it.setVideoId in afterSet }
     if (extras.size == 1 && extras.single().videoId == old.videoId &&
-        currentIds.filter { it in afterSet } == after &&
-        replacementRow?.setVideoId == replacement.entryId &&
-        replacementRow.videoId == replacement.videoId
+        currentIds.filter { it in afterSet } == after
     ) {
         val restoredId = extras.single().setVideoId?.takeIf(String::isNotBlank) ?: return null
         val bothOrder = after.toMutableList().apply { add(oldIndex, restoredId) }
-        if (currentIds == after + restoredId) {
+        val replacementAtOriginalPosition =
+            currentRows.getOrNull(oldIndex)?.setVideoId == replacement.entryId &&
+                currentRows.getOrNull(oldIndex)?.videoId == replacement.videoId
+        if (currentIds == after + restoredId && replacementAtOriginalPosition) {
             return DesktopPlaylistReplacementUndoPlan(
                 phase = DesktopPlaylistReplacementUndoPhase.REORDER_BOTH,
                 replacementEntryId = replacement.entryId,
@@ -165,11 +165,13 @@ internal fun planUnavailableTrackReplacementUndo(
                 orderWithBothEntries = bothOrder,
             )
         }
-        if (currentIds == bothOrder &&
+        val originalAtPosition =
             currentRows.getOrNull(oldIndex)?.setVideoId == restoredId &&
+                currentRows.getOrNull(oldIndex)?.videoId == old.videoId
+        val replacementImmediatelyAfter =
             currentRows.getOrNull(oldIndex + 1)?.setVideoId == replacement.entryId &&
-            currentRows.getOrNull(oldIndex)?.videoId == old.videoId
-        ) {
+                currentRows.getOrNull(oldIndex + 1)?.videoId == replacement.videoId
+        if (currentIds == bothOrder && originalAtPosition && replacementImmediatelyAfter) {
             return DesktopPlaylistReplacementUndoPlan(
                 phase = DesktopPlaylistReplacementUndoPhase.REMOVE_REPLACEMENT,
                 replacementEntryId = replacement.entryId,
@@ -369,7 +371,7 @@ internal fun DesktopUnavailableTrackReplacementDialog(
                         error = null
                         val result = onReplace(chosen)
                         result.fold(
-                            onSuccess = onDismissRequest,
+                            onSuccess = { onDismissRequest() },
                             onFailure = { failure ->
                                 error = failure.message ?: "Could not replace this track."
                                 replacing = false

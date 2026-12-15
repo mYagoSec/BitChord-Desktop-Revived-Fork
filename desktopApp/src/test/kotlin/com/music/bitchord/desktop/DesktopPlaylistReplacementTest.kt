@@ -124,6 +124,22 @@ class DesktopPlaylistReplacementTest {
     }
 
     @Test
+    fun replacementUndoRecognizesTheOriginalTrackAfterReorderingBothRows() {
+        val entry = replaceEntry()
+        val restoredRows = listOf(
+            song("a-video", "a"),
+            song("unavailable", "restored", "Old song", available = false),
+            song("replacement", "new", "New song"),
+            song("b-video", "b"),
+        )
+
+        val plan = planUnavailableTrackReplacementUndo(entry, restoredRows)
+        assertEquals(DesktopPlaylistReplacementUndoPhase.REMOVE_REPLACEMENT, plan?.phase)
+        assertEquals("restored", plan?.restoredOriginalEntryId)
+        assertEquals(listOf("a", "restored", "new", "b"), plan?.orderWithBothEntries)
+    }
+
+    @Test
     fun replacementUndoRejectsUnrelatedChanges() {
         assertNull(
             planUnavailableTrackReplacementUndo(
