@@ -39,7 +39,7 @@ class DesktopYouTubeDataAuthTest {
         assertEquals("Bearer access-token-1", server.userInfoAuthorization)
 
         val authUri = URI(server.authorizationUri ?: error("Authorization URL was not opened"))
-        val authorization = decodeQuery(authUri.rawQuery.orEmpty())
+        val authorization = decodeOAuthQuery(authUri.rawQuery.orEmpty())
         assertEquals(TEST_CLIENT_ID, authorization["client_id"])
         assertEquals("code", authorization["response_type"])
         assertEquals("S256", authorization["code_challenge_method"])
@@ -135,15 +135,6 @@ class DesktopYouTubeDataAuthTest {
         assertTrue(server.revocations.single().contains("token=refresh-token-to-revoke"))
     }
 
-    private fun decodeQuery(query: String): Map<String, String> =
-        query.split('&').filter(String::isNotBlank).mapNotNull { item ->
-            val index = item.indexOf('=')
-            if (index < 0) null else {
-                URLDecoder.decode(item.substring(0, index), StandardCharsets.UTF_8) to
-                    URLDecoder.decode(item.substring(index + 1), StandardCharsets.UTF_8)
-            }
-        }.toMap()
-
     private fun withServer(block: (OAuthStub) -> Unit) {
         OAuthStub().use(block)
     }
@@ -194,7 +185,7 @@ class DesktopYouTubeDataAuthTest {
                 clientIdProvider = { TEST_CLIENT_ID },
                 browserLauncher = { url ->
                     authorizationUri = url
-                    val parameters = decodeQuery(URI(url).rawQuery.orEmpty())
+                    val parameters = decodeOAuthQuery(URI(url).rawQuery.orEmpty())
                     val redirect = parameters["redirect_uri"] ?: error("No loopback redirect URI")
                     val state = parameters["state"] ?: error("No OAuth state")
                     Thread {
@@ -255,3 +246,12 @@ class DesktopYouTubeDataAuthTest {
         private const val TEST_CLIENT_ID = "test-desktop-client.apps.googleusercontent.com"
     }
 }
+
+private fun decodeOAuthQuery(query: String): Map<String, String> =
+    query.split('&').filter(String::isNotBlank).mapNotNull { item ->
+        val index = item.indexOf('=')
+        if (index < 0) null else {
+            URLDecoder.decode(item.substring(0, index), StandardCharsets.UTF_8) to
+                URLDecoder.decode(item.substring(index + 1), StandardCharsets.UTF_8)
+        }
+    }.toMap()
