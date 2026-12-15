@@ -443,8 +443,8 @@ The user confirmed the previous portable build's responsive playlist statistics 
 - File changed: `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopCanvas.kt` only.
 - `DesktopCanvasClient.lookupScope` and `DesktopCanvasCache.warmScope` now use `DesktopApplicationResources.owner.scope` instead of independent `CoroutineScope(SupervisorJob() + Dispatchers.IO)` instances. This keeps provider lookups and background HLS prefetch on the application's IO service scope while the window is hidden/tray mode, and makes the work cancellable during orderly application shutdown.
 - Existing in-flight lookup deduplication, deferred lifecycle, HLS warming key tracking, error handling and cache behavior were left unchanged. Removed only the now-unused `CoroutineScope` and `SupervisorJob` imports. The separate `DesktopPlayerHost` and `DesktopListenTogether` scopes were not touched.
-- Exact-commit Windows Portable ZIP CI: [#49479415443](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49479415443), run #164, commit `803c54d613ec70f95b72eb96c99d2ee7b404939c`. Latest observed status: `queued`; no build steps have run and no artifact exists yet.
-- **Next step:** wait for #49479415443. Fix any exact-commit issue before another application change. Manual Windows verification remains pending for the diagnostics panel, Canvas while tray-hidden, and the broader consolidated feature checklist.
+- Exact-commit Windows Portable ZIP CI: [#49479415443](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49479415443), run #164, commit `803c54d613ec70f95b72eb96c99d2ee7b404939c`, completed successfully. All workflow steps passed, including Windows desktop tests, portable build, Automix native runtime/on-demand model verification, ZIP packaging, in-place updater helper check and upload. Artifact `BitChord-Custom-Portable-dev-test`: 279,443,926 bytes; ID `16851252020`; SHA-256 `c5e988d5633be1f501d259e2ff3677f2dfe0b6ca7f6b8b73cb4024c7bf18481e`; expires `2026-12-22 06:36:17 UTC`. [Workflow artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49479415443/artifacts/16851252020).
+- Next step: proceed to the next independently scoped approved task. Manual Windows verification remains pending for the diagnostics panel, Canvas while tray-hidden, and the broader consolidated feature checklist.
 
 
 ### Deferred service-scope audit notes (2026-12-15)
@@ -452,3 +452,10 @@ The user confirmed the previous portable build's responsive playlist statistics 
 - `DesktopPlayerHost.scope` is used by several `stateIn` flows, including one `SharingStarted.Eagerly` pipeline state and an eagerly collected Listen Together UI projection. It should not be redirected to the common owner scope until its required lifetime and shutdown ordering are reviewed; no change made.
 - `DesktopListenTogether.scope` owns IO work for server health, WebSocket reconnect/session jobs and party state. Its current source has no obvious top-level `close()`/owner registration method, while explicit child jobs are separately cancelled during connection transitions. This deserves a dedicated lifecycle design; it was intentionally not altered with the Canvas scope change.
 - Keep the new Canvas resource-owner migration narrow. Do not infer that every static app scope should be merged into `DesktopApplicationResources.owner.scope`; each service has distinct state-flow and session semantics.
+
+
+### Canvas scope ownership — final CI result (2026-12-15)
+
+- The exact application commit `803c54d613ec70f95b72eb96c99d2ee7b404939c` passed Windows Portable ZIP workflow [#49479415443](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49479415443). All workflow steps were successful.
+- Uploaded artifact: `BitChord-Custom-Portable-dev-test`, 279,443,926 bytes; ID `16851252020`; SHA-256 `c5e988d5633be1f501d259e2ff3677f2dfe0b6ca7f6b8b73cb4024c7bf18481e`; expires `2026-12-22 06:36:17 UTC`. [Download from workflow](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49479415443/artifacts/16851252020).
+- Manual Windows verification of tray-hidden Canvas lookups and HLS warmup remains pending; CI proves compile/tests/package only, not the actual user's tray/Canvas experience.
