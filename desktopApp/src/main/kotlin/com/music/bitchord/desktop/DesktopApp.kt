@@ -11896,23 +11896,17 @@ private fun DesktopCollectionPage(
                 selectedTracks.isNotEmpty()
             ) {
                 item(key = "playlist-selection-toolbar") {
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(DesktopTheme.palette.navSelectedSurface)
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    DesktopSelectionToolbarFrame(
+                        selectedCount = selectedTracks.size,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(
-                            "${selectedTracks.size} selected",
-                            color = DesktopForeground,
-                            fontWeight = FontWeight.SemiBold,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f),
-                        )
-                        DesktopSelectionToolbarButton("Play selected songs", { onPlaySongs(playableSelectedTracks, 0) }, size = 32.dp) {
-                            Icon(DesktopIcons.Player.Play, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
+                        DesktopSelectionToolbarButton(
+                            "Play selected songs",
+                            { onPlaySongs(playableSelectedTracks, 0) },
+                            size = 32.dp,
+                            accented = true,
+                        ) {
+                            Icon(DesktopIcons.Player.Play, null, tint = DesktopAccent, modifier = Modifier.size(17.dp))
                         }
                         DesktopSelectionToolbarButton("Play selected songs next", { onQueueSongs(playableSelectedTracks, true) }, size = 32.dp) {
                             Icon(DesktopIcons.Actions.PlayNext, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
@@ -11920,6 +11914,7 @@ private fun DesktopCollectionPage(
                         DesktopSelectionToolbarButton("Add selected songs to queue", { onQueueSongs(playableSelectedTracks, false) }, size = 32.dp) {
                             Icon(DesktopIcons.Player.Queue, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
                         }
+                        DesktopSelectionToolbarDivider()
                         DesktopSelectionToolbarButton("Add selected songs to a playlist", { onAddSongsToPlaylist(playableSelectedTracks) }, size = 32.dp) {
                             Icon(DesktopIcons.Actions.AddToPlaylist, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
                         }
@@ -11936,12 +11931,18 @@ private fun DesktopCollectionPage(
                             Icon(DesktopIcons.Actions.Download, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
                         }
                         if (onRemoveSongsFromPlaylist != null && selectedTracks.all { it.setVideoId != null }) {
-                            DesktopSelectionToolbarButton("Remove selected songs from playlist", { onRemoveSongsFromPlaylist(selectedTracks) }, size = 32.dp) {
-                                Icon(DesktopIcons.Actions.RemoveFromPlaylist, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
+                            DesktopSelectionToolbarButton(
+                                "Remove selected songs from playlist",
+                                { onRemoveSongsFromPlaylist(selectedTracks) },
+                                size = 32.dp,
+                                destructive = true,
+                            ) {
+                                Icon(DesktopIcons.Actions.RemoveFromPlaylist, null, tint = DesktopDestructive, modifier = Modifier.size(17.dp))
                             }
                         }
+                        DesktopSelectionToolbarDivider()
                         DesktopSelectionToolbarButton("Clear song selection", DesktopSongSelection::clear, size = 32.dp) {
-                            Icon(DesktopIcons.Actions.Close, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
+                            Icon(DesktopIcons.Actions.Close, null, tint = DesktopSecondary, modifier = Modifier.size(17.dp))
                         }
                     }
                 }
@@ -12886,26 +12887,12 @@ private fun DesktopGlobalSongSelectionToolbar(
     canDownload: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier
-            .widthIn(max = 720.dp)
-            .fillMaxWidth(0.94f)
-            .clip(RoundedCornerShape(14.dp))
-            .background(DesktopTheme.palette.navSelectedSurface)
-            .border(1.dp, desktopChromeDivider(), RoundedCornerShape(14.dp))
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    DesktopSelectionToolbarFrame(
+        selectedCount = selectedSongs.size,
+        modifier = modifier.widthIn(max = 720.dp).fillMaxWidth(0.94f),
     ) {
-        Text(
-            "${selectedSongs.size} selected",
-            color = DesktopForeground,
-            fontWeight = FontWeight.SemiBold,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.weight(1f),
-        )
-        DesktopSelectionToolbarButton("Play selected songs", onPlay) {
-            Icon(DesktopIcons.Player.Play, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
+        DesktopSelectionToolbarButton("Play selected songs", onPlay, accented = true) {
+            Icon(DesktopIcons.Player.Play, null, tint = DesktopAccent, modifier = Modifier.size(17.dp))
         }
         DesktopSelectionToolbarButton("Play selected songs next", onPlayNext) {
             Icon(DesktopIcons.Actions.PlayNext, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
@@ -12913,6 +12900,7 @@ private fun DesktopGlobalSongSelectionToolbar(
         DesktopSelectionToolbarButton("Add selected songs to queue", onAddToQueue) {
             Icon(DesktopIcons.Player.Queue, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
         }
+        DesktopSelectionToolbarDivider()
         DesktopSelectionToolbarButton("Add selected songs to a playlist", onAddToPlaylist) {
             Icon(DesktopIcons.Actions.AddToPlaylist, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
         }
@@ -12921,10 +12909,69 @@ private fun DesktopGlobalSongSelectionToolbar(
                 Icon(DesktopIcons.Actions.Download, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
             }
         }
+        DesktopSelectionToolbarDivider()
         DesktopSelectionToolbarButton("Clear song selection", onClear) {
-            Icon(DesktopIcons.Actions.Close, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
+            Icon(DesktopIcons.Actions.Close, null, tint = DesktopSecondary, modifier = Modifier.size(17.dp))
         }
     }
+}
+
+@Composable
+private fun DesktopSelectionToolbarFrame(
+    selectedCount: Int,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Row(
+        modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(DesktopTheme.palette.navSelectedSurface)
+            .border(1.dp, desktopChromeDivider(), RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        content = {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(27.dp)
+                        .clip(CircleShape)
+                        .background(DesktopAccent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        selectedCount.toString(),
+                        color = DesktopAccent,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+                Text(
+                    "selected",
+                    color = DesktopForeground,
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                )
+            }
+            content()
+        },
+    )
+}
+
+@Composable
+private fun DesktopSelectionToolbarDivider() {
+    Box(
+        Modifier
+            .padding(horizontal = 2.dp)
+            .width(1.dp)
+            .height(22.dp)
+            .background(desktopChromeDivider()),
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -12933,14 +12980,25 @@ private fun DesktopSelectionToolbarButton(
     label: String,
     onClick: () -> Unit,
     size: Dp = 34.dp,
+    accented: Boolean = false,
+    destructive: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    val containerColor = when {
+        accented -> DesktopAccent.copy(alpha = 0.13f)
+        destructive -> DesktopDestructive.copy(alpha = 0.10f)
+        else -> Color.Transparent
+    }
     TooltipBox(
         positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
         tooltip = { PlainTooltip { Text(label) } },
         state = rememberTooltipState(),
     ) {
-        DesktopToolbarButton(onClick = onClick, size = size) { content() }
+        DesktopToolbarButton(
+            onClick = onClick,
+            size = size,
+            modifier = Modifier.background(containerColor, CircleShape),
+        ) { content() }
     }
 }
 
