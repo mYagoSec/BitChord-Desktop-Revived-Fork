@@ -91,6 +91,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollbarStyle
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.focusable
@@ -12098,6 +12099,14 @@ private fun DesktopCollectionPage(
                     .align(Alignment.CenterEnd)
                     .fillMaxHeight()
                     .padding(vertical = 8.dp),
+                style = ScrollbarStyle(
+                    minimalHeight = 24.dp,
+                    thickness = 6.dp,
+                    shape = CircleShape,
+                    hoverDurationMillis = 180,
+                    unhoverColor = DesktopTheme.palette.secondary.copy(alpha = 0.42f),
+                    hoverColor = DesktopTheme.palette.navAccent.copy(alpha = 0.94f),
+                ),
             )
             activeUndoNotice?.let { entry ->
                 val undoNoticeHasError = undoNoticeError != null
