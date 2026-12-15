@@ -119,9 +119,11 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 2. Playlist Undo-notice presentation polish in `287cc8d` passed exact-commit Windows CI [#49462256097](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49462256097); its intermediate artifact is recorded above.
 3. Collection scrollbar styling in `1430e25` passed exact-commit Windows CI [#49464860001](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49464860001); artifact `16843698856` is recorded above.
 4. Canvas visibility/minimize pausing is already implemented through `ProvideDesktopPresentationLifecycle` and `LocalDesktopPresentationVisible`; do not duplicate it.
-5. Resource diagnostics are implemented in `57bee91`; exact-commit Windows CI [#49468019611](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49468019611) remains in progress with Windows desktop tests still running; no artifact is available. Wait for this result before another application-code change.
-6. Do not send an intermediate ZIP; the user asked for one consolidated ZIP after the remaining approved work.
-7. Keep the final Windows validation checklist current: whole-row playlist drag/reorder, hovered-only sidebar target, wheel/edge scrolling, All / Made by me, optional covers, artist/Home shelf destinations, compact selectors, action tooltips, move Undo, unavailable-track replacement, JSON restore, Discord Rich Presence, SMTC and Island.
+5. Resource diagnostics are implemented and validated: commit `eaab7d3` passed exact-commit Windows Portable ZIP CI [#49476533677](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49476533677), artifact `16850143701`.
+6. Canvas lookup and HLS warmup scopes now use the app resource owner: commit `803c54d` passed exact-commit Windows Portable ZIP CI [#49479415443](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49479415443), artifact `16851252020`.
+7. Multi-selection action-bar visual polish is in commit `8a03493`; exact-commit Windows workflow [#49558435125](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49558435125) is currently in progress. Do not stack additional application code until it finishes.
+8. Do not send an intermediate ZIP; the user asked for one consolidated ZIP after the remaining approved work.
+9. Keep the final Windows validation checklist current: whole-row playlist drag/reorder, hovered-only sidebar target, wheel/edge scrolling, All / Made by me, optional covers, artist/Home shelf destinations, compact selectors, action tooltips, move Undo, unavailable-track replacement, JSON restore, Discord Rich Presence, SMTC and Island.
 8. Keep work on `test/integrated-windows-build`; PR #11 stays draft, base `custom`. Do not merge without explicit user approval.
 
 The current move implementation includes conflict-aware, single-operation Undo for eligible local↔local, account↔account and account↔local moves. Manual Windows validation of the whole move + Undo flow is still required; do not silently remove a source occurrence when identity or concurrent state cannot be verified.
@@ -150,6 +152,7 @@ Status labels:
 | Local alphabetical sorting | Implemented in branch | A–Z / Z–A local sorting exists. |
 | Remove tracks from own playlists | Implemented in branch | Must remain restricted to playlists the user owns. |
 | Multi-selection | Implemented in branch | Ctrl, Shift, Ctrl+A; selection includes pages loaded automatically. |
+| Multi-selection action-bar visual polish | Implemented in `8a03493`; CI pending | Shared count badge and frame for global/playlist bars, grouped controls, primary Play emphasis, destructive Remove treatment and neutral Clear action. Hover tooltips and action callbacks are preserved. Exact Windows CI #49558435125 is running; visual confirmation remains pending. |
 | Group actions and context menus | Implemented in branch | Play, queue, download, add selection to playlist, and other applicable actions. Must skip unavailable tracks safely. |
 | Drag tracks into playlists from other screens | Implemented; latest integration CI green, manual validation pending | Non-playlist surfaces retain their external drag affordance. Inside playlist pages, the full row is the drag source; no dedicated drag icon is shown. The move payload keeps stable account entry IDs or local indices. Destination verification precedes source removal, and conflict-aware single-operation Undo exists. |
 | Draggable scrollbar | Implemented in branch | Dragging the thumb and middle-button auto-scroll exist. |
@@ -205,11 +208,11 @@ These are approved, but not all are complete:
 - Album-cover hover glow / movement.
 - Change a playlist cover from inside the app and sync it back to YouTube Music. **Not implemented yet; endpoint feasibility confirmed:** YouTube Data API v3 exposes `playlistImages.insert/update` for custom playlist artwork. It requires a separate OAuth grant with `youtube.force-ssl` (or broader `youtube`) and an eligible channel; keep it account-owned only and do not reuse the Drive-only OAuth grant or assume a YouTube Music cookie is equivalent to OAuth.
 - Compact playlist statistics on the **right side of the playlist header**, in the otherwise empty header space near the search/overflow controls. Keep the existing playback sidebar for Now Playing, lyrics, artist information, credits and queue; do not create a second stats sidebar.
-- More polished multi-selection action bar.
+- More polished multi-selection action bar — implemented in `8a03493`; Windows CI #49558435125 running, visual verification pending.
 - Better notifications, especially Undo.
 - Scrollbar visual refinements.
 
-Commit `2ce84b8` adds user-selectable app-wide and playlist-header ambience settings. Remaining visual work after the latest CI-green changes is playlist-cover upload/synchronization and any final multi-selection action-bar polish. Official upload route is confirmed through the YouTube Data API, but OAuth/channel eligibility and a real authenticated upload test are still required. Never claim cover sync works without that test.
+Commit `2ce84b8` adds user-selectable app-wide and playlist-header ambience settings. The multi-selection action bars were visually refined in `8a03493` and are awaiting exact-commit Windows CI and manual visual verification. The major remaining visual feature is playlist-cover upload/synchronization. Official upload route is confirmed through the YouTube Data API, but separate OAuth/channel eligibility and a real authenticated upload test are still required. Never claim cover sync works without that test.
 
 ### D. Approved performance work
 
@@ -219,10 +222,10 @@ Preserve audio and image quality. The approved performance work is:
 - Improve cover cache behavior and avoid repeated image decoding.
 - Suspend/pause Canvas work while it is not visible or the app is minimized, where safe. **Already implemented:** `Main.kt` wraps the app in `ProvideDesktopPresentationLifecycle(visible && !state.isMinimized)`; `rememberMotionPresentation` checks `LocalDesktopPresentationVisible` before creating a decoder session. The video session/frame stream and dependent Canvas frame capture stop while the main window is hidden/minimized. Do not add a duplicate visibility gate.
 - Better manage background tasks.
-- Provide accessible CPU/RAM/cache diagnostics. **Implemented in branch, CI pending:** Settings > Performance now displays process CPU share, process RSS, JVM heap, decoded artwork cache usage/budget and motion-artwork disk cache usage/limit. Process/RAM/cache reads run on `Dispatchers.IO`; live process stats refresh every 3 seconds and the disk-cache directory scan is limited to every 30 seconds. This is read-only and does not touch playback or decoder behavior.
+- Provide accessible CPU/RAM/cache diagnostics. **Implemented and Windows CI green:** Settings > Performance displays process CPU share, process RSS, JVM heap, decoded artwork cache usage/budget and motion-artwork disk cache usage/limit. Process/heap/image-cache reads run on `Dispatchers.IO` and refresh every 3 seconds; disk-cache size is limited to every 30 seconds. Polling stops while the app presentation is hidden/minimized. The feature is read-only and does not touch playback or decoder behavior. Exact successful build: #49476533677, artifact `16850143701`.
 - Gradually modularize the large `DesktopApp.kt` without a risky rewrite.
 
-Commit `9e7322b` adds a normalized, cached playlist search index. The earlier artwork-cache/retry adjustments are also in the branch. Remaining approved performance tasks: audit background-task ownership/cancellation, continue gradual `DesktopApp.kt` modularization, and review large-playlist search semantics. A source audit found two static Canvas scopes in `DesktopCanvasClient` and `DesktopCanvasCache` created with their own `SupervisorJob` rather than the application resource owner. These are intentionally process-long (not window/page jobs) but have no explicit shutdown cancellation; candidate for a narrow follow-up to use `DesktopApplicationResources.owner.scope`, preserving IO/background behavior until app exit. Other static scopes in `DesktopPlayerHost` and `DesktopListenTogether` need separate review because their dispatcher/state and service semantics differ. Preserve image/audio quality and measure before/after where possible.
+Commit `9e7322b` adds a normalized, cached playlist search index. The earlier artwork-cache/retry adjustments are also in the branch. The Canvas client lookup and HLS warmup services were moved to `DesktopApplicationResources.owner.scope` in `803c54d` and passed Windows CI #49479415443, preserving IO work while hidden and enabling cancellation on application shutdown. Remaining approved performance tasks: review the distinct `DesktopPlayerHost` and `DesktopListenTogether` lifetimes, continue gradual `DesktopApp.kt` modularization, and review large-playlist search semantics. Preserve image/audio quality and measure before/after where possible.
 ## 5. Explicitly rejected ideas
 
 Do **not** add these unless the user changes their mind:
@@ -255,13 +258,14 @@ Do not invent extra feature scope while finishing the approved list.
 2. Cover-hover movement/glow in `8dcac6c` passed exact-commit Windows CI [#49457953120](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49457953120).
 3. Playlist Undo-notice presentation polish in `287cc8d` passed exact-commit Windows CI [#49462256097](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49462256097); artifact `16843642870` remains intermediate.
 4. Scrollbar styling in `1430e25` passed exact-commit Windows CI [#49464860001](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49464860001); artifact `16843698856` remains intermediate.
-5. Resource diagnostics were added in `57bee91`; wait for exact-commit Windows CI [#49468019611](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49468019611) before subsequent app changes.
-6. Audit and safely cancel unnecessary background tasks. Preserve application-owned playback/network work that must survive window hide/tray mode; make one narrowly scoped change at a time.
+5. Resource diagnostics plus hidden/minimized polling gate are implemented and Windows CI green on `eaab7d3` (#49476533677).
+6. Canvas client lookups and HLS warmup are attached to application resource ownership in `803c54d` and Windows CI green (#49479415443). Other player/listen-together service scopes are deliberately deferred pending distinct lifetime review.
 7. Continue gradual `DesktopApp.kt` modularization and review playlist-search behavior for entries on pages not yet loaded.
-8. YouTube playlist-cover endpoint investigation is complete: `playlistImages.insert/update` are official YouTube Data API v3 methods. Remaining work is a separate `youtube.force-ssl` OAuth grant, channel/profile ownership mapping, eligibility/error handling, upload/update/remove flow and a real authenticated user test. Existing YouTube Music cookie sign-in and Drive `drive.appdata` OAuth are not sufficient by themselves.
-9. Once approved remaining work is complete and CI is green, provide one consolidated Windows portable ZIP for manual validation. Include whole-row playlist drag/reorder, hovered-only sidebar target, wheel/edge scrolling, All/Made by me, optional covers, artist/Home shelf destinations, compact selectors, selection tooltips, move Undo, replacement flow and JSON restore choices.
-10. Retest Discord Rich Presence, Windows SMTC seek and Island, plus long playlists, artwork, export/import, history and every move/Undo case.
-11. Review PR #11 and merge into `custom` only with the user's explicit approval. Keep it draft and never modify upstream.
+8. Multi-selection action-bar visual refinement is in `8a03493`; its exact Windows workflow #49558435125 is running.
+9. YouTube playlist-cover endpoint investigation is complete: `playlistImages.insert/update` are official YouTube Data API v3 methods. Remaining work is a separate `youtube.force-ssl` OAuth grant, channel/profile ownership mapping, eligibility/error handling, upload/update/remove flow and a real authenticated user test. Existing YouTube Music cookie sign-in and Drive `drive.appdata` OAuth are not sufficient by themselves.
+10. Once approved remaining work is complete and CI is green, provide one consolidated Windows portable ZIP for manual validation. Include whole-row playlist drag/reorder, hovered-only sidebar target, wheel/edge scrolling, All/Made by me, optional covers, artist/Home shelf destinations, compact selectors, selection tooltips, move Undo, replacement flow and JSON restore choices.
+11. Retest Discord Rich Presence, Windows SMTC seek and Island, plus long playlists, artwork, export/import, history and every move/Undo case.
+12. Review PR #11 and merge into `custom` only with the user's explicit approval. Keep it draft and never modify upstream.
 
 Already implemented and Windows CI-green on earlier commits (manual validation still pending): playlist statistics in the requested header position, scrollbar track-click paging, large-playlist search-status messaging for loaded items, local BitChord JSON restore, and playlist-history Undo feedback for rename/reorder/add/remove. The current UX pass modifies some of these and therefore requires a new successful build plus manual checks.
 
@@ -459,3 +463,13 @@ The user confirmed the previous portable build's responsive playlist statistics 
 - The exact application commit `803c54d613ec70f95b72eb96c99d2ee7b404939c` passed Windows Portable ZIP workflow [#49479415443](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49479415443). All workflow steps were successful.
 - Uploaded artifact: `BitChord-Custom-Portable-dev-test`, 279,443,926 bytes; ID `16851252020`; SHA-256 `c5e988d5633be1f501d259e2ff3677f2dfe0b6ca7f6b8b73cb4024c7bf18481e`; expires `2026-12-22 06:36:17 UTC`. [Download from workflow](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49479415443/artifacts/16851252020).
 - Manual Windows verification of tray-hidden Canvas lookups and HLS warmup remains pending; CI proves compile/tests/package only, not the actual user's tray/Canvas experience.
+
+
+### Multi-selection action-bar visual refinement — implementation and CI (2026-12-15)
+
+- Application commit: `8a03493486a8dabef8f53dab1afa2fa478da6644`.
+- File changed: `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopApp.kt` only.
+- Global and playlist selection bars now share a consistent bordered frame and selected-count badge. Actions are visually grouped (playback, playlist/download management, clear); Play gets a restrained accent surface/icon, Remove gets a destructive treatment, and Clear is visually neutral. The existing action callbacks, selected-track filtering, selection clearing behavior and hover tooltips remain intact.
+- This is presentation-only; no selection model, Ctrl/Shift/Ctrl+A handling, playlist entry identity, queue, download, remove or undo behavior was changed.
+- Exact-commit Windows Portable ZIP CI: [#49558435125](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49558435125), run #165, commit `8a03493486a8dabef8f53dab1afa2fa478da6644`. At handoff update time it is `in_progress`; no artifact is available yet.
+- **Next step:** wait for #49558435125, fix any compile/test failure before further application code, then request manual visual validation only in the eventual consolidated ZIP.
