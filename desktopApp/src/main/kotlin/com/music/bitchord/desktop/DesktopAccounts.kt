@@ -79,6 +79,39 @@ internal fun DesktopGoogleAccount.withVerifiedYouTubeDataIdentity(
 }
 
 
+/**
+ * Merges a newly captured YouTube Music login into its saved account without discarding
+ * details when the account-menu request was temporarily unavailable.
+ *
+ * A Data API OAuth link is retained only when the recaptured login supplies no new email
+ * (temporary omission) or its new email still matches the old email. A changed email clears
+ * the link so a later OAuth flow must explicitly verify and bind the new Google identity.
+ */
+internal fun recapturedDesktopGoogleAccount(
+    accountId: String,
+    details: Account?,
+    profiles: List<DesktopYouTubeProfile>,
+    activeProfileId: String?,
+    sourceProfile: String?,
+    previous: DesktopGoogleAccount?,
+): DesktopGoogleAccount {
+    val incomingEmail = details?.email?.trim()?.takeIf(String::isNotBlank)
+    val previousEmail = previous?.email?.trim()?.takeIf(String::isNotBlank)
+    val sameGoogleEmail = previous != null &&
+        (incomingEmail == null || incomingEmail.equals(previousEmail, ignoreCase = true))
+
+    return DesktopGoogleAccount(
+        accountId = accountId,
+        name = details?.name?.takeIf(String::isNotBlank) ?: previous?.name.orEmpty(),
+        email = incomingEmail ?: previous?.email.orEmpty(),
+        avatar = details?.thumbnailUrl ?: previous?.avatar,
+        profiles = profiles,
+        activeProfileId = activeProfileId,
+        sourceProfile = sourceProfile ?: previous?.sourceProfile,
+        youtubeDataOidcSubject = previous?.youtubeDataOidcSubject.takeIf { sameGoogleEmail },
+    )
+}
+
 /** Every Google login this app is holding, and which channel it is acting as. */
 internal object DesktopAccounts {
 
@@ -309,15 +342,13 @@ internal object DesktopAccounts {
             ?: profiles.firstOrNull { it.dataSyncId != null && it.dataSyncId == scope.dataSyncId }
             ?: profiles.first()
         val previous = accounts().firstOrNull { it.accountId == accountId }
-        val account = DesktopGoogleAccount(
+        val account = recapturedDesktopGoogleAccount(
             accountId = accountId,
-            name = details?.name.orEmpty(),
-            email = details?.email.orEmpty(),
-            avatar = details?.thumbnailUrl,
+            details = details,
             profiles = profiles,
             activeProfileId = chosen.profileId,
-            sourceProfile = sourceProfile ?: previous?.sourceProfile,
-            youtubeDataOidcSubject = previous?.youtubeDataOidcSubject,
+            sourceProfile = sourceProfile,
+            previous = previous,
         )
         writeCookie(accountId, cookie)
         write(accounts().filterNot { it.accountId == accountId } + account)

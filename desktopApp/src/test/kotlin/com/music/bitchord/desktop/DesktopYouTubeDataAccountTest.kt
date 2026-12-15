@@ -105,6 +105,107 @@ class DesktopYouTubeDataAccountTest {
         assertFalse(target.email.isNotBlank())
     }
 
+    @Test
+    fun recaptureWithMissingAccountDetailsPreservesSavedGoogleIdentityAndPresentation() {
+        val previous = DesktopGoogleAccount(
+            accountId = "same-account",
+            name = "Alice",
+            email = "alice@example.com",
+            avatar = "https://example.com/alice.png",
+            sourceProfile = "browser-profile",
+            youtubeDataOidcSubject = "google-opaque-subject",
+        )
+        val profile = DesktopYouTubeProfile(profileId = "music-profile", name = "Alice")
+
+        val updated = recapturedDesktopGoogleAccount(
+            accountId = previous.accountId,
+            details = null,
+            profiles = listOf(profile),
+            activeProfileId = profile.profileId,
+            sourceProfile = null,
+            previous = previous,
+        )
+
+        assertEquals("Alice", updated.name)
+        assertEquals("alice@example.com", updated.email)
+        assertEquals("https://example.com/alice.png", updated.avatar)
+        assertEquals("browser-profile", updated.sourceProfile)
+        assertEquals("google-opaque-subject", updated.youtubeDataOidcSubject)
+        assertEquals(listOf(profile), updated.profiles)
+    }
+
+    @Test
+    fun recaptureWithSameEmailRetainsOAuthLinkButChangedEmailClearsIt() {
+        val previous = DesktopGoogleAccount(
+            accountId = "same-account",
+            name = "Alice",
+            email = "alice@example.com",
+            avatar = "https://example.com/old.png",
+            youtubeDataOidcSubject = "google-opaque-subject",
+        )
+        val profiles = listOf(DesktopYouTubeProfile(profileId = "music-profile", name = "Alice"))
+
+        val sameAccount = recapturedDesktopGoogleAccount(
+            accountId = previous.accountId,
+            details = com.music.bitchord.data.model.Account(
+                name = "Alice Cooper",
+                email = "ALICE@example.com",
+                thumbnailUrl = null,
+            ),
+            profiles = profiles,
+            activeProfileId = "music-profile",
+            sourceProfile = null,
+            previous = previous,
+        )
+        assertEquals("Alice Cooper", sameAccount.name)
+        assertEquals("ALICE@example.com", sameAccount.email)
+        assertEquals("https://example.com/old.png", sameAccount.avatar)
+        assertEquals("google-opaque-subject", sameAccount.youtubeDataOidcSubject)
+
+        val changedAccount = recapturedDesktopGoogleAccount(
+            accountId = previous.accountId,
+            details = com.music.bitchord.data.model.Account(
+                name = "Alice",
+                email = "different@example.com",
+                thumbnailUrl = null,
+            ),
+            profiles = profiles,
+            activeProfileId = "music-profile",
+            sourceProfile = null,
+            previous = previous,
+        )
+        assertEquals("different@example.com", changedAccount.email)
+        assertNull(changedAccount.youtubeDataOidcSubject)
+        assertEquals("https://example.com/old.png", changedAccount.avatar)
+    }
+
+    @Test
+    fun recaptureWithBlankEmailDoesNotErasePreviouslySavedEmailOrSubject() {
+        val previous = DesktopGoogleAccount(
+            accountId = "same-account",
+            name = "Alice",
+            email = "alice@example.com",
+            youtubeDataOidcSubject = "google-opaque-subject",
+        )
+
+        val updated = recapturedDesktopGoogleAccount(
+            accountId = previous.accountId,
+            details = com.music.bitchord.data.model.Account(
+                name = "Alice Updated",
+                email = "",
+                thumbnailUrl = null,
+            ),
+            profiles = emptyList(),
+            activeProfileId = null,
+            sourceProfile = null,
+            previous = previous,
+        )
+
+        assertEquals("Alice Updated", updated.name)
+        assertEquals("alice@example.com", updated.email)
+        assertEquals("google-opaque-subject", updated.youtubeDataOidcSubject)
+    }
+
     private fun identity(
         subject: String = "google-opaque-subject",
         email: String = "alice@example.com",
