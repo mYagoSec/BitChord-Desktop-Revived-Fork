@@ -7725,6 +7725,8 @@ private fun DesktopSidebar(
     }
     var playlistFilterMenuOpen by remember(accountIdentity) { mutableStateOf(false) }
     var ownedPlaylistIds by remember(accountIdentity) { mutableStateOf<Set<String>>(emptySet()) }
+    var savedPlaylistIds by remember(accountIdentity) { mutableStateOf<Set<String>>(emptySet()) }
+    var ownershipUnknownCount by remember(accountIdentity) { mutableStateOf(0) }
     var ownershipCheckedKey by remember(accountIdentity) { mutableStateOf<String?>(null) }
     var ownershipLoading by remember(accountIdentity) { mutableStateOf(false) }
     var ownershipError by remember(accountIdentity) { mutableStateOf<String?>(null) }
@@ -7742,12 +7744,17 @@ private fun DesktopSidebar(
             ownershipLoading = true
             ownershipError = null
             try {
-                YtMusicRepository.ownedPlaylistBrowseIds(candidateBrowseIds).fold(
-                    onSuccess = { ids ->
-                        ownedPlaylistIds = ids
+                YtMusicRepository.playlistOwnership(candidateBrowseIds).fold(
+                    onSuccess = { snapshot ->
+                        ownedPlaylistIds = snapshot.owned
+                        savedPlaylistIds = snapshot.saved
+                        ownershipUnknownCount = snapshot.unknown.size
                         ownershipCheckedKey = ownershipRequestKey
                     },
                     onFailure = { failure ->
+                        ownedPlaylistIds = emptySet()
+                        savedPlaylistIds = emptySet()
+                        ownershipUnknownCount = 0
                         ownershipError = failure.message ?: "Could not verify playlist ownership"
                         ownershipCheckedKey = ownershipRequestKey
                     },
@@ -7765,7 +7772,7 @@ private fun DesktopSidebar(
         DesktopPlaylistSidebarFilter.CREATED_BY_ME ->
             if (ownershipVerified) accountPlaylists.filter { it.browseId in ownedPlaylistIds } else emptyList()
         DesktopPlaylistSidebarFilter.SUBSCRIBED ->
-            if (ownershipVerified) accountPlaylists.filterNot { it.browseId in ownedPlaylistIds } else emptyList()
+            if (ownershipVerified) accountPlaylists.filter { it.browseId in savedPlaylistIds } else emptyList()
     }
     // Local playlists are always user-created; they belong in both All and Made by me.
     val visibleLocalPlaylists = when (playlistFilter) {
@@ -8015,6 +8022,17 @@ private fun DesktopSidebar(
                             .desktopTopScrollFade(playlistNavState),
                         contentPadding = PaddingValues(top = 20.dp, bottom = 20.dp),
                     ) {
+                if (needsOwnership && ownershipVerified && ownershipUnknownCount > 0) {
+                    item(key = "playlist-ownership-unknown") {
+                        Text(
+                            "$ownershipUnknownCount playlist${if (ownershipUnknownCount == 1) "" else "s"} could not be classified. " +
+                                "Open All to see them.",
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                            color = DesktopSecondary.copy(alpha = 0.68f),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
                 items(visibleAccountPlaylists, key = { "account:${it.browseId}" }) { playlist ->
                     var dropHovered by remember(playlist.browseId) { mutableStateOf(false) }
                     DesktopSidebarItem(

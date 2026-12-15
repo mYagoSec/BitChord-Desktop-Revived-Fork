@@ -41,6 +41,28 @@ import kotlinx.serialization.json.JsonObject
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
+/**
+ * A playlist's ownership is not always stated by its library card. Keep the three
+ * possible answers distinct so an unreadable header is never mistaken for a subscription.
+ */
+internal data class PlaylistOwnershipSnapshot(
+    val owned: Set<String>,
+    val saved: Set<String>,
+    val unknown: Set<String>,
+)
+
+/** Classifies only what the playlist page actually confirms. */
+internal fun classifyPlaylistOwnership(
+    rows: List<Pair<String, Boolean?>>,
+): PlaylistOwnershipSnapshot {
+    val unique = rows.distinctBy { it.first }
+    return PlaylistOwnershipSnapshot(
+        owned = unique.filter { it.second == true }.mapTo(linkedSetOf()) { it.first },
+        saved = unique.filter { it.second == false }.mapTo(linkedSetOf()) { it.first },
+        unknown = unique.filter { it.second == null }.mapTo(linkedSetOf()) { it.first },
+    )
+}
+
 /** Suspend API over Innertube. Every call returns a Result so the UI can show a real error. */
 object YtMusicRepository {
 
@@ -943,11 +965,11 @@ object YtMusicRepository {
      * The library feed combines created and saved playlists; the playlist's own header
      * is the reliable ownership signal. Requests are bounded to avoid flooding Innertube.
      */
-    suspend fun ownedPlaylistBrowseIds(browseIds: List<String>): Result<Set<String>> =
+    suspend fun playlistOwnership(browseIds: List<String>): Result<PlaylistOwnershipSnapshot> =
         call("playlist-ownership") {
             val candidates = browseIds.filter { it.startsWith("VL") }.distinct()
             val semaphore = Semaphore(3)
-            coroutineScope {
+            val results = coroutineScope {
                 candidates.map { browseId ->
                     async {
                         semaphore.withPermit {
@@ -955,8 +977,8 @@ object YtMusicRepository {
                         }
                     }
                 }.awaitAll()
-            }.filter { (_, owned) -> owned == true }
-                .mapTo(linkedSetOf()) { (browseId, _) -> browseId }
+            }
+            classifyPlaylistOwnership(results)
         }
 
     /** Creates a playlist, optionally seeded with [videoIds]; returns its id. */
