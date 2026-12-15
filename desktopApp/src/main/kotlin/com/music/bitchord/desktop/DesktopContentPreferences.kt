@@ -24,7 +24,7 @@ internal object DesktopContentPreferences {
         private set
     var squareVideos by mutableStateOf(persistence.boolean("content_square_video_thumbnails", false))
         private set
-    var showPlaylistCoversInSidebar by mutableStateOf(persistence.boolean("sidebar_playlist_covers", false))
+    var showPlaylistCoversInSidebar by mutableStateOf(persistence.boolean("sidebar_playlist_covers", true))
         private set
 
     fun updatePreferMusicOnly(value: Boolean) { preferMusicOnly = value; persistence.saveBoolean("content_prefer_music_only", value) }

@@ -7689,6 +7689,15 @@ internal fun DesktopToolbarButton(
     }
 }
 
+private enum class DesktopPlaylistSidebarFilter(
+    val label: String,
+    val description: String,
+) {
+    ALL("All", "Every account and local playlist"),
+    CREATED_BY_ME("Made by me", "Playlists you created, including local playlists"),
+    SUBSCRIBED("Subscribed", "Playlists saved from other creators"),
+}
+
 @Composable
 private fun DesktopSidebar(
     collapsed: Boolean,
@@ -7711,7 +7720,10 @@ private fun DesktopSidebar(
     onDropLocalPlaylist: (DesktopPlaylist, DesktopSongDragPayload) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    var showCreatedOnly by remember(accountIdentity) { mutableStateOf(false) }
+    var playlistFilter by remember(accountIdentity) {
+        mutableStateOf(DesktopPlaylistSidebarFilter.ALL)
+    }
+    var playlistFilterMenuOpen by remember(accountIdentity) { mutableStateOf(false) }
     var ownedPlaylistIds by remember(accountIdentity) { mutableStateOf<Set<String>>(emptySet()) }
     var ownershipCheckedKey by remember(accountIdentity) { mutableStateOf<String?>(null) }
     var ownershipLoading by remember(accountIdentity) { mutableStateOf(false) }
@@ -7722,29 +7734,45 @@ private fun DesktopSidebar(
     val ownershipRequestKey = remember(accountIdentity, candidateBrowseIds) {
         "$accountIdentity|${candidateBrowseIds.sorted().joinToString("|")}"
     }
-    LaunchedEffect(showCreatedOnly, ownershipRequestKey, youtubeSignedIn) {
-        if (showCreatedOnly && youtubeSignedIn && candidateBrowseIds.isNotEmpty() &&
+    val needsOwnership = playlistFilter != DesktopPlaylistSidebarFilter.ALL
+    LaunchedEffect(needsOwnership, ownershipRequestKey, youtubeSignedIn) {
+        if (needsOwnership && youtubeSignedIn && candidateBrowseIds.isNotEmpty() &&
             ownershipCheckedKey != ownershipRequestKey
         ) {
             ownershipLoading = true
             ownershipError = null
-            YtMusicRepository.ownedPlaylistBrowseIds(candidateBrowseIds).fold(
-                onSuccess = { ids ->
-                    ownedPlaylistIds = ids
-                    ownershipCheckedKey = ownershipRequestKey
-                },
-                onFailure = { failure ->
-                    ownershipError = failure.message ?: "Could not verify playlist ownership"
-                    ownershipCheckedKey = ownershipRequestKey
-                },
-            )
-            ownershipLoading = false
+            try {
+                YtMusicRepository.ownedPlaylistBrowseIds(candidateBrowseIds).fold(
+                    onSuccess = { ids ->
+                        ownedPlaylistIds = ids
+                        ownershipCheckedKey = ownershipRequestKey
+                    },
+                    onFailure = { failure ->
+                        ownershipError = failure.message ?: "Could not verify playlist ownership"
+                        ownershipCheckedKey = ownershipRequestKey
+                    },
+                )
+            } finally {
+                ownershipLoading = false
+            }
         }
     }
-    val visibleAccountPlaylists = if (showCreatedOnly) {
-        accountPlaylists.filter { it.browseId in ownedPlaylistIds }
-    } else accountPlaylists
-    val visibleLocalPlaylists = if (showCreatedOnly) emptyList() else localPlaylists
+    val ownershipVerified = youtubeSignedIn &&
+        (candidateBrowseIds.isEmpty() || ownershipCheckedKey == ownershipRequestKey) &&
+        ownershipError == null
+    val visibleAccountPlaylists = when (playlistFilter) {
+        DesktopPlaylistSidebarFilter.ALL -> accountPlaylists
+        DesktopPlaylistSidebarFilter.CREATED_BY_ME ->
+            if (ownershipVerified) accountPlaylists.filter { it.browseId in ownedPlaylistIds } else emptyList()
+        DesktopPlaylistSidebarFilter.SUBSCRIBED ->
+            if (ownershipVerified) accountPlaylists.filterNot { it.browseId in ownedPlaylistIds } else emptyList()
+    }
+    // Local playlists are always user-created; they belong in both All and Made by me.
+    val visibleLocalPlaylists = when (playlistFilter) {
+        DesktopPlaylistSidebarFilter.ALL,
+        DesktopPlaylistSidebarFilter.CREATED_BY_ME -> localPlaylists
+        DesktopPlaylistSidebarFilter.SUBSCRIBED -> emptyList()
+    }
     val showPlaylistCovers = DesktopContentPreferences.showPlaylistCoversInSidebar
     val width by animateDpAsState(
         targetValue = if (collapsed) 72.dp else 220.dp,
@@ -7882,22 +7910,70 @@ private fun DesktopSidebar(
             if (!collapsed) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    FilterChip(
-                        selected = !showCreatedOnly,
-                        onClick = { showCreatedOnly = false },
-                        label = { Text("All") },
-                        modifier = Modifier.weight(1f),
+                    Text(
+                        "Playlists",
+                        color = DesktopSecondary,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
                     )
-                    FilterChip(
-                        selected = showCreatedOnly,
-                        onClick = { showCreatedOnly = true },
-                        enabled = youtubeSignedIn,
-                        label = { Text(if (ownershipLoading) "Checking…" else "Made by me") },
-                        modifier = Modifier.weight(1f),
-                    )
+                    Spacer(Modifier.weight(1f))
+                    Box {
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(9.dp))
+                                .desktopHoverFill(alpha = 0.08f)
+                                .clickable { playlistFilterMenuOpen = true },
+                            color = DesktopTheme.palette.navSelectedSurface,
+                            shape = RoundedCornerShape(9.dp),
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                Text(
+                                    if (ownershipLoading && needsOwnership) "Checking…" else playlistFilter.label,
+                                    color = DesktopForeground,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    "⌄",
+                                    color = DesktopSecondary,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = playlistFilterMenuOpen,
+                            onDismissRequest = { playlistFilterMenuOpen = false },
+                        ) {
+                            DesktopPlaylistSidebarFilter.entries.forEach { option ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                option.label,
+                                                fontWeight = if (playlistFilter == option) FontWeight.SemiBold else FontWeight.Medium,
+                                            )
+                                            Text(
+                                                option.description,
+                                                color = DesktopSecondary,
+                                                style = MaterialTheme.typography.labelSmall,
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        playlistFilter = option
+                                        playlistFilterMenuOpen = false
+                                    },
+                                    enabled = option != DesktopPlaylistSidebarFilter.SUBSCRIBED || youtubeSignedIn,
+                                )
+                            }
+                        }
+                    }
                 }
             }
             val playlistNavState = rememberLazyListState()
@@ -7973,9 +8049,14 @@ private fun DesktopSidebar(
                     item {
                         Text(
                             when {
-                                showCreatedOnly && ownershipLoading -> "Checking playlist ownership…"
-                                showCreatedOnly && ownershipError != null -> ownershipError!!
-                                showCreatedOnly -> "No playlists created by you were found"
+                                needsOwnership && youtubeSignedIn && ownershipLoading -> "Checking playlist ownership…"
+                                needsOwnership && youtubeSignedIn && ownershipError != null -> ownershipError!!
+                                playlistFilter == DesktopPlaylistSidebarFilter.SUBSCRIBED && !youtubeSignedIn ->
+                                    "Sign in to see subscribed playlists"
+                                playlistFilter == DesktopPlaylistSidebarFilter.CREATED_BY_ME ->
+                                    "No playlists created by you were found"
+                                playlistFilter == DesktopPlaylistSidebarFilter.SUBSCRIBED ->
+                                    "No subscribed playlists were found"
                                 else -> "Your playlists will appear here"
                             },
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
