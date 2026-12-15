@@ -411,3 +411,12 @@ The user confirmed the previous portable build's responsive playlist statistics 
 - Source review found that the app-level Compose window remains mounted when hidden/minimized, and `DesktopSettingsScreen` can therefore remain composed.
 - Before considering the resource panel fully polished, gate its 3-second/30-second sampling effect with `LocalDesktopPresentationVisible`. When not visible, cancel polling (and optionally clear the last sample until visible again) so opening the system tray does not keep diagnostic polling alive. Keep sampling on IO and keep the 3s/30s cadence clear in the UI.
 - The dependency CI gate is now green: exact-commit run [#49468019611](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49468019611) completed all steps successfully and uploaded artifact `16847200185`. Implement this visibility/cadence follow-up as the next isolated application change, then validate its own exact commit with Windows CI.
+
+
+### Diagnostics polling visibility follow-up — implementation and CI (2026-12-15)
+
+- Application commits: `89f665b28321c50dee170d76c9319e46db1f5042` gates the live resource diagnostics effect; `6dadaab702cc0441b399c9d7e002786559667491` updates the Settings row copy to describe both refresh intervals.
+- `DesktopResourceDiagnosticsPanel` now observes `LocalDesktopPresentationVisible`. Its sampling `LaunchedEffect` is keyed by visibility: it clears the previous sample and returns while the app presentation is hidden/minimized, which cancels the 3-second/30-second polling loop; when visible again, a fresh CPU baseline is established and sampling restarts. The 3-second loop still reads process CPU/RSS, JVM heap and decoded-artwork cache on IO; disk cache directory measurement remains rate-limited to 30 seconds on IO.
+- Settings descriptions now distinguish the 3-second process/heap/image-cache interval from the 30-second disk-cache interval. No playback, audio, cache policy, decoder, or other background service behavior was changed.
+- Exact application commit CI: [Windows Portable ZIP #49473118809](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49473118809) for `6dadaab702cc0441b399c9d7e002786559667491`. Current observed status: `in_progress`; the artifact is not available until all workflow steps pass.
+- **Next step:** wait for #49473118809 to finish and resolve any failure before stacking another application-code change. The Performance panel still needs manual visual/measurement verification in Windows.
