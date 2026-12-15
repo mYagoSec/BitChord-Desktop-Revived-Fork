@@ -59,34 +59,45 @@ internal class DesktopYouTubeDataApi(
         message: String,
     ) : IOException(message)
 
+    class SelectedChannelNotAuthorizedException(
+        val selectedChannelId: String,
+    ) : SecurityException("Selected YouTube channel $selectedChannelId is not owned by the authorized Google account")
+
     class PlaylistNotOwnedException(
         val playlistId: String,
+        val selectedChannelId: String,
         val playlistChannelId: String,
-    ) : SecurityException("Playlist $playlistId is not owned by a channel authorized by this account")
+    ) : SecurityException(
+        "Playlist $playlistId belongs to channel $playlistChannelId, not selected channel $selectedChannelId",
+    )
 
     /**
-     * Verifies playlist ownership against channels returned by channels.list(mine=true), then
-     * inserts or replaces the custom hero image. It never changes the playlist itself.
+     * Verifies that the explicitly selected channel is returned by channels.list(mine=true)
+     * and exactly matches the playlist's snippet.channelId before any image-list or upload call.
+     * It never changes the playlist itself.
      */
     suspend fun setPlaylistImage(
         accessToken: String,
+        selectedChannelId: String,
         playlistId: String,
         imageBytes: ByteArray,
         mimeType: String,
     ): PlaylistImage = withContext(Dispatchers.IO) {
         require(accessToken.isNotBlank()) { "YouTube Data API sign-in is required" }
+        val selectedId = selectedChannelId.trim()
+        require(selectedId.isNotBlank()) { "A YouTube Data API channel must be selected before editing playlist artwork" }
         require(playlistId.isNotBlank()) { "Playlist ID is missing" }
         validateImage(imageBytes, mimeType)
 
-        val ownedChannelIds = listOwnedChannelIds(accessToken)
-        if (ownedChannelIds.isEmpty()) {
-            throw SecurityException("The authorized Google account has no YouTube channel available for playlist edits")
+        val ownedChannels = listOwnedChannelsBlocking(accessToken)
+        if (ownedChannels.none { it.id == selectedId }) {
+            throw SelectedChannelNotAuthorizedException(selectedId)
         }
 
         val playlistChannelId = playlistChannelId(accessToken, playlistId)
             ?: throw SecurityException("YouTube could not verify this playlist's owner channel")
-        if (playlistChannelId !in ownedChannelIds) {
-            throw PlaylistNotOwnedException(playlistId, playlistChannelId)
+        if (playlistChannelId != selectedId) {
+            throw PlaylistNotOwnedException(playlistId, selectedId, playlistChannelId)
         }
 
         val existing = findHeroImage(accessToken, playlistId)
@@ -139,9 +150,6 @@ internal class DesktopYouTubeDataApi(
         } while (pageToken != null)
         return result.values.toList()
     }
-
-    private fun listOwnedChannelIds(accessToken: String): Set<String> =
-        listOwnedChannelsBlocking(accessToken).mapTo(linkedSetOf()) { it.id }
 
     private fun playlistChannelId(accessToken: String, playlistId: String): String? {
         val body = getJson(

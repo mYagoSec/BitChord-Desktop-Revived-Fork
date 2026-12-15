@@ -20,7 +20,7 @@ class DesktopYouTubeDataApiTest {
     @Test
     fun uploadsNewHeroImageOnlyAfterVerifyingPlaylistOwner() = withServer { server ->
         val result = runBlocking {
-            server.api().setPlaylistImage("access-token", "playlist-1", png(128, 128), "image/png")
+            server.api().setPlaylistImage("access-token", "channel-owned", "playlist-1", png(128, 128), "image/png")
         }
 
         assertEquals("created-image", result.id)
@@ -41,7 +41,7 @@ class DesktopYouTubeDataApiTest {
         server.currentImageId = "existing-image"
 
         val result = runBlocking {
-            server.api().setPlaylistImage("access-token", "playlist-1", png(128, 128), "image/png")
+            server.api().setPlaylistImage("access-token", "channel-owned", "playlist-1", png(128, 128), "image/png")
         }
 
         assertEquals("existing-image", result.id)
@@ -61,14 +61,89 @@ class DesktopYouTubeDataApiTest {
 
         try {
             runBlocking {
-                server.api().setPlaylistImage("access-token", "playlist-1", png(128, 128), "image/png")
+                server.api().setPlaylistImage("access-token", "channel-owned", "playlist-1", png(128, 128), "image/png")
             }
             fail("Expected playlist ownership verification to fail")
         } catch (expected: DesktopYouTubeDataApi.PlaylistNotOwnedException) {
             assertEquals("playlist-1", expected.playlistId)
+            assertEquals("channel-owned", expected.selectedChannelId)
             assertEquals("channel-not-authorized", expected.playlistChannelId)
         }
 
+        assertEquals(0, server.imageListCalls)
+        assertTrue(server.uploads.isEmpty())
+    }
+
+
+    @Test
+    fun rejectsPlaylistOwnedByAnotherChannelEvenWhenThatChannelIsAlsoOwnedByTheGoogleAccount() = withServer { server ->
+        server.ownedChannelIds += "channel-second-owned"
+        server.playlistChannelId = "channel-second-owned"
+
+        try {
+            runBlocking {
+                server.api().setPlaylistImage(
+                    "access-token",
+                    "channel-owned",
+                    "playlist-1",
+                    png(128, 128),
+                    "image/png",
+                )
+            }
+            fail("Expected a playlist from a different owned channel to be rejected")
+        } catch (expected: DesktopYouTubeDataApi.PlaylistNotOwnedException) {
+            assertEquals("playlist-1", expected.playlistId)
+            assertEquals("channel-owned", expected.selectedChannelId)
+            assertEquals("channel-second-owned", expected.playlistChannelId)
+        }
+
+        assertEquals(1, server.channelListCalls)
+        assertEquals(1, server.playlistLookupCalls)
+        assertEquals(0, server.imageListCalls)
+        assertTrue(server.uploads.isEmpty())
+    }
+
+    @Test
+    fun rejectsASelectedChannelThatIsNotInTheAuthenticatedOwnedChannelListBeforePlaylistLookup() = withServer { server ->
+        try {
+            runBlocking {
+                server.api().setPlaylistImage(
+                    "access-token",
+                    "channel-not-owned",
+                    "playlist-1",
+                    png(128, 128),
+                    "image/png",
+                )
+            }
+            fail("Expected an unowned selected channel to be rejected")
+        } catch (expected: DesktopYouTubeDataApi.SelectedChannelNotAuthorizedException) {
+            assertEquals("channel-not-owned", expected.selectedChannelId)
+        }
+
+        assertEquals(1, server.channelListCalls)
+        assertEquals(0, server.playlistLookupCalls)
+        assertEquals(0, server.imageListCalls)
+        assertTrue(server.uploads.isEmpty())
+    }
+
+    @Test
+    fun rejectsBlankSelectedChannelBeforeMakingRequests() = withServer { server ->
+        try {
+            runBlocking {
+                server.api().setPlaylistImage(
+                    "access-token",
+                    " ",
+                    "playlist-1",
+                    png(128, 128),
+                    "image/png",
+                )
+            }
+            fail("Expected missing selected channel to be rejected")
+        } catch (_: IllegalArgumentException) {
+        }
+
+        assertEquals(0, server.channelListCalls)
+        assertEquals(0, server.playlistLookupCalls)
         assertEquals(0, server.imageListCalls)
         assertTrue(server.uploads.isEmpty())
     }
@@ -78,7 +153,7 @@ class DesktopYouTubeDataApiTest {
         server.conflictOnNextInsert = true
 
         val result = runBlocking {
-            server.api().setPlaylistImage("access-token", "playlist-1", png(128, 128), "image/png")
+            server.api().setPlaylistImage("access-token", "channel-owned", "playlist-1", png(128, 128), "image/png")
         }
 
         assertEquals("raced-image", result.id)
@@ -93,7 +168,7 @@ class DesktopYouTubeDataApiTest {
         val nonSquare = png(128, 110)
         try {
             runBlocking {
-                server.api().setPlaylistImage("access-token", "playlist-1", nonSquare, "image/png")
+                server.api().setPlaylistImage("access-token", "channel-owned", "playlist-1", nonSquare, "image/png")
             }
             fail("Expected non-square image to be rejected")
         } catch (_: IllegalArgumentException) {
@@ -102,7 +177,7 @@ class DesktopYouTubeDataApiTest {
         val squarePng = png(128, 128)
         try {
             runBlocking {
-                server.api().setPlaylistImage("access-token", "playlist-1", squarePng, "image/jpeg")
+                server.api().setPlaylistImage("access-token", "channel-owned", "playlist-1", squarePng, "image/jpeg")
             }
             fail("Expected MIME/content mismatch to be rejected")
         } catch (_: IllegalArgumentException) {
@@ -171,7 +246,9 @@ class DesktopYouTubeDataApiTest {
         var currentImageId: String? = null
         var conflictOnNextInsert = false
         var channelListCalls = 0
+        var playlistLookupCalls = 0
         var imageListCalls = 0
+        val ownedChannelIds = mutableListOf("channel-owned")
         var paginateChannels = false
         var repeatChannelPageToken = false
         val channelQueries = mutableListOf<String>()
@@ -229,14 +306,16 @@ class DesktopYouTubeDataApiTest {
                                 )
                             }
                         }
-                        else -> respond(
-                            exchange,
-                            200,
-                            """{"items":[{"id":"channel-owned","snippet":{"title":"Owned channel"}}]}""",
-                        )
+                        else -> {
+                            val items = ownedChannelIds.joinToString(",") { id ->
+                                """{"id":"$id","snippet":{"title":"Owned channel"}}"""
+                            }
+                            respond(exchange, 200, """{"items":[$items]}""")
+                        }
                     }
                 }
                 path == "/youtube/v3/playlists" -> {
+                    playlistLookupCalls += 1
                     respond(
                         exchange,
                         200,
