@@ -107,13 +107,19 @@ private fun readDesktopResourceSample(
  * A read-only snapshot of the process and the two desktop artwork caches.
  *
  * Sampling (including the disk-cache size walk and native RSS query) runs on IO and
- * only while this Performance settings section is composed.
+ * only while this Performance settings section is composed and the desktop presentation is visible.
  */
 @Composable
 internal fun DesktopResourceDiagnosticsPanel() {
     var sample by remember { mutableStateOf<DesktopResourceSample?>(null) }
+    val presentationVisible = LocalDesktopPresentationVisible.current
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(presentationVisible) {
+        if (!presentationVisible) {
+            sample = null
+            return@LaunchedEffect
+        }
+
         var previousCpuNanos: Long? = null
         var previousSampleNanos = 0L
         var previousMotionCacheBytes: Long? = null
@@ -189,7 +195,7 @@ internal fun DesktopResourceDiagnosticsPanel() {
                 limit = current?.motionCacheLimitBytes,
             )
             Text(
-                "Updates every 3 seconds. CPU is the BitChord process share of total logical-processor capacity.",
+                "CPU, RAM, heap and decoded-artwork cache update every 3 seconds; motion-artwork disk cache updates every 30 seconds. CPU is the BitChord process share of total logical-processor capacity.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
