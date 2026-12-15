@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 private const val RESOURCE_SAMPLE_INTERVAL_MS = 3_000L
+private const val MOTION_CACHE_REFRESH_INTERVAL_NANOS = 30_000_000_000L
 
 internal data class DesktopResourceSample(
     val sampledAtNanos: Long,
@@ -34,7 +35,7 @@ internal data class DesktopResourceSample(
     val jvmHeapMaxBytes: Long,
     val artworkCacheUsedBytes: Long,
     val artworkCacheBudgetBytes: Long,
-    val motionCacheUsedBytes: Long,
+    val motionCacheUsedBytes: Long?,
     val motionCacheLimitBytes: Long,
     val processCpuPercent: Double?,
 )
@@ -69,6 +70,8 @@ internal fun formatDesktopResourceBytes(bytes: Long?): String {
 private fun readDesktopResourceSample(
     previousCpuNanos: Long?,
     previousSampleNanos: Long,
+    previousMotionCacheBytes: Long?,
+    refreshMotionCache: Boolean,
 ): DesktopResourceSample {
     val runtime = Runtime.getRuntime()
     val processCpuNanos = runCatching {
@@ -90,7 +93,11 @@ private fun readDesktopResourceSample(
         jvmHeapMaxBytes = runtime.maxMemory().coerceAtLeast(0L),
         artworkCacheUsedBytes = DesktopArtworkCache.heldBytes.coerceAtLeast(0L),
         artworkCacheBudgetBytes = DesktopArtworkCache.budgetBytes.coerceAtLeast(0L),
-        motionCacheUsedBytes = runCatching { DesktopMediaCache.sizeBytes() }.getOrDefault(0L),
+        motionCacheUsedBytes = if (refreshMotionCache) {
+            runCatching { DesktopMediaCache.sizeBytes() }.getOrNull()
+        } else {
+            previousMotionCacheBytes
+        },
         motionCacheLimitBytes = DesktopMediaCache.limitBytes().coerceAtLeast(0L),
         processCpuPercent = cpuPercent,
     )
@@ -109,13 +116,25 @@ internal fun DesktopResourceDiagnosticsPanel() {
     LaunchedEffect(Unit) {
         var previousCpuNanos: Long? = null
         var previousSampleNanos = 0L
+        var previousMotionCacheBytes: Long? = null
+        var nextMotionCacheRefreshAtNanos = 0L
         while (isActive) {
+            val refreshMotionCache = System.nanoTime() >= nextMotionCacheRefreshAtNanos
             val next = withContext(Dispatchers.IO) {
-                readDesktopResourceSample(previousCpuNanos, previousSampleNanos)
+                readDesktopResourceSample(
+                    previousCpuNanos = previousCpuNanos,
+                    previousSampleNanos = previousSampleNanos,
+                    previousMotionCacheBytes = previousMotionCacheBytes,
+                    refreshMotionCache = refreshMotionCache,
+                )
             }
             sample = next
             previousCpuNanos = next.processCpuNanos
             previousSampleNanos = next.sampledAtNanos
+            previousMotionCacheBytes = next.motionCacheUsedBytes
+            if (refreshMotionCache) {
+                nextMotionCacheRefreshAtNanos = next.sampledAtNanos + MOTION_CACHE_REFRESH_INTERVAL_NANOS
+            }
             delay(RESOURCE_SAMPLE_INTERVAL_MS)
         }
     }
@@ -138,7 +157,12 @@ internal fun DesktopResourceDiagnosticsPanel() {
                 ResourceMetric(
                     modifier = Modifier.weight(1f),
                     label = "Process CPU",
-                    value = current?.processCpuPercent?.let { "%.1f%%".format(Locale.ROOT, it) } ?: "Measuring…",
+                    value = when {
+                        current == null -> "Measuring…"
+                        current.processCpuPercent != null -> "%.1f%%".format(Locale.ROOT, current.processCpuPercent)
+                        current.processCpuNanos == null -> "Unavailable"
+                        else -> "Measuring…"
+                    },
                 )
                 ResourceMetric(
                     modifier = Modifier.weight(1f),
