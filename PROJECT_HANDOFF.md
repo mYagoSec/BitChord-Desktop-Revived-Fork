@@ -12,8 +12,8 @@
 - **Integration target branch:** `custom`
 - **Integration PR:** [#11 — Integration: custom desktop build with isolated data and playback improvements](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/pull/11)
 - **Snapshot date:** 2026-12-15 (America/Sao_Paulo).
-- **Branch HEAD before this handoff refresh:** collection scrollbar styling commit `1430e25bd52d3493fad28bcae641366036f7cb61`.
-- **Current application-code commit:** `1430e25bd52d3493fad28bcae641366036f7cb61`, applying a 6 dp rounded thumb, 24 dp minimum height, theme-aware neutral idle color and rose hover color with a 180 ms transition to the collection scrollbar. Prior application commits include playlist Undo notice polish (`287cc8d`), cover hover (`8dcac6c`), SMTC test isolation (`4f074f8`) and the 620 ms playlist-header ambience transition (`cd29b2d`).
+- **Branch HEAD before this handoff refresh:** resource diagnostics implementation commit `57bee9143b636f7548650f4630f7e44890303c44`.
+- **Current application-code commit:** `57bee9143b636f7548650f4630f7e44890303c44`, adding a live CPU/RAM/JVM heap and cache-occupancy panel to Settings > Performance. It samples process metrics on IO every 3 seconds and scans the motion-artwork disk cache at most every 30 seconds. Prior application commits include scrollbar styling (`1430e25`), playlist Undo notice polish (`287cc8d`), cover hover (`8dcac6c`), SMTC test isolation (`4f074f8`) and the 620 ms playlist-header ambience transition (`cd29b2d`).
 - **Latest completed Windows CI:** [#49449798947](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49449798947) completed successfully for parent application commit `690fa35`. All workflow steps passed, including Windows tests, portable build, Automix runtime/model verification, ZIP packaging, in-place updater validation and artifact upload.
 - **Latest artifact:** `BitChord-Custom-Portable-dev-test`, 279,417,123 bytes; ID `16837898092`; SHA-256 `44591387e011b729b380cc78ef823cbb3444e79c631549842fe595f25d85e129`; expires `2026-12-22 03:00:48 UTC`. [Workflow artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49449798947/artifacts/16837898092). This intermediate ZIP is recorded for traceability, but do not send it as the user's next build; the user asked to receive one consolidated ZIP after remaining approved work is completed.
 - **Latest CI for visual commit `cd29b2d`:** [#49451803404](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49451803404) failed in `:desktopApp:test`: Gradle Test Executor 4 exited with `-1073740791` (`0xC0000409`, native Windows fast-fail status). Shared/runtime/UI tests and main/test Kotlin compilation completed before the crash; no portable ZIP was produced.
@@ -23,6 +23,7 @@
 - **Windows CI for Undo-notice commit `287cc8d`:** [#49462256097](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49462256097) completed successfully. All Windows tests, portable build, Automix verification, ZIP packaging, in-place updater validation and artifact upload passed.
 - **Artifact from #49462256097:** `BitChord-Custom-Portable-dev-test`, 279,422,763 bytes; ID `16843642870`; SHA-256 `8a5da93c46f058f4e5830d14030fa1d572aba9b0a1b944f54982a8586643728b`; expires `2026-12-22 04:33:33 UTC`. [Workflow artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49462256097/artifacts/16843642870). Intermediate ZIP only; do not send before the consolidated build.
 - **Windows CI for scrollbar-style commit `1430e25`:** [#49464860001](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49464860001) completed successfully. Windows tests, portable build, Automix runtime/model verification, ZIP packaging, in-place updater validation and upload all passed.
+- **Current Windows CI for resource-diagnostics commit `57bee91`:** [#49468019611](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49468019611) is in progress for exact application commit `57bee9143b636f7548650f4630f7e44890303c44`. Intermediate PR runs for earlier commits in the same incremental edit were cancelled; only #49468019611 is the current exact-commit validation.
 - **Artifact from #49464860001:** `BitChord-Custom-Portable-dev-test`, 279,423,127 bytes; ID `16843698856`; SHA-256 `38d9d3b4f34202549a7e360b40b57856ebc3f8c1eafd5887c85da2a9a24aab74`; expires `2026-12-22 04:50:19 UTC`. [Workflow artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49464860001/artifacts/16843698856). Intermediate ZIP only; keep for traceability, not for user delivery.
 - **Artifact from #49457953120:** `BitChord-Custom-Portable-dev-test`, 279,421,999 bytes; ID `16841608670`; SHA-256 `b7e3035f4a023290beba1bd884b17b09f2b3304e580cc2a98ca781f7e1e9a9d6`; expires `2026-12-22 03:59:33 UTC`. [Workflow artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49457953120/artifacts/16841608670). Intermediate ZIP only; do not send it before the approved work is consolidated.
 - **Latest artifact:** `BitChord-Custom-Portable-dev-test`, 279,416,356 bytes; ID `16840293572`; SHA-256 `6096c672423a5bd58b6157e030d6be71a6ce75c355eddfc4ff04e52c4ed0224e`; expires `2026-12-22 03:41:13 UTC`. [Workflow artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49455217829/artifacts/16840293572). This is an intermediate ZIP for traceability only; do not send it as the user's next build because the approved work is not finished.
@@ -114,15 +115,14 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 
 ### Current immediate next action
 
-1. Cover-hover commit `8dcac6c` passed exact-commit Windows Portable ZIP workflow [#49457953120](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49457953120), including tests, build, Automix verification, packaging, updater validation and artifact upload.
+1. Cover-hover commit `8dcac6c` passed exact-commit Windows Portable ZIP workflow [#49457953120](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49457953120).
 2. Playlist Undo-notice presentation polish in `287cc8d` passed exact-commit Windows CI [#49462256097](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49462256097); its intermediate artifact is recorded above.
 3. Collection scrollbar styling in `1430e25` passed exact-commit Windows CI [#49464860001](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49464860001); artifact `16843698856` is recorded above.
-4. Canvas visibility/minimize pausing is already implemented through `ProvideDesktopPresentationLifecycle` and `LocalDesktopPresentationVisible` (source audit, 2026-12-15); do not duplicate it.
-5. Next approved performance task: add a user-accessible live CPU/RAM/cache usage readout in Settings > Performance. Sample process CPU time, RSS/heap and existing cache metrics off the UI thread; use bounded refresh and avoid expensive repeated directory walks. Keep audio and decoder behavior unchanged.
+4. Canvas visibility/minimize pausing is already implemented through `ProvideDesktopPresentationLifecycle` and `LocalDesktopPresentationVisible`; do not duplicate it.
+5. Resource diagnostics are implemented in `57bee91`; exact-commit Windows CI [#49468019611](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49468019611) is in progress. Wait for this result before another application-code change.
 6. Do not send an intermediate ZIP; the user asked for one consolidated ZIP after the remaining approved work.
-4. Keep the final Windows validation checklist current: whole-row playlist drag/reorder, hovered-only sidebar target, wheel/edge scrolling, All / Made by me, optional covers, artist/Home shelf destinations, compact selectors, action tooltips, move Undo, unavailable-track replacement, JSON restore, Discord Rich Presence, SMTC and Island.
-5. Keep work on `test/integrated-windows-build`; PR #11 stays draft, base `custom`. Do not merge without explicit user approval.
-
+7. Keep the final Windows validation checklist current: whole-row playlist drag/reorder, hovered-only sidebar target, wheel/edge scrolling, All / Made by me, optional covers, artist/Home shelf destinations, compact selectors, action tooltips, move Undo, unavailable-track replacement, JSON restore, Discord Rich Presence, SMTC and Island.
+8. Keep work on `test/integrated-windows-build`; PR #11 stays draft, base `custom`. Do not merge without explicit user approval.
 
 The current move implementation includes conflict-aware, single-operation Undo for eligible local↔local, account↔account and account↔local moves. Manual Windows validation of the whole move + Undo flow is still required; do not silently remove a source occurrence when identity or concurrent state cannot be verified.
 
@@ -217,13 +217,12 @@ Preserve audio and image quality. The approved performance work is:
 
 - Reduce expensive recalculation for very large playlists.
 - Improve cover cache behavior and avoid repeated image decoding.
-- Suspend/pause Canvas work while it is not visible or the app is minimized, where safe.
+- Suspend/pause Canvas work while it is not visible or the app is minimized, where safe. **Already implemented:** `Main.kt` wraps the app in `ProvideDesktopPresentationLifecycle(visible && !state.isMinimized)`; `rememberMotionPresentation` checks `LocalDesktopPresentationVisible` before creating a decoder session. The video session/frame stream and dependent Canvas frame capture stop while the main window is hidden/minimized. Do not add a duplicate visibility gate.
 - Better manage background tasks.
-- Provide accessible CPU/RAM/cache diagnostics.
+- Provide accessible CPU/RAM/cache diagnostics. **Implemented in branch, CI pending:** Settings > Performance now displays process CPU share, process RSS, JVM heap, decoded artwork cache usage/budget and motion-artwork disk cache usage/limit. Process/RAM/cache reads run on `Dispatchers.IO`; live process stats refresh every 3 seconds and the disk-cache directory scan is limited to every 30 seconds. This is read-only and does not touch playback or decoder behavior.
 - Gradually modularize the large `DesktopApp.kt` without a risky rewrite.
 
-Commit `9e7322b` adds a normalized, cached playlist search index. The earlier artwork-cache/retry adjustments are also in the branch. Remaining approved performance tasks: pause Canvas when hidden/minimized where safe, review background-task lifetime, add accessible CPU/RAM/cache diagnostics, and continue gradual `DesktopApp.kt` modularization. Measure before/after where possible and preserve image/audio quality.
-
+Commit `9e7322b` adds a normalized, cached playlist search index. The earlier artwork-cache/retry adjustments are also in the branch. Remaining approved performance tasks: audit background-task ownership/cancellation, continue gradual `DesktopApp.kt` modularization, and review large-playlist search semantics. Preserve image/audio quality and measure before/after where possible.
 ## 5. Explicitly rejected ideas
 
 Do **not** add these unless the user changes their mind:
@@ -253,15 +252,16 @@ Do not invent extra feature scope while finishing the approved list.
 ## 8. Recommended execution order
 
 1. The playlist-header ambience color transition in `cd29b2d` and SMTC callback-test isolation in `4f074f8` passed Windows CI run [#49455217829](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49455217829).
-2. Cover-hover movement/glow in `8dcac6c` passed exact-commit Windows CI run [#49457953120](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49457953120). The artifact is recorded above and remains intermediate.
-3. Playlist Undo-notice presentation polish in `287cc8d` passed exact-commit Windows CI #49462256097; artifact `16843642870` remains intermediate.
-4. Scrollbar styling in `1430e25` passed exact-commit Windows CI #49464860001; artifact `16843698856` is recorded above. Manual visual confirmation remains pending.
-5. Canvas video visibility/minimize pausing is already implemented; see the performance section above. Do not add a second visibility gate.
-6. Next: implement a bounded, user-facing CPU/RAM/cache usage panel in Settings > Performance, sampling OS/process metrics and cache sizes away from the UI thread. Then review background-task ownership and gradual modularization in isolated steps.
-4. Review playlist-search semantics for entries on pages not yet loaded, while keeping the normalized cache index and existing pagination behavior.
-5. Once the approved remaining scope and CI are green, provide one consolidated Windows portable ZIP for manual validation. Include: drag from a playlist row with no row handle, reorder, only-hovered sidebar drop target, wheel + edge scrolling, All/Made by me, optional playlist covers, artist/Home shelf navigation, compact selector sizing outside playlists, selection tooltips, move Undo, replacement flow and JSON restore choices.
-6. Retest Discord Rich Presence, Windows SMTC seek and Island, along with loading/sorting/removal, long playlists, artwork, export/import, history and all move cases.
-7. Review PR #11 and merge into `custom` only with the user's explicit approval. Keep it draft and never modify upstream.
+2. Cover-hover movement/glow in `8dcac6c` passed exact-commit Windows CI [#49457953120](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49457953120).
+3. Playlist Undo-notice presentation polish in `287cc8d` passed exact-commit Windows CI [#49462256097](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49462256097); artifact `16843642870` remains intermediate.
+4. Scrollbar styling in `1430e25` passed exact-commit Windows CI [#49464860001](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49464860001); artifact `16843698856` remains intermediate.
+5. Resource diagnostics were added in `57bee91`; wait for exact-commit Windows CI [#49468019611](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49468019611) before subsequent app changes.
+6. Audit and safely cancel unnecessary background tasks. Preserve application-owned playback/network work that must survive window hide/tray mode; make one narrowly scoped change at a time.
+7. Continue gradual `DesktopApp.kt` modularization and review playlist-search behavior for entries on pages not yet loaded.
+8. Investigate YouTube playlist-cover synchronization against the authenticated endpoint and required permissions before implementation. Never claim it works without a real signed-in account test.
+9. Once approved remaining work is complete and CI is green, provide one consolidated Windows portable ZIP for manual validation. Include whole-row playlist drag/reorder, hovered-only sidebar target, wheel/edge scrolling, All/Made by me, optional covers, artist/Home shelf destinations, compact selectors, selection tooltips, move Undo, replacement flow and JSON restore choices.
+10. Retest Discord Rich Presence, Windows SMTC seek and Island, plus long playlists, artwork, export/import, history and every move/Undo case.
+11. Review PR #11 and merge into `custom` only with the user's explicit approval. Keep it draft and never modify upstream.
 
 Already implemented and Windows CI-green on earlier commits (manual validation still pending): playlist statistics in the requested header position, scrollbar track-click paging, large-playlist search-status messaging for loaded items, local BitChord JSON restore, and playlist-history Undo feedback for rename/reorder/add/remove. The current UX pass modifies some of these and therefore requires a new successful build plus manual checks.
 
@@ -382,3 +382,15 @@ The user confirmed the previous portable build's responsive playlist statistics 
 - `LocalDesktopPresentationVisible` is provided by `DesktopPresentationLifecycle.kt`; `rememberMotionPresentation` in `DesktopMotionVideoSurface.kt` computes `available = visible && LocalDesktopPresentationVisible.current` and only creates `UnifiedVideoEngine.motion(...)` while available. Thus decoder sessions and the Canvas frame stream are released when the window is hidden/minimized. `DesktopCanvasVideo` frame-capture effects depend on the available presentation and stop when no frame is being displayed. No duplicate Canvas pause code should be added.
 - Existing diagnostics are not yet user-accessible as a live panel: `DesktopStartupDiagnostics` can log heap, process RSS and cumulative process CPU time when opt-in diagnostics are enabled; `DesktopPlaybackDiagnostics` is opt-in. Settings exposes cache clearing and configured cache limits but not current live cache usage.
 - **Next task:** add a compact, bounded resource usage panel to Settings > Performance. Sample CPU, process RSS/JVM heap and existing image/motion cache sizes on `Dispatchers.IO`; keep the display read-only, avoid collecting URL/account details, and do not modify playback, audio, or video-decoder lifecycle.
+
+
+### Performance feature — live resource diagnostics (2026-12-15)
+
+- Application commit: `57bee9143b636f7548650f4630f7e44890303c44`.
+- Files changed: `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopResourceDiagnostics.kt`, `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopSettingsScreen.kt`, and new test `desktopApp/src/test/kotlin/com/music/bitchord/desktop/DesktopResourceDiagnosticsTest.kt`.
+- Settings > Performance includes a read-only panel for BitChord process CPU share, process RSS/working set, JVM heap used/max, decoded artwork-cache used/budget and motion-artwork disk-cache used/limit.
+- Process CPU uses the delta in `ProcessHandle` CPU time normalized by logical processor count; the UI explains this is a share of total logical-processor capacity. RAM uses `DesktopPageMemoryPolicy.processResidentBytes()` for Windows/Linux process RSS.
+- CPU/RSS/heap/image-cache values refresh every 3 seconds on `Dispatchers.IO`. The motion-artwork cache directory scan is bounded to once every 30 seconds and also runs on IO. No URLs, track names, account identifiers or credentials are displayed or logged by this panel. It does not change playback, audio or decoder state.
+- Unit tests cover CPU normalization/clamping, invalid/initial samples and byte formatting.
+- Earlier intermediate PR workflows for intermediate commits `906fc74`, `cacb9bc`, `82ea35e` and `bab9de1` were cancelled as the sequential changes landed. The current exact-commit Windows Portable ZIP run is [#49468019611](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49468019611) for commit `57bee9143b636f7548650f4630f7e44890303c44`; it is in progress. No artifact is available for this commit yet.
+- **Next step:** wait for #49468019611 and resolve any CI issue before further app-code changes. The CPU/RAM/cache panel still needs manual visual/accuracy verification in the consolidated ZIP.
