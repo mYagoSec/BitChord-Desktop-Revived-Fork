@@ -686,6 +686,20 @@ internal fun DesktopSettingsScreen(
             disableBlendEffects,
             DesktopAppearanceSettings::setDisableBlendEffects,
         )
+        row(
+            "Live resource usage",
+            "Process CPU, RAM and cache usage; refreshes every 3 seconds",
+            "diagnostics system monitor memory cpu cache",
+            icon = true,
+        ) {
+            DesktopSettingsControl(
+                title = "Live resource usage",
+                subtitle = "Read-only process metrics and cache occupancy.",
+                icon = DesktopIcons.Settings.Performance,
+            ) {
+                DesktopResourceDiagnosticsPanel()
+            }
+        }
     }
 
     sections.section(WINDOW_SYSTEM) {
