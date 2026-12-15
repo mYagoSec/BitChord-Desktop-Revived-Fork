@@ -696,3 +696,20 @@ The user tested the review ZIP from Windows CI run #49643960719 and reported the
 - A further audit of `YtMusicRepository.ownedPlaylistBrowseIds` found that it currently returns only the set of rows where `InnertubeParser.parsePlaylistOwned` returns `true`, silently dropping `null` (unknown) results. The new UI filter in `84f1b8b` uses the returned set to calculate Subscribed as the complement, which would classify an unknown playlist as subscribed when the batch request otherwise succeeds.
 - This is not acceptable for the user's requirement not to guess. Before declaring the new sidebar filter complete, change ownership retrieval to preserve three states (owned / not owned / unknown) or fail the whole ownership batch when any result is unknown. The UI must show unknown/verification-needed separately and exclude it from both Made by me and Subscribed; never assume null means not-owned.
 - This follow-up is intentionally not stacked on the running exact-commit CI for `84f1b8b`; fix it in a distinct app commit after run #49669164139 resolves.
+
+
+### Tri-state playlist ownership safeguard — implementation, awaiting exact Windows CI (2026-12-15)
+
+- Application commit: `e147cf5f0f58f0d1db26b94db8494839fd827899`.
+- Exact Windows CI run: [#49677846877](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49677846877), PR event, head exactly `e147cf5f0f58f0d1db26b94db8494839fd827899`; status was `in_progress` in `Windows desktop tests` at handoff update. No artifact/result yet.
+- Replaced the old owned-ID-only return shape with `PlaylistOwnershipSnapshot(owned, saved, unknown)` and `classifyPlaylistOwnership`. The service preserves the parser's actual tri-state answer; it no longer drops unknown rows and lets the UI infer that they are subscribed.
+- Sidebar "Subscribed" now filters strictly by `snapshot.saved`, not by complement of owned IDs. Unknown rows are excluded from both ownership filters and an inline note tells the user to switch to All to see them. Transport/read failures continue to fail closed, and don't invent a saved category.
+- Added `PlaylistOwnershipSnapshotTest` covering explicit owned/saved/unknown buckets and deterministic duplicate behavior.
+- Only one application commit is in flight; do not stack more application code until exact run #49677846877 resolves. Docs-only commits are marked `[skip ci]`.
+
+### Additional artwork/render findings while CI runs
+
+- Shared `SongRowContent` wraps `RetryableAsyncImage` in `ArtworkHover`, but the image loader is composed continuously; the hover state only fades a dark scrim / Play glyph. It is not correct to "fix" image fetching by simply moving it outside the hover wrapper — it is already independent of hover.
+- Desktop playlist/collection rows instead use `DesktopArtwork`, which starts its own `LaunchedEffect(sized, url, attempt)` immediately and calls `DesktopArtworkCache.load`; it also does not wait for hover. Its external `hovered = rowHovered` state comes from the enclosing row's `MutableInteractionSource`. This is a separate rendering path and must be debugged separately from shared song rows.
+- `DesktopArtworkCache` is a small decoded bitmap cache (16–32 MiB, 8 concurrent decodes/loads) over its own OkHttp image client. It has no explicit disk cache, while the Coil `DesktopImageLoader` has 32 MiB memory + 192 MiB disk cache. This may contribute to repeated network fetches after eviction, but does not alone explain the reported "only on hover" timing. Do not switch the image stack or increase cache limits without a targeted test and memory measurement.
+- The lingering Play overlay is controlled by the external row-hover state, not by artwork loading. Trace Compose Desktop enter/exit interaction behavior and check the exact pointer modifiers for `DesktopCollectionSongRow`, `DesktopSongRow`, `SongRowContent`, plus lazy-item recycling before changing it. Keep the user's requested behavior: only visible while the pointer is over the artwork/row, immediately fades out on leave, never stays pinned.
