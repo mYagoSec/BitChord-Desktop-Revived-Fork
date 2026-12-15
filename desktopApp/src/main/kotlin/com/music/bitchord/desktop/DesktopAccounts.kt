@@ -102,9 +102,10 @@ internal fun recapturedDesktopGoogleAccount(
 
     return DesktopGoogleAccount(
         accountId = accountId,
-        name = details?.name?.takeIf(String::isNotBlank) ?: previous?.name.orEmpty(),
-        email = incomingEmail ?: previous?.email.orEmpty(),
-        avatar = details?.thumbnailUrl ?: previous?.avatar,
+        name = details?.name?.takeIf(String::isNotBlank)
+            ?: previous?.name?.takeIf { sameGoogleEmail }.orEmpty(),
+        email = incomingEmail ?: previous?.email?.takeIf { sameGoogleEmail }.orEmpty(),
+        avatar = details?.thumbnailUrl ?: previous?.avatar?.takeIf { sameGoogleEmail },
         profiles = profiles,
         activeProfileId = activeProfileId,
         sourceProfile = sourceProfile ?: previous?.sourceProfile,

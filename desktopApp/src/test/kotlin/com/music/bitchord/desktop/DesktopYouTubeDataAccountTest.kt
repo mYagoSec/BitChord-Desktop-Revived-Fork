@@ -176,7 +176,24 @@ class DesktopYouTubeDataAccountTest {
         )
         assertEquals("different@example.com", changedAccount.email)
         assertNull(changedAccount.youtubeDataOidcSubject)
-        assertEquals("https://example.com/old.png", changedAccount.avatar)
+        assertNull(changedAccount.avatar)
+
+        val changedWithMissingPresentation = recapturedDesktopGoogleAccount(
+            accountId = previous.accountId,
+            details = com.music.bitchord.data.model.Account(
+                name = "",
+                email = "different@example.com",
+                thumbnailUrl = null,
+            ),
+            profiles = profiles,
+            activeProfileId = "music-profile",
+            sourceProfile = null,
+            previous = previous,
+        )
+        assertEquals("", changedWithMissingPresentation.name)
+        assertEquals("different@example.com", changedWithMissingPresentation.email)
+        assertNull(changedWithMissingPresentation.avatar)
+        assertNull(changedWithMissingPresentation.youtubeDataOidcSubject)
     }
 
     @Test
