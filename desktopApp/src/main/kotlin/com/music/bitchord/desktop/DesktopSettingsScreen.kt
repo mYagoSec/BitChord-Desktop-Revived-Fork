@@ -510,6 +510,22 @@ internal fun DesktopSettingsScreen(
                 )
             }
         }
+        val appWideAmbience by DesktopArtworkAmbienceSettings.appWideEnabled.collectAsState()
+        toggle(
+            "Album-art ambience",
+            "Use a subtle color wash from the currently playing cover across the app window.",
+            appWideAmbience,
+            DesktopArtworkAmbienceSettings::setAppWideEnabled,
+            icon = DesktopIcons.Settings.Appearance,
+        )
+        val playlistHeaderAmbience by DesktopArtworkAmbienceSettings.playlistHeaderEnabled.collectAsState()
+        toggle(
+            "Playlist header ambience",
+            "Show or hide the cover-matched glow and soft blur behind playlist artwork.",
+            playlistHeaderAmbience,
+            DesktopArtworkAmbienceSettings::setPlaylistHeaderEnabled,
+            icon = DesktopIcons.Settings.Brightness,
+        )
         val playerLayout by DesktopPlayerLayoutSettings.layout.collectAsState()
         row("Player layout", "Classic Centered split fullscreen expanded player", icon = true) {
             val description = when (playerLayout) {

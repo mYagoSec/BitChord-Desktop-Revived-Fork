@@ -388,6 +388,9 @@ internal val DesktopOnAccent: Color get() = DesktopTheme.palette.onAccent
 internal val DesktopSearchFill: Color get() = DesktopTheme.palette.searchSurface
 internal val DesktopSubtleFill: Color get() = DesktopTheme.palette.subtleFill
 
+/** The artwork source used by the app-wide color ambience. */
+private val LocalDesktopAmbientArtworkUrl = staticCompositionLocalOf<String?> { null }
+
 /** The floating bars in the narrow layout. */
 private val DesktopBarGlass: Color get() = DesktopTheme.palette.barGlass
 
@@ -5224,6 +5227,7 @@ internal fun BitChordDesktopApp(
         CompositionLocalProvider(
             LocalContentColor provides DesktopForeground,
             LocalNowPlaying provides selectedSong,
+            LocalDesktopAmbientArtworkUrl provides selectedSong?.thumbnailUrl,
             LocalDesktopCompactHeadings provides true,
             LocalDesktopShortcutTextFocus provides { shortcutEditorFocused = it },
             LocalDesktopShortcutModalVisible provides {
@@ -5234,6 +5238,9 @@ internal fun BitChordDesktopApp(
                 overlays.settingsPage == null && !overlays.replay && openedArtist == null && openedCollection == null
             val artistPageVisible = openedArtist != null &&
                 overlays.settingsPage == null && !overlays.replay && openedBrowse == null
+            val appWideArtworkAmbience by DesktopArtworkAmbienceSettings.appWideEnabled.collectAsState()
+            val ambientArtworkUrl = LocalDesktopAmbientArtworkUrl.current
+                .takeIf { appWideArtworkAmbience && !overlays.replay }
             DesktopFrame(
                 // The phone's page is black, not the near-black of its cards.
                 containerColor = DesktopBackground,
@@ -5259,6 +5266,7 @@ internal fun BitChordDesktopApp(
                         DesktopPageBackdrop(
                             artworkUrl = replaySummary.songs.firstOrNull()?.song?.thumbnailUrl
                                 .takeIf { overlays.replay && DesktopTheme.isDark },
+                            ambientArtworkUrl = ambientArtworkUrl,
                             transparentBase = transparentBase,
                         )
                     }
@@ -8617,26 +8625,47 @@ internal fun DesktopFrame(
  * ink so a page of text stays readable over it.
  */
 @Composable
-private fun DesktopPageBackdrop(artworkUrl: String?, transparentBase: Boolean) {
+private fun DesktopPageBackdrop(
+    artworkUrl: String?,
+    ambientArtworkUrl: String? = null,
+    transparentBase: Boolean,
+) {
     val fallbackColor = if (DesktopTheme.isLight) DesktopTheme.palette.replaySurface else DesktopBackground
     Box(
         Modifier
             .fillMaxSize()
             .then(if (transparentBase) Modifier else Modifier.background(fallbackColor)),
     ) {
-        if (artworkUrl == null) return@Box
-        DesktopMesh(artworkUrl)
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color.Black.copy(alpha = 0.30f),
-                        Color.Black.copy(alpha = 0.72f),
-                        Color.Black.copy(alpha = 0.88f),
+        when {
+            artworkUrl != null -> {
+                DesktopMesh(artworkUrl)
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Black.copy(alpha = 0.30f),
+                                Color.Black.copy(alpha = 0.72f),
+                                Color.Black.copy(alpha = 0.88f),
+                            ),
+                        ),
                     ),
-                ),
-            ),
-        )
+                )
+            }
+            !ambientArtworkUrl.isNullOrBlank() -> {
+                val palette = rememberDesktopArtworkPalette(ambientArtworkUrl)
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.radialGradient(
+                            listOf(
+                                palette.primary.copy(alpha = if (DesktopTheme.isDark) 0.16f else 0.10f),
+                                palette.secondary.copy(alpha = if (DesktopTheme.isDark) 0.08f else 0.055f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    ),
+                )
+            }
+        }
     }
 }
 
@@ -11302,46 +11331,48 @@ private fun DesktopCollectionPage(
                         }
                     }
                     val coverUrl = collection.thumbnailUrl ?: songs.firstOrNull()?.thumbnailUrl
-                    val coverPalette = rememberArtworkColors(coverUrl)
-                    val glowColor = coverPalette.colors.firstOrNull() ?: DesktopAccent
+                    val playlistHeaderAmbience by DesktopArtworkAmbienceSettings.playlistHeaderEnabled.collectAsState()
+                    val showHeaderAmbience = collection.type != BrowseType.PLAYLIST || playlistHeaderAmbience
+                    val coverPalette = if (showHeaderAmbience) rememberArtworkColors(coverUrl) else null
+                    val glowColor = coverPalette?.colors?.firstOrNull() ?: DesktopAccent
                     val artworkShape = RoundedCornerShape(10.dp)
                     val artwork: @Composable () -> Unit = {
                         Box(Modifier.size(artworkSize), contentAlignment = Alignment.Center) {
-                            // Soft color-matched radial aura kept slightly narrower than the 32.dp
-                            // page gutter on the left/top so it fades cleanly before the sidebar.
-                            Box(
-                                Modifier
-                                    .requiredSize(artworkSize + 56.dp)
-                                    .offset(y = 8.dp)
-                                    .background(
-                                        Brush.radialGradient(
-                                            0.0f to glowColor.copy(alpha = 0.28f),
-                                            0.62f to glowColor.copy(alpha = 0.10f),
-                                            1.0f to Color.Transparent,
+                            if (showHeaderAmbience) {
+                                // Soft color-matched radial aura kept slightly narrower than the 32.dp
+                                // page gutter on the left/top so it fades cleanly before the sidebar.
+                                Box(
+                                    Modifier
+                                        .requiredSize(artworkSize + 56.dp)
+                                        .offset(y = 8.dp)
+                                        .background(
+                                            Brush.radialGradient(
+                                                0.0f to glowColor.copy(alpha = 0.28f),
+                                                0.62f to glowColor.copy(alpha = 0.10f),
+                                                1.0f to Color.Transparent,
+                                            ),
                                         ),
-                                    ),
-                            )
-                            // Blurred artwork bleed: 0.95x recessed source shifted downward inside a
-                            // generous transparent canvas gives Apple Music's soft side/top fade and
-                            // richer downward spill without touching layer or gutter bounds.
-                            Box(
-                                Modifier
-                                    .requiredSize(artworkSize + 128.dp)
-                                    .offset(y = 10.dp)
-                                    .blur(24.dp, BlurredEdgeTreatment.Unbounded)
-                                    .graphicsLayer { alpha = 0.44f },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                DesktopArtwork(
-                                    coverUrl,
-                                    Modifier.size(artworkSize * 0.95f),
                                 )
+                                // Blurred artwork bleed remains opt-in for playlists and unchanged for albums.
+                                Box(
+                                    Modifier
+                                        .requiredSize(artworkSize + 128.dp)
+                                        .offset(y = 10.dp)
+                                        .blur(24.dp, BlurredEdgeTreatment.Unbounded)
+                                        .graphicsLayer { alpha = 0.44f },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    DesktopArtwork(
+                                        coverUrl,
+                                        Modifier.size(artworkSize * 0.95f),
+                                    )
+                                }
                             }
                             Box(
                                 Modifier
                                     .fillMaxSize()
                                     .shadow(
-                                        elevation = 20.dp,
+                                        elevation = if (showHeaderAmbience) 20.dp else 0.dp,
                                         shape = artworkShape,
                                         clip = false,
                                         ambientColor = glowColor.copy(alpha = 0.45f),
