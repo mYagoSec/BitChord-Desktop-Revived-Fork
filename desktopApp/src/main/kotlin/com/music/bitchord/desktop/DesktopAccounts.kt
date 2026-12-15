@@ -37,7 +37,47 @@ data class DesktopGoogleAccount(
     val activeProfileId: String? = null,
     /** The browser profile this session was taken from, as the path of its cookie store. */
     val sourceProfile: String? = null,
+    /** Opaque OpenID Connect subject used only for YouTube Data API authorization. */
+    val youtubeDataOidcSubject: String? = null,
 )
+
+/**
+ * Adds the verified YouTube Data API identity to the exact saved BitChord account that
+ * initiated OAuth. The target is found by its captured account ID and rechecked against its
+ * current email; a changed or removed account is never silently rebound.
+ */
+internal fun accountsWithYouTubeDataIdentity(
+    savedAccounts: List<DesktopGoogleAccount>,
+    targetAccountId: String,
+    expectedEmail: String,
+    identity: DesktopYouTubeDataAuth.Identity,
+): List<DesktopGoogleAccount>? {
+    val index = savedAccounts.indexOfFirst { it.accountId == targetAccountId }
+    if (index < 0) return null
+    val linked = savedAccounts[index].withVerifiedYouTubeDataIdentity(expectedEmail, identity)
+        ?: return null
+    return savedAccounts.toMutableList().also { it[index] = linked }
+}
+
+/** Pure validation keeps OAuth identity binding testable without touching local preferences. */
+internal fun DesktopGoogleAccount.withVerifiedYouTubeDataIdentity(
+    expectedEmail: String,
+    identity: DesktopYouTubeDataAuth.Identity,
+): DesktopGoogleAccount? {
+    val expected = expectedEmail.trim()
+    val storedEmail = email.trim()
+    val verifiedEmail = identity.email.trim()
+    val subject = identity.subject.trim()
+    if (expected.isBlank() || storedEmail.isBlank() || verifiedEmail.isBlank() || subject.isBlank()) return null
+    if (!identity.emailVerified) return null
+    if (!storedEmail.equals(expected, ignoreCase = true)) return null
+    if (!verifiedEmail.equals(expected, ignoreCase = true)) return null
+
+    val existingSubject = youtubeDataOidcSubject?.takeIf(String::isNotBlank)
+    if (existingSubject != null && existingSubject != subject) return null
+    return copy(youtubeDataOidcSubject = subject)
+}
+
 
 /** Every Google login this app is holding, and which channel it is acting as. */
 internal object DesktopAccounts {
@@ -131,6 +171,7 @@ internal object DesktopAccounts {
      * Android's equivalent guard is `loadChannels`, which re-detects profiles
      * and refreshes ids on every account load.
      */
+    @Synchronized
     private fun healedIdentity(
         account: DesktopGoogleAccount,
         profile: DesktopYouTubeProfile?,
@@ -206,6 +247,7 @@ internal object DesktopAccounts {
     }
 
     /** Notes where a renewal came from, so the next one starts there. */
+    @Synchronized
     private fun rememberSource(account: DesktopGoogleAccount, source: String) {
         if (account.sourceProfile == source) return
         write(accounts().map { if (it.accountId == account.accountId) it.copy(sourceProfile = source) else it })
@@ -227,6 +269,7 @@ internal object DesktopAccounts {
     }
 
     /** Saves a captured login and makes it the active one. */
+    @Synchronized
     fun save(
         cookie: String,
         scope: DesktopYouTubeAuth.Session,
@@ -265,6 +308,7 @@ internal object DesktopAccounts {
         val chosen = profiles.firstOrNull { it.pageId != null && it.pageId == scope.pageId }
             ?: profiles.firstOrNull { it.dataSyncId != null && it.dataSyncId == scope.dataSyncId }
             ?: profiles.first()
+        val previous = accounts().firstOrNull { it.accountId == accountId }
         val account = DesktopGoogleAccount(
             accountId = accountId,
             name = details?.name.orEmpty(),
@@ -272,12 +316,29 @@ internal object DesktopAccounts {
             avatar = details?.thumbnailUrl,
             profiles = profiles,
             activeProfileId = chosen.profileId,
-            sourceProfile = sourceProfile ?: accounts().firstOrNull { it.accountId == accountId }?.sourceProfile,
+            sourceProfile = sourceProfile ?: previous?.sourceProfile,
+            youtubeDataOidcSubject = previous?.youtubeDataOidcSubject,
         )
         writeCookie(accountId, cookie)
         write(accounts().filterNot { it.accountId == accountId } + account)
         select(accountId, chosen.profileId)
         return account
+    }
+
+    /**
+     * Persists a verified Data API identity on the account captured before OAuth started.
+     * It intentionally does not attach the grant to whichever account happens to be active now.
+     */
+    @Synchronized
+    fun bindYouTubeDataIdentity(
+        accountId: String,
+        expectedEmail: String,
+        identity: DesktopYouTubeDataAuth.Identity,
+    ): Boolean {
+        val updated = accountsWithYouTubeDataIdentity(accounts(), accountId, expectedEmail, identity)
+            ?: return false
+        write(updated)
+        return true
     }
 
     fun select(accountId: String, profileId: String?) {
@@ -286,6 +347,7 @@ internal object DesktopAccounts {
         applyActive()
     }
 
+    @Synchronized
     fun remove(accountId: String) {
         DesktopSecretStore.remove(attributesFor(accountId))
         persistence.saveString(cookieFallbackKey(accountId), "")
