@@ -9506,17 +9506,23 @@ private fun DesktopArtistLatestRelease(
             Box(
                 Modifier
                     .size(145.dp)
-                    .clip(shape)
-                    .background(DesktopGlass)
-                    .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), shape),
+                    .desktopCoverHover(hovered, shape),
             ) {
-                DesktopArtwork(
-                    release.thumbnailUrl,
-                    Modifier.fillMaxSize(),
-                    px = 320,
-                    hoverMode = ArtworkHoverMode.DARKEN_ONLY,
-                    hovered = hovered,
-                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .clip(shape)
+                        .background(DesktopGlass)
+                        .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), shape),
+                ) {
+                    DesktopArtwork(
+                        release.thumbnailUrl,
+                        Modifier.fillMaxSize(),
+                        px = 320,
+                        hoverMode = ArtworkHoverMode.DARKEN_ONLY,
+                        hovered = hovered,
+                    )
+                }
             }
             Column(Modifier.weight(1f).padding(start = 16.dp, end = 12.dp)) {
                 Regex("""\b(?:19|20)\d{2}\b""").find(release.subtitle)?.value?.let { year ->
@@ -9822,6 +9828,51 @@ private fun DesktopPlaylistDownloadsContent(
 /** The decode a tile's cover asks for — wide enough that even the widest column keeps its detail. */
 private const val TILE_ART_PX = 400
 
+/**
+ * A small lift and soft accent shadow for artwork covers. The content is clipped by
+ * the caller inside this outer layer, so the shadow can breathe beyond the artwork's
+ * rounded edges without changing the surrounding card's hit target.
+ */
+@Composable
+private fun Modifier.desktopCoverHover(
+    hovered: Boolean,
+    shape: RoundedCornerShape,
+): Modifier {
+    val lift by animateDpAsState(
+        targetValue = if (hovered) (-3).dp else 0.dp,
+        animationSpec = tween(durationMillis = 200),
+        label = "desktop-cover-lift",
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (hovered) 1.025f else 1f,
+        animationSpec = tween(durationMillis = 200),
+        label = "desktop-cover-scale",
+    )
+    val elevation by animateDpAsState(
+        targetValue = if (hovered) 13.dp else 0.dp,
+        animationSpec = tween(durationMillis = 200),
+        label = "desktop-cover-glow-elevation",
+    )
+    val glow by animateFloatAsState(
+        targetValue = if (hovered) 1f else 0f,
+        animationSpec = tween(durationMillis = 200),
+        label = "desktop-cover-glow-alpha",
+    )
+    return this
+        .graphicsLayer {
+            translationY = lift.toPx()
+            scaleX = scale
+            scaleY = scale
+        }
+        .shadow(
+            elevation = elevation,
+            shape = shape,
+            clip = false,
+            ambientColor = DesktopAccent.copy(alpha = 0.18f * glow),
+            spotColor = DesktopAccent.copy(alpha = 0.28f * glow),
+        )
+}
+
 /** The tile a downloaded collection stands on — a square cover carrying its state, opened by a click, kept by its menu. */
 @Composable
 private fun DesktopPlaylistDownloadTile(
@@ -9834,51 +9885,59 @@ private fun DesktopPlaylistDownloadTile(
 ) {
     val tileHoverInteraction = remember { MutableInteractionSource() }
     val tileHovered by tileHoverInteraction.collectIsHoveredAsState()
+    val coverShape = RoundedCornerShape(14.dp)
     Column(Modifier.fillMaxWidth().hoverable(tileHoverInteraction).desktopNoHoverClickable { onOpen() }) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp))) {
-            DesktopArtwork(
-                record.thumbnailUrl,
-                Modifier.matchParentSize(),
-                px = TILE_ART_PX,
-                hoverMode = ArtworkHoverMode.DARKEN_ONLY,
-                hovered = tileHovered,
-            )
-            // A short scrim along the foot of the cover — the bar and the badges
-            // read against busy artwork because of it.
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            0.62f to Color.Transparent,
-                            1f to Color.Black.copy(alpha = 0.42f),
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .desktopCoverHover(tileHovered, coverShape),
+        ) {
+            Box(Modifier.matchParentSize().clip(coverShape)) {
+                DesktopArtwork(
+                    record.thumbnailUrl,
+                    Modifier.matchParentSize(),
+                    px = TILE_ART_PX,
+                    hoverMode = ArtworkHoverMode.DARKEN_ONLY,
+                    hovered = tileHovered,
+                )
+                // A short scrim along the foot of the cover — the bar and the badges
+                // read against busy artwork because of it.
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.62f to Color.Transparent,
+                                1f to Color.Black.copy(alpha = 0.42f),
+                            ),
                         ),
-                    ),
-            )
-            if (progress.downloading) {
-                LinearProgressIndicator(
-                    progress = { progress.fraction },
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp),
-                    color = DesktopAccent,
-                    trackColor = DesktopForeground.copy(alpha = 0.2f),
+                )
+                if (progress.downloading) {
+                    LinearProgressIndicator(
+                        progress = { progress.fraction },
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp),
+                        color = DesktopAccent,
+                        trackColor = DesktopForeground.copy(alpha = 0.2f),
+                    )
+                }
+                when {
+                    progress.complete -> DesktopPlaylistDownloadTileBadge(
+                        DesktopIcons.Actions.Downloaded,
+                        "Available offline",
+                        DesktopAccent,
+                    )
+                    stale -> DesktopPlaylistDownloadTileBadge(
+                        DesktopIcons.Actions.Refresh,
+                        "Update available",
+                        DesktopSecondary,
+                    )
+                }
+                DesktopPlaylistDownloadMenuButton(
+                    onOpen, onUpdate, onRemove, modifier = Modifier.align(Alignment.TopEnd), visible = tileHovered,
                 )
             }
-            when {
-                progress.complete -> DesktopPlaylistDownloadTileBadge(
-                    DesktopIcons.Actions.Downloaded,
-                    "Available offline",
-                    DesktopAccent,
-                )
-                stale -> DesktopPlaylistDownloadTileBadge(
-                    DesktopIcons.Actions.Refresh,
-                    "Update available",
-                    DesktopSecondary,
-                )
-            }
-            DesktopPlaylistDownloadMenuButton(
-                onOpen, onUpdate, onRemove, modifier = Modifier.align(Alignment.TopEnd), visible = tileHovered,
-            )
         }
         Spacer(Modifier.height(8.dp))
         DesktopPlaylistDownloadLabels(record, progress, stale)
