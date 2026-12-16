@@ -11626,9 +11626,9 @@ private fun DesktopCollectionPage(
                     // Keep web-inspired proportions readable without assuming a screenshot scale.
                     // Move the actions below the header at narrow window widths.
                     val stacked = compactCollectionHeader && maxWidth < 520.dp
-                    val showPlaylistStatisticsBesideHeader =
+                    val showPlaylistStatisticsButton =
                         compactCollectionHeader && collection.type == BrowseType.PLAYLIST &&
-                            shouldShowDesktopPlaylistStatistics(maxWidth.value)
+                            songs.isNotEmpty() && shouldShowDesktopPlaylistStatistics(maxWidth.value)
                     val playlistStatisticsComplete = collection.continuation == null && !loadingMore
                     val artworkSize = when {
                         !compactCollectionHeader -> 286.dp
@@ -11959,6 +11959,12 @@ private fun DesktopCollectionPage(
                                         size = buttonSize,
                                     )
                                 }
+                                if (!reorderMode && showPlaylistStatisticsButton) {
+                                    DesktopPlaylistStatisticsPill(
+                                        songs = songs,
+                                        isComplete = playlistStatisticsComplete,
+                                    )
+                                }
                                 if (!reorderMode) Box {
                                     DesktopCircleButton(
                                         DesktopIcons.Actions.More,
@@ -12092,17 +12098,6 @@ private fun DesktopCollectionPage(
                                     }
                                     actions()
                                 }
-                            }
-                            if (showPlaylistStatisticsBesideHeader) {
-                                Spacer(Modifier.width(20.dp))
-                                DesktopPlaylistStatisticsSummary(
-                                    songs = songs,
-                                    isComplete = playlistStatisticsComplete,
-                                    modifier = Modifier
-                                        .width(190.dp)
-                                        .heightIn(min = artworkSize)
-                                        .padding(top = 12.dp),
-                                )
                             }
                         }
                     }

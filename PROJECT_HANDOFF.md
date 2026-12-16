@@ -1078,5 +1078,15 @@ The inventory above is based on the current source and stored defaults, not a cl
 - Added `DesktopGlobalScrollbarTest` coverage for real metric calculations, shorter-than-viewport content, invalid/unknown values, clamping, Long arithmetic, owner replacement, stale-owner disposal and owner cleanup.
 - Exact Windows Portable ZIP run [#49721507420](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49721507420) for `d2138fc...` completed with `success`. Windows desktop tests, portable build, Automix runtime/model verification, ZIP creation, real in-place updater validation and upload all passed. Artifact ID `16964996991`, size 279,635,980 bytes, SHA-256 `0e03b2ffabb4f1e8449b89920061998027cb92cbcbd3c09ead143a96903aad70`; expires `2026-12-23T05:01:00Z`. This remains a review/traceability artifact, not the final consolidated user build.
 - Manual validation is still needed in the installed Windows app: check the bar on list and grid pages, mouse-wheel and thumb drag, right-edge placement, side panel gutter, resizing, and confirm Collections keeps only its own scrollbar.
-- Next isolated task: refine Playlist Statistics in the collection header into the compact hoverable summary described by the user. Keep it independent from the validated global scrollbar.
+- Next isolated task: continue the playlist-header polish only after this compact-statistics change passes the exact Windows pipeline. Manual visual validation of the new global bar and stats tooltip remains pending in the user's Windows install.
 
+
+
+### Playlist Statistics — compact hoverable header pill (implementation sent to Windows CI, 2026-12-16)
+
+- Replaced the old 190 dp vertical statistics panel at the far end of the artwork/title row. It now appears as a compact horizontal pill in the right-hand action group, immediately after Search and before More, beside the existing playlist actions.
+- The pill displays loaded/total track count and duration at a glance. Hovering it opens a tooltip with tracks, unique tracks, artists, albums and duration; while continuation pages remain, the tooltip explicitly identifies loaded counts rather than implying the playlist is complete.
+- The figures are computed from the already-loaded song snapshot with lightweight set counting. This does not trigger duplicate detection or interfere with Start Mix, Shuffle, Search, More, Sort, Reorder, Download or playlist overflow actions.
+- The visibility threshold was reduced from 1,280 dp to 850 dp so the control appears in more desktop window sizes without crowding the left-side cover/title block. Albums and non-playlist collection headers do not show the stats pill.
+- Extended the lightweight header statistics with unique-track and album counts, and updated DesktopPlaylistStatisticsTest for those figures and the new width threshold.
+- Exact Windows desktop tests, portable build, Automix, ZIP and in-place updater validation are still required; no manual Windows visual test has been performed yet.

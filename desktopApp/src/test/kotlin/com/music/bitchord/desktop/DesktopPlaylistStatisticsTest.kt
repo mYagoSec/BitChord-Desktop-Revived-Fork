@@ -78,23 +78,27 @@ class DesktopPlaylistStatisticsTest {
             song(
                 "track-one",
                 "Artist A",
+                albumId = "album-a",
+                albumName = "Album A",
                 artistCredits = listOf(ArtistRef("Artist A"), ArtistRef("Artist B")),
             ).copy(durationText = "2:30"),
-            song("track-two", "artist a").copy(durationText = "3:15"),
+            song("track-two", "artist a", albumId = "album-b", albumName = "Album B").copy(durationText = "3:15"),
         )
 
         val result = buildDesktopPlaylistHeaderStatistics(songs)
 
         assertEquals(2, result.trackCount)
+        assertEquals(2, result.uniqueTrackCount)
         assertEquals(2, result.artistCount)
+        assertEquals(2, result.albumCount)
         assertEquals(345L, result.totalDurationSeconds)
     }
 
     @Test
     fun hidesPlaylistStatisticsUntilTheHeaderHasRoom() {
-        assertEquals(false, shouldShowDesktopPlaylistStatistics(1_279.9f))
+        assertEquals(false, shouldShowDesktopPlaylistStatistics(849.9f))
+        assertEquals(true, shouldShowDesktopPlaylistStatistics(850f))
         assertEquals(true, shouldShowDesktopPlaylistStatistics(1_280f))
-        assertEquals(true, shouldShowDesktopPlaylistStatistics(1_500f))
     }
 
     @Test
