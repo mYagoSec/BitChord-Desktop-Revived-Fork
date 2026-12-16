@@ -11795,14 +11795,24 @@ private fun DesktopCollectionPage(
                                         }
                                     } else {
                                         TextButton(
-                                            onClick = ::beginPlaylistReorder,
-                                            enabled = !reorderLoading && serverSortMode == PlaylistVideoOrder.MANUAL,
+                                            onClick = {
+                                                if (serverSortMode == PlaylistVideoOrder.MANUAL) {
+                                                    beginPlaylistReorder()
+                                                } else {
+                                                    // Reordering must use the server's Manual mode.
+                                                    // Open the existing sort menu so the user can make
+                                                    // that prerequisite explicit instead of leaving this
+                                                    // button disabled with no discoverable next step.
+                                                    sortMenuOpen = true
+                                                }
+                                            },
+                                            enabled = !reorderLoading && !reorderSaving,
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                         ) {
                                             Text(
                                                 when {
                                                     reorderLoading -> "Loading…"
-                                                    serverSortMode != PlaylistVideoOrder.MANUAL -> "Choose manual order first"
+                                                    serverSortMode != PlaylistVideoOrder.MANUAL -> "Choose manual order…"
                                                     else -> "Reorder"
                                                 },
                                                 color = DesktopSecondary,
