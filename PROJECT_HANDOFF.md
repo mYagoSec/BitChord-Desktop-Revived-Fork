@@ -790,3 +790,18 @@ The user tested the review ZIP from Windows CI run #49643960719 and reported the
 - Playlist manual drag is currently gated by server sort mode: the header Reorder button is disabled unless `serverSortMode == PlaylistVideoOrder.MANUAL`, and the text says "Choose manual order first". The adjacent Sort dropdown already offers "Manual playlist order", whose selection explicitly calls `onSetPlaylistVideoOrder(MANUAL)` and reloads the playlist. Once Manual is active, `beginPlaylistReorder` fetches a full entry-ID snapshot and the row drag gesture uses `detectDragGestures`. The user's inability to drag may be because the prerequisite is hidden/unclear; make it a clear, actionable step (not a silent reorder), and then separately verify the drag interaction still works after entry.
 - The side panel itself is `SIDE_PANEL_WIDTH = 360.dp`; it expands/shrinks with animation. The parent `DesktopPageWithSidePanel` measures the animated width, so normal page content can reserve exactly the panel width. Home's deliberate overlay exception is the identified bug to remove.
 
+
+
+### Hover Play overlay fix fully validated; updated review ZIP available (2026-12-16)
+
+- Exact app commit `57fb836ce02245ac23f9b5cdc739eb796288ed19` passed on retry attempt 2 of [Windows CI #49682179464](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49682179464). All steps passed: Windows desktop tests, portable app build, Automix native runtime / model-package checks, portable ZIP packaging, in-place updater helper, artifact upload.
+- Attempt 1 had one unrelated timing-sensitive audio test failure; attempt 2 passed the full test suite. No playback-engine or test code was altered.
+- Updated review artifact: `16948312962`, `BitChord-Custom-Portable-dev-test`, 279,577,549 bytes; SHA-256 `95f226c9b50c38e1887d59ac5d35033eba0ea0c7bbb25d130d5588e2a1632efb`; expires `2026-12-23T00:42:05Z`.
+- This review ZIP contains the three-site artwork-local hover correction on top of the prior validated sidebar/filter/ownership work. It is still a review build, not final stable.
+
+### Next isolated app feature — real search pagination
+
+- Use `YtMusicRepository.SearchPage` and `DesktopSearchClient.searchPage/searchContinuation` through `DesktopMusicSources` (`DesktopSourceRegistry`) rather than the current list-only compatibility search.
+- Extend `DesktopSearchSession` with continuation, load-more in-flight/error state, repeated-token/cycle protection, stale generation/query/filter guards, and de-duplication across pages. Make failure retry explicit.
+- In `SearchScreen`, add a final lazy-list sentinel so a filtered Artists/Albums/Playlists grid (currently one large LazyColumn item) does not trigger page loading immediately. Add an inline Retry row on continuation failure. Preserve existing Android/other callsites with default parameters.
+- Verify ALL, Songs, Videos, Albums, Artists and Playlists. More stays a section of ALL, not a new filter. Keep infinite scroll bounded by the source continuation, never a fabricated fixed count.
