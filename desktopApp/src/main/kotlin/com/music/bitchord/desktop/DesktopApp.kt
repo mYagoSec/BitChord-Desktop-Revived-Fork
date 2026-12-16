@@ -10978,6 +10978,13 @@ private fun DesktopCollectionPage(
     var reorderError by remember(collection.browseId) { mutableStateOf<String?>(null) }
     val songs = reorderSongs ?: collection.songs
     var playlistArtworkDialogOpen by remember(collection.browseId) { mutableStateOf(false) }
+    // Long provider descriptions start compact, but can be expanded without navigating away.
+    var descriptionExpanded by remember(collection.browseId, collection.description) {
+        mutableStateOf(false)
+    }
+    var descriptionHasOverflow by remember(collection.browseId, collection.description) {
+        mutableStateOf(false)
+    }
     val selectedTracks = DesktopSongSelection.selectedSongs
     val playableSelectedTracks = selectedTracks.filter(Song::isAvailable)
     LaunchedEffect(collection.browseId, collection.songs, collection.continuation, loadingMore) {
@@ -12216,16 +12223,44 @@ private fun DesktopCollectionPage(
                     val description = collection.description?.trim()?.takeIf { it.isNotBlank() }
                     val blurb: @Composable () -> Unit = {
                         if (compactCollectionHeader && description != null) {
-                            Text(
-                                description,
-                                color = DesktopForeground.copy(alpha = 0.84f),
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 13.sp,
-                                    lineHeight = 18.sp,
-                                ),
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    description,
+                                    color = DesktopForeground.copy(alpha = 0.84f),
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontSize = 13.sp,
+                                        lineHeight = 18.sp,
+                                    ),
+                                    maxLines = if (descriptionExpanded) Int.MAX_VALUE else 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    onTextLayout = { layout ->
+                                        // Keep the collapsed overflow measurement while expanded so
+                                        // the "Show less" affordance remains visible.
+                                        if (!descriptionExpanded) {
+                                            descriptionHasOverflow = layout.hasVisualOverflow
+                                        }
+                                    },
+                                )
+                                if (descriptionHasOverflow || descriptionExpanded) {
+                                    TextButton(
+                                        onClick = { descriptionExpanded = !descriptionExpanded },
+                                        contentPadding = PaddingValues(
+                                            horizontal = 0.dp,
+                                            vertical = 0.dp,
+                                        ),
+                                    ) {
+                                        Text(
+                                            if (descriptionExpanded) {
+                                                DesktopStrings["show_less", "Show less"]
+                                            } else {
+                                                DesktopStrings["read_more", "Read more"]
+                                            },
+                                            color = DesktopAccent,
+                                            style = MaterialTheme.typography.labelLarge,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                     // Keep the original Shuffle / Search / More handlers and menu anchor.
