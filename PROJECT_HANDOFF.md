@@ -834,3 +834,17 @@ The user tested the review ZIP from Windows CI run #49643960719 and reported the
 - Each suggestion row can be played, or added directly to the exact open playlist through `addToAccountPlaylistWithHistory(..., requireVerifiedAdd = true)`. The UI tracks an in-flight add and shows an inline error. The callback rechecks the open playlist's browse ID and ownership before writing. Existing add-history verification and undo logic are reused.
 - Added tests in `DesktopCollectionSuggestionsTest.kt` for duplicates/existing tracks, non-owned/non-YouTube collections, and invalid/video suggestions.
 - No fabricated recommendation fallback: when YouTube Music supplies no Suggestions shelf, the section stays absent.
+
+
+### Native playlist suggestions — all Windows CI steps passed; review ZIP published (2026-12-16)
+
+- App commit `9cf66a2b02496ce229896cf29643a7821edc2c83` passed exact Windows CI [#49689610506](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49689610506), including Windows desktop tests, portable app build, Automix native runtime/model packaging check, ZIP creation, real ZIP in-place updater test and artifact upload. Run conclusion `success`.
+- Review artifact: `16951535271`, `BitChord-Custom-Portable-dev-test`, 279,621,420 bytes, SHA-256 `50e3cbde85cb17caa0318d727bf48763f8493e71df23b062f9439685cf70176d`, expires `2026-12-23T01:17:44Z`.
+- The native YouTube Music suggestions shelf now reaches the desktop collection model and is displayed at the end of fully loaded, positively owned YouTube playlists; suggestions already in the playlist, duplicate IDs, invalid IDs and music-video rows are excluded. Each row plays and adds directly to the exact current playlist through the verified add/history/Undo path. The UI does not invent suggestions if YouTube returns none.
+- Automated unit tests cover duplicate/existing tracks, ownership/type restrictions, and invalid/video rows. Real authenticated provider-side availability and manual Windows visual behavior still need user validation; not all playlists necessarily expose a Suggestions shelf.
+
+### Manual playlist reorder — discoverability root cause and focused follow-up (2026-12-16)
+
+- The row-level manual drag implementation already exists and uses stable playlist entry `setVideoId` values. The user's reported inability to start reorder has a confirmed UI cause: the header Reorder button is disabled unless `serverSortMode == PlaylistVideoOrder.MANUAL`, and the disabled text says "Choose manual order first".
+- The existing adjacent Sort dropdown already includes the explicit `Manual playlist order` option and applies it through the server-side `setOpenPlaylistVideoOrder(MANUAL)` request, which reloads the collection on success. Preserve this server-side requirement and the stable-entry/conflict safety.
+- Next isolated change: make the disabled Reorder button actionable when the server mode is not Manual. Clicking it should open the existing Sort dropdown (rather than silently changing server sort), and its label should clearly explain `Choose manual order`; after the user selects `Manual playlist order` and the refreshed collection reports Manual, the same button becomes `Reorder` and calls the existing full-entry snapshot/reorder flow. Keep it disabled only while its own loading/saving work is active. No drag algorithm changes unless manual Windows testing demonstrates another defect.
