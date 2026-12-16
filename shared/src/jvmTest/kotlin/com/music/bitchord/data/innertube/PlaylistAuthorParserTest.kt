@@ -8,7 +8,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PlaylistAuthorParserTest {
-    private fun response(facepile: String = "") = Json.parseToJsonElement(
+    private fun response(facepile: String = """"facepile": {}""") = Json.parseToJsonElement(
         """
         {
           "header": {
