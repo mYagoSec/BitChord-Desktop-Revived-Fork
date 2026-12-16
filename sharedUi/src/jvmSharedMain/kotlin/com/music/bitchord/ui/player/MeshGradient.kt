@@ -124,6 +124,8 @@ fun MeshGradientBackground(
     paused: Boolean = false,
     /** Normalized orbit radius; animates when changed so enabling slow motion never jumps. */
     driftAmplitude: Float = 0.16f,
+    /** Optional cadence for slow full-screen ambience; null preserves frame-clock animation. */
+    continuousFrameIntervalMillis: Int? = null,
 
 ) {
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
@@ -150,10 +152,21 @@ fun MeshGradientBackground(
     // Read in the draw lambda, not here: an Animatable read during draw
     // invalidates only the drawing, leaving composition out of the loop.
     val phase = remember { Animatable(0f) }
-    LaunchedEffect(trackKey, reduceAnimation, continuous, animated, paused) {
+    LaunchedEffect(trackKey, reduceAnimation, continuous, animated, paused, continuousFrameIntervalMillis) {
         when {
             !animated || reduceAnimation -> phase.snapTo(0f)
             paused -> Unit
+            continuous && continuousFrameIntervalMillis != null -> {
+                // A full turn remains four driftMillis long, but large blurred
+                // full-screen surfaces can use a lower, explicit update cadence.
+                val interval = continuousFrameIntervalMillis.coerceIn(16, 100)
+                val duration = (driftMillis.toLong() * 4L).coerceAtLeast(interval.toLong())
+                val step = (2 * PI).toFloat() * interval.toFloat() / duration.toFloat()
+                while (isActive) {
+                    delay(interval.toLong())
+                    phase.snapTo(phase.value + step)
+                }
+            }
             // A full turn at a time, restarted rather than looped with an
             // infinite spec: the blobs' speeds are irrational multiples of each
             // other, so the pattern never repeats, and a linear phase keeps the
