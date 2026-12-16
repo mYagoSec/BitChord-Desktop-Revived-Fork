@@ -530,7 +530,7 @@ private const val PLAYER_DECK_FADE_IN_MS = 700
 /** Shared top-only scrim transition for the Canvas lower deck. */
 private const val SPOTIFY_DECK_TOP_FADE_FRACTION = 0.28f
 
-private const val CONTINUOUS_LEGACY_MESH_DRIFT_MILLIS = 30_000
+internal const val CONTINUOUS_LEGACY_MESH_DRIFT_MILLIS = 30_000
 internal const val CONTINUOUS_LEGACY_MESH_DRIFT_AMPLITUDE = 0.045f
 internal const val CONTINUOUS_LEGACY_MESH_FRAME_INTERVAL_MILLIS = 40
 
