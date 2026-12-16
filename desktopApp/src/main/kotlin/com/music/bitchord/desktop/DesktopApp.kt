@@ -1442,6 +1442,18 @@ internal fun BitChordDesktopApp(
      * artist's page opens — rather than leaving the click with nothing to show until YouTube answers.
      * [fallback] is what the card that was clicked already knew.
      */
+    fun reloadOpenedCollection() {
+        val current = openedCollection ?: return
+        collectionError = null
+        collectionLoadingMore = false
+        openedCollection = current.copy(
+            songs = emptyList(),
+            continuation = null,
+            loading = true,
+        )
+        collectionReloads++
+    }
+
     fun openCollection(browseId: String, fallback: BrowseItem? = null) {
         openedBrowse = null
         val current = openedCollection
@@ -6832,6 +6844,8 @@ internal fun BitChordDesktopApp(
                             activeAccount = activeAccount,
                             loadingMore = collectionLoadingMore,
                             onLoadMore = ::loadMoreCollectionSongs,
+                            onPlaylistArtworkChanged = ::reloadOpenedCollection,
+                            onOpenIntegrations = { openSettingsPage(DesktopSettingsPage.INTEGRATIONS) },
                             onRename = { overlays.rename = true }.takeIf { openedCollection?.owned == true },
                             onShare = openedCollection
                                 ?.takeIf { it.type == BrowseType.ALBUM || it.type == BrowseType.PLAYLIST }
@@ -10772,6 +10786,8 @@ private fun DesktopCollectionPage(
     onRemovePlaylistDownload: (() -> Unit)? = null,
     contentPadding: PaddingValues,
     onContextMenu: ((Song) -> Unit)? = null,
+    onPlaylistArtworkChanged: () -> Unit,
+    onOpenIntegrations: () -> Unit,
 ) {
     var reorderMode by remember(collection.browseId) { mutableStateOf(false) }
     var reorderLoading by remember(collection.browseId) { mutableStateOf(false) }
@@ -10780,6 +10796,7 @@ private fun DesktopCollectionPage(
     var originalReorderIds by remember(collection.browseId) { mutableStateOf<List<String>?>(null) }
     var reorderError by remember(collection.browseId) { mutableStateOf<String?>(null) }
     val songs = reorderSongs ?: collection.songs
+    var playlistArtworkDialogOpen by remember(collection.browseId) { mutableStateOf(false) }
     val selectedTracks = DesktopSongSelection.selectedSongs
     val playableSelectedTracks = selectedTracks.filter(Song::isAvailable)
     LaunchedEffect(collection.browseId, collection.songs, collection.continuation, loadingMore) {
@@ -12013,6 +12030,20 @@ private fun DesktopCollectionPage(
                                         }
                                     }
                                 }
+                                if (
+                                    !reorderMode &&
+                                    collection.type == BrowseType.PLAYLIST &&
+                                    collection.owned == true &&
+                                    collection.browseId.startsWith("VL") &&
+                                    collection.playlistId.isNotBlank()
+                                ) {
+                                    DesktopCircleButton(
+                                        DesktopIcons.Actions.Edit,
+                                        "Change playlist artwork",
+                                        onClick = { playlistArtworkDialogOpen = true },
+                                        size = buttonSize,
+                                    )
+                                }
                                 if (!reorderMode) {
                                     DesktopCircleButton(
                                         if (searching) DesktopIcons.Actions.Close else BitChordIcons.Search,
@@ -12664,6 +12695,18 @@ private fun DesktopCollectionPage(
             unavailableTrack = target,
             onDismissRequest = { replacementTarget = null },
             onReplace = { candidate -> replaceUnavailableTrack(target, candidate) },
+        )
+    }
+    if (playlistArtworkDialogOpen) {
+        DesktopPlaylistArtworkDialog(
+            collection = collection,
+            account = activeAccount,
+            onDismiss = { playlistArtworkDialogOpen = false },
+            onOpenIntegrations = onOpenIntegrations,
+            onUploaded = {
+                playlistArtworkDialogOpen = false
+                onPlaylistArtworkChanged()
+            },
         )
     }
 }
