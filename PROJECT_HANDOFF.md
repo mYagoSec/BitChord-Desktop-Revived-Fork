@@ -805,3 +805,15 @@ The user tested the review ZIP from Windows CI run #49643960719 and reported the
 - Extend `DesktopSearchSession` with continuation, load-more in-flight/error state, repeated-token/cycle protection, stale generation/query/filter guards, and de-duplication across pages. Make failure retry explicit.
 - In `SearchScreen`, add a final lazy-list sentinel so a filtered Artists/Albums/Playlists grid (currently one large LazyColumn item) does not trigger page loading immediately. Add an inline Retry row on continuation failure. Preserve existing Android/other callsites with default parameters.
 - Verify ALL, Songs, Videos, Albums, Artists and Playlists. More stays a section of ALL, not a new filter. Keep infinite scroll bounded by the source continuation, never a fabricated fixed count.
+
+
+### Search continuation / infinite scroll — app commit sent to Windows CI (2026-12-16)
+
+- App commit: `9a3533da62e16ad8bd21d6b50d0c5b433de53fce`, message `feat(search): load results with continuation and retry`.
+- Exact Windows CI run: [#49686876031](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49686876031), exact head `9a3533da62e16ad8bd21d6b50d0c5b433de53fce`; initial status `in_progress`.
+- Files changed: `DesktopSearchSession.kt`, `DesktopSearchClient.kt`, `DesktopApp.kt`, shared UI `SearchScreen.kt`, and `DesktopSearchSessionTest.kt`.
+- Desktop first-page search now calls `searchPage` and retains its continuation. Later pages call `searchContinuation` with the same active filter. Quick Search and other first-page-only callers keep their existing list-only method.
+- Session adds generation/query/filter-scoped continuation requests, duplicate identities across page boundaries (TopTrack and Track share a video ID; Browse uses browse ID), repeated/cyclic-token termination, in-flight guard, and an explicit retry state that prevents automatic retry loops.
+- Search screen receives actual `loadingMore/hasMore/error/retry` state, draws loading skeletons, a final sentinel and an inline Try again row. The sentinel waits for the final LazyColumn item so filtered Artists/Albums/Playlists grids (a single large list item) do not fetch every page immediately.
+- Four tests cover append/dedupe/token advance, repeated-token termination, stale continuation after query edit, and explicit retry after failure.
+- Do not stack another application-code change until #49686876031 passes or its exact failing tests are diagnosed.
