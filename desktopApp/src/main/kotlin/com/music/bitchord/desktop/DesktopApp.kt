@@ -5297,7 +5297,6 @@ internal fun BitChordDesktopApp(
                 },
                 onSidebarDrawerOpenChange = { sidebarDrawerOpen = it },
                 hasFloatingPlayer = !oldTopPlayerEnabled,
-                homePanelGlass = homePanelUsesGlass,
                 fullBleedTop = artistPageVisible,
                 menuPortal = menuPortal,
                 onMenuClosed = { runCatching { shortcutRootFocusRequester.requestFocus() } },
@@ -5686,7 +5685,7 @@ internal fun BitChordDesktopApp(
                     val current = selectedSong
                     DesktopSidePanelColumn(
                         panel = overlays.sidePanel,
-                        blurBackground = homePanelGlass,
+                        blurBackground = homePanelUsesGlass,
                         onClose = { overlays.sidePanel = null },
                     ) { which ->
                         if (current == null) {
@@ -8566,7 +8565,6 @@ internal fun DesktopSearchField(
 internal fun DesktopFrame(
     containerColor: Color,
     hasFloatingPlayer: Boolean,
-    homePanelGlass: Boolean,
     fullBleedTop: Boolean = false,
     menuPortal: DesktopMenuPortalState,
     onMenuClosed: () -> Unit,
