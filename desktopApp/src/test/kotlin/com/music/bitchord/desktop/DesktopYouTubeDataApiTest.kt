@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -16,6 +17,87 @@ import java.util.concurrent.Executors
 import javax.imageio.ImageIO
 
 class DesktopYouTubeDataApiTest {
+
+    @Test
+    fun readsOnlyRecognizedPrivacyStatusesForTheExactPlaylistId() = withServer { server ->
+        val api = server.api()
+        val cases = listOf(
+            "private" to DesktopYouTubeDataApi.PlaylistPrivacyStatus.PRIVATE,
+            "unlisted" to DesktopYouTubeDataApi.PlaylistPrivacyStatus.UNLISTED,
+            "public" to DesktopYouTubeDataApi.PlaylistPrivacyStatus.PUBLIC,
+        )
+
+        cases.forEach { (value, expected) ->
+            server.privacyStatus = value
+            assertEquals(expected, runBlocking {
+                api.getPlaylistPrivacyStatus("access-token", "playlist-1")
+            })
+        }
+
+        assertEquals(3, server.privacyLookupCalls)
+        assertEquals(
+            listOf("Bearer access-token", "Bearer access-token", "Bearer access-token"),
+            server.privacyAuthorizationHeaders,
+        )
+        server.privacyQueries.forEach { query ->
+            assertTrue(query.contains("part=status"))
+            assertTrue(query.contains("id=playlist-1"))
+            assertTrue(query.contains("maxResults=1"))
+        }
+    }
+
+    @Test
+    fun returnsUnknownForMissingOrMismatchedPlaylistItems() = withServer { server ->
+        val api = server.api()
+        server.includePrivacyItem = false
+        assertNull(runBlocking { api.getPlaylistPrivacyStatus("access-token", "playlist-1") })
+
+        server.includePrivacyItem = true
+        server.privacyResponseId = "another-playlist"
+        assertNull(runBlocking { api.getPlaylistPrivacyStatus("access-token", "playlist-1") })
+
+        assertEquals(2, server.privacyLookupCalls)
+    }
+
+    @Test
+    fun returnsUnknownForMissingOrUnrecognizedPrivacyStatus() = withServer { server ->
+        val api = server.api()
+        server.includePrivacyStatus = false
+        assertNull(runBlocking { api.getPlaylistPrivacyStatus("access-token", "playlist-1") })
+
+        server.includePrivacyStatus = true
+        server.privacyStatus = "processing"
+        assertNull(runBlocking { api.getPlaylistPrivacyStatus("access-token", "playlist-1") })
+
+        assertEquals(2, server.privacyLookupCalls)
+    }
+
+    @Test
+    fun propagatesForbiddenPrivatePlaylistResponseInsteadOfInventingAStatus() = withServer { server ->
+        server.privacyHttpStatus = 403
+        try {
+            runBlocking { server.api().getPlaylistPrivacyStatus("access-token", "playlist-1") }
+            fail("Expected the Data API permission failure to be preserved")
+        } catch (expected: DesktopYouTubeDataApi.ApiException) {
+            assertEquals(403, expected.statusCode)
+        }
+        assertEquals(1, server.privacyLookupCalls)
+    }
+
+    @Test
+    fun rejectsBlankPrivacyLookupArgumentsBeforeMakingARequest() = withServer { server ->
+        try {
+            runBlocking { server.api().getPlaylistPrivacyStatus(" ", "playlist-1") }
+            fail("Expected a blank access token to be rejected")
+        } catch (_: IllegalArgumentException) {
+        }
+        try {
+            runBlocking { server.api().getPlaylistPrivacyStatus("access-token", "  ") }
+            fail("Expected a blank playlist ID to be rejected")
+        } catch (_: IllegalArgumentException) {
+        }
+        assertEquals(0, server.privacyLookupCalls)
+    }
 
     @Test
     fun uploadsNewHeroImageOnlyAfterVerifyingPlaylistOwner() = withServer { server ->
@@ -247,11 +329,19 @@ class DesktopYouTubeDataApiTest {
         var conflictOnNextInsert = false
         var channelListCalls = 0
         var playlistLookupCalls = 0
+        var privacyLookupCalls = 0
         var imageListCalls = 0
         val ownedChannelIds = mutableListOf("channel-owned")
         var paginateChannels = false
         var repeatChannelPageToken = false
+        var privacyStatus = "private"
+        var privacyResponseId = "playlist-1"
+        var includePrivacyItem = true
+        var includePrivacyStatus = true
+        var privacyHttpStatus = 200
         val channelQueries = mutableListOf<String>()
+        val privacyQueries = mutableListOf<String>()
+        val privacyAuthorizationHeaders = mutableListOf<String>()
         val uploads = mutableListOf<Upload>()
 
         fun api() = DesktopYouTubeDataApi(
@@ -315,12 +405,35 @@ class DesktopYouTubeDataApiTest {
                     }
                 }
                 path == "/youtube/v3/playlists" -> {
-                    playlistLookupCalls += 1
-                    respond(
-                        exchange,
-                        200,
-                        """{"items":[{"id":"playlist-1","snippet":{"channelId":"$playlistChannelId"}}]}""",
-                    )
+                    if (query.contains("part=status")) {
+                        privacyLookupCalls += 1
+                        privacyQueries += query
+                        privacyAuthorizationHeaders += exchange.requestHeaders.getFirst("Authorization").orEmpty()
+                        val status = if (includePrivacyStatus) {
+                            ",\"status\":{\"privacyStatus\":\"$privacyStatus\"}"
+                        } else {
+                            ""
+                        }
+                        val item = "{\"id\":\"$privacyResponseId\"$status}"
+                        val items = if (includePrivacyItem) item else ""
+                        val body = """{"items":[$items]}"""
+                        if (privacyHttpStatus == 200) {
+                            respond(exchange, 200, body)
+                        } else {
+                            respond(
+                                exchange,
+                                privacyHttpStatus,
+                                """{"error":{"code":403,"message":"Forbidden","errors":[{"reason":"forbidden"}]}}""",
+                            )
+                        }
+                    } else {
+                        playlistLookupCalls += 1
+                        respond(
+                            exchange,
+                            200,
+                            """{"items":[{"id":"playlist-1","snippet":{"channelId":"$playlistChannelId"}}]}""",
+                        )
+                    }
                 }
                 path == "/youtube/v3/playlistImages" -> {
                     imageListCalls += 1

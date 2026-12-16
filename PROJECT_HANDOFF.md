@@ -939,7 +939,7 @@ The user tested the review ZIP from Windows CI run #49643960719 and reported the
 - Google states an unauthenticated API-key request can retrieve public and unlisted playlists by ID, while private playlist retrieval requires OAuth 2.0. `playlists.list` accepts the `youtube.force-ssl` scope already requested by `DesktopYouTubeDataAuth` (`YOUTUBE_DATA_SCOPE`); see https://developers.google.com/youtube/data/guides/authentication.
 - `DesktopYouTubeDataAuth.authorize(subject)` uses a verified Google OIDC subject to select the token cache. Reuse only the active account's verified subject/token; do not use email, Innertube cookies, `owned`, or saved-library state as proof of privacy.
 - Only show a badge when the Data API returns a recognized `status.privacyStatus` for the requested playlist. If the OAuth account cannot read it, the API omits the ID, authorization is unavailable, or the response has no status, keep privacy unknown and show no fabricated badge.
-- No privacy-status code has been implemented yet. First wire a read-only, account-scoped lookup with focused tests for public/unlisted/private, omitted playlist, unauthorized/private failure, malformed status and account switching; then integrate the result into the left header metadata.
+- Added the read-only DesktopYouTubeDataApi.getPlaylistPrivacyStatus(accessToken, playlistId) data method and local HTTP-server tests for private, unlisted, public, missing/mismatched items, missing/unknown status, blank arguments, bearer authorization and HTTP 403 propagation. Unknown or mismatched responses return null; API permission failures remain explicit exceptions. This commit does not yet wire the active account token or show a badge in the header.
 ### User-facing settings inventory and defaults (source-audited, 2026-12-16)
 
 **Settings → Appearance**
@@ -1100,3 +1100,12 @@ The inventory above is based on the current source and stored defaults, not a cl
 - Exact Windows Portable ZIP run [#49723944419](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49723944419) completed with `success` across all 16 workflow steps. Windows tests passed, followed by portable build, Automix runtime/model verification, ZIP creation, real in-place updater validation and upload. Artifact ID `16966182436`, size 279,636,494 bytes, SHA-256 `e08c36d1914a87f722a8f0b1cc45fc24dd641a8193dc4fb78caf0f4e9abeda06`, expires `2026-12-23T05:21:32Z`.
 - Manual visual validation remains pending in the user's installed Windows app: verify pill placement after Search/before More, hover tooltip, partial-loading labels, behavior around the 850 dp threshold, and that Shuffle/Start Mix/Search/More/Sort/Reorder/Download still work normally.
 - Next isolated playlist-header task: finish the left-side information hierarchy (cover, title, privacy indicator, Playlist/year/song-count metadata) and resolve privacy status from a verified source. Do not infer privacy from playlist ownership or saved-library state.
+
+
+### Playlist privacy — read-only Data API endpoint and focused tests added (2026-12-16)
+
+- Added the read-only DesktopYouTubeDataApi.getPlaylistPrivacyStatus(accessToken, playlistId) method using playlists.list(part=status,id,maxResults=1) with the caller-provided bearer token.
+- The parser accepts only the exact returned playlist ID and the three recognized values private, unlisted and public. Missing or mismatched playlist rows, omitted status fields and unknown enum values produce null, not a guessed badge. HTTP/API failures such as 403 remain exceptions so the UI can keep the value unknown.
+- Added local HTTP-server coverage for all three values, missing/mismatched playlist items, missing/unrecognized status, blank credentials/ID, bearer authorization and permission-failure propagation.
+- This commit is data-layer only. It does not add OAuth consent, retrieve tokens by email, infer privacy from ownership/saved state, or change collection-header UI. Next isolated step after this exact-head Windows CI is green: reuse only the existing active account's verified youtubeDataOidcSubject via DesktopYouTubeDataAuth.authorize; NeedsConsent/failure remains unknown with no badge, then display only a confirmed value in the left header.
+- Exact Windows desktop tests, portable build, Automix, ZIP and real in-place updater validation are required for this commit.
