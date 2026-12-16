@@ -3278,12 +3278,6 @@ internal fun BitChordDesktopApp(
         DesktopImageLoader.trimMemory()
     }
 
-    /**
-     * The "…" menu for one row, wherever it is drawn.
-     *
-     * Built once so a row on Downloads or Local Music offers what the player's own "…" offers —
-     * Android opens the same `SongActionsSheet` from every one of them.
-     */
     /** Opens a public YouTube channel page from a playlist's verified creator identity. */
     fun openPlaylistAuthor(browseId: String, name: String, avatarUrl: String?) {
         if (browseId.isBlank()) return
@@ -3306,6 +3300,12 @@ internal fun BitChordDesktopApp(
         DesktopImageLoader.trimMemory()
     }
 
+    /**
+     * The "…" menu for one row, wherever it is drawn.
+     *
+     * Built once so a row on Downloads or Local Music offers what the player's own "…" offers —
+     * Android opens the same `SongActionsSheet` from every one of them.
+     */
     fun removeHistorySong(song: Song) {
         scope.launch {
             val token = song.feedbackToken
@@ -11544,8 +11544,10 @@ private fun DesktopCollectionPage(
             !it.matches(Regex("[0-9,.]+\\s*(?:songs?|tracks?)", RegexOption.IGNORE_CASE))
     }.orEmpty()
     val activePlaylistProfile = remember(activeAccount?.accountId, activeAccount?.activeProfileId, activeAccount?.profiles) {
-        activeAccount?.profiles?.firstOrNull { it.profileId == activeAccount.activeProfileId }
-            ?: activeAccount?.profiles?.firstOrNull()
+        activeAccount?.let { account ->
+            account.profiles.firstOrNull { it.profileId == account.activeProfileId }
+                ?: account.profiles.firstOrNull()
+        }
     }
     val matchingActiveProfileAuthor = collection.authorName?.equals(
         activePlaylistProfile?.name,
