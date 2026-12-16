@@ -896,3 +896,11 @@ The user tested the review ZIP from Windows CI run #49643960719 and reported the
 - Changed only `DesktopAppleArtistArt.kt`, `DesktopApp.kt`, `DesktopAppleArtistArtTest.kt` and `DesktopArtistBannerParityTest.kt`.
 - Manual Windows visual review is still needed for both an artist with a genuine wide still and a portrait-only artist. Do not claim every artist has a banner; Apple/YouTube metadata may only expose a portrait for some artists.
 - Next after exact CI green: continue the accepted UX backlog in isolated commits: (1) Home/other-page Now Playing panel reflow and global scrollbar; (2) responsive useful playlist stats and header ambience from the Glossy reference; (3) optional slow living motion for expanded-player backdrop; (4) verify artwork loading/latency and measure performance; (5) fix Fans also like navigation; (6) settings inventory and final integrated Windows validation. The native playlist suggestions and actionable manual-order prerequisite are already implemented/CI-green per the entries above.
+
+
+### Similar-artists / Fans also like navigation regression — exact root cause (2026-12-16)
+
+- Reproduced the state transition from source. When a shelf has no remote `moreBrowseId`, `openShelfDestination` clears `openedArtist`, `openedCollection` and `openedBrowse`, then stores the selected shelf in `openedLocalShelf` and shows `DesktopShelfBrowsePage`.
+- The top-level page precedence renders `(openedBrowse != null || openedLocalShelf != null)` before the main destination switch. Therefore the local shelf remains in front of Home/Search/etc. until another navigation path clears it.
+- `selectDestination(next)` currently clears `openedArtist`, `openedCollection` and `openedBrowse`, but omits `openedLocalShelf = null`. `openArtist` does clear `openedLocalShelf`, which matches the user's observation that opening another artist happened to unstick the primary navigation.
+- Exact next fix after the currently running artist-hero CI: add `openedLocalShelf = null` beside the other transient page resets in `selectDestination`. Keep a focused isolated app commit and run full Windows CI. No broader navigation rewrite is needed unless manual reproduction still fails.
