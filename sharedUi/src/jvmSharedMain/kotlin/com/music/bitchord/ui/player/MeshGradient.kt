@@ -5,6 +5,7 @@ import kotlinx.coroutines.delay
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -81,6 +82,8 @@ fun MeshGradientBackground(
     modifier: Modifier = Modifier,
     trackKey: Any? = null,
     driftMillis: Int = 8_000,
+    /** Normalized orbit radius; animates when changed so turning the option on never jumps. */
+    driftAmplitude: Float = 0.16f,
     /**
      * Keep the blobs orbiting instead of letting them settle.
      *
@@ -132,6 +135,13 @@ fun MeshGradientBackground(
     // Each colour slot crossfades independently when the track (palette) changes,
     // unless "reduce animation" is on, in which case colours snap straight to target.
     val colorSpec: AnimationSpec<Color> = if (reduceAnimation || !animated) snap() else tween(1400)
+    val amplitudeSpec: AnimationSpec<Float> =
+        if (reduceAnimation || !animated) snap() else tween(900, easing = FastOutSlowInEasing)
+    val orbitAmplitude by animateFloatAsState(
+        targetValue = driftAmplitude.coerceIn(0f, 0.24f),
+        animationSpec = amplitudeSpec,
+        label = "meshOrbitAmplitude",
+    )
     val animatedColors = tuned.mapIndexed { index, color ->
         animateColorAsState(color, colorSpec, label = "meshColor$index").value
     }
@@ -198,8 +208,8 @@ fun MeshGradientBackground(
         animatedColors.forEachIndexed { index, color ->
             val anchor = anchors[index]
             val center = Offset(
-                x = (anchor.x + 0.16f * cos(drift * speeds[index] + index * 1.7f)) * size.width,
-                y = (anchor.y + 0.16f * sin(drift * speeds[index] * 0.9f + index * 2.3f)) * size.height,
+                x = (anchor.x + orbitAmplitude * cos(drift * speeds[index] + index * 1.7f)) * size.width,
+                y = (anchor.y + orbitAmplitude * sin(drift * speeds[index] * 0.9f + index * 2.3f)) * size.height,
             )
             val radius = size.maxDimension * 0.62f
             drawCircle(
