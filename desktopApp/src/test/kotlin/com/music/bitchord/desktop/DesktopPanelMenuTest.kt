@@ -219,7 +219,7 @@ class DesktopPanelMenuTest {
         lastOutput.assertIsDisplayed()
     }
 
-    @Test fun `Home panel blurs its live feed while other pages keep a solid panel`() {
+    @Test fun `Home panel keeps frosted window backdrop while other pages use a solid panel`() {
         val home = mutableStateOf(true)
         val swapped = mutableStateOf(false)
         val oldReduce = DesktopAppearanceSettings.reduceDynamicBlur.value
@@ -235,13 +235,16 @@ class DesktopPanelMenuTest {
                             }
                         },
                         overlay = {},
-                        content = {
+                        backdrop = { _ ->
+                            // Home now reflows beside the panel, so its content is no longer
+                            // underneath the glass. Use the full-window Haze source instead.
                             Canvas(Modifier.fillMaxSize()) {
                                 drawRect(if (swapped.value) Color.Blue else Color.Red)
                                 drawRect(if (swapped.value) Color.Red else Color.Blue,
                                     Offset(size.width * 0.75f, 0f), Size(size.width * 0.25f, size.height))
                             }
                         },
+                        content = { Box(Modifier.fillMaxSize()) },
                     )
                 }
             }
@@ -249,12 +252,12 @@ class DesktopPanelMenuTest {
             val pixels = glass.captureToImage().toPixelMap()
             val left = pixels[20, pixels.height / 2]
             val right = pixels[pixels.width - 20, pixels.height / 2]
-            assertTrue(left.red > left.blue + 0.1f, "Home red must be visible through glass: $left")
-            assertTrue(right.blue > right.red + 0.1f, "Home blue must be visible through glass: $right")
+            assertTrue(left.red > left.blue + 0.1f, "Home glass must sample the red window backdrop: $left")
+            assertTrue(right.blue > right.red + 0.1f, "Home glass must sample the blue window backdrop: $right")
             compose.runOnIdle { swapped.value = true }
             val updated = glass.captureToImage().toPixelMap()
             val live = updated[20, updated.height / 2]
-            assertTrue(live.blue > live.red + 0.1f, "Glass must update with the live feed instead of retaining a screenshot: $live")
+            assertTrue(live.blue > live.red + 0.1f, "Glass must update with the live window backdrop: $live")
             compose.runOnIdle { home.value = false }
             val solid = glass.captureToImage().toPixelMap()
             val a = solid[20, solid.height / 2]
@@ -346,6 +349,7 @@ class DesktopPanelMenuTest {
         overlay: @Composable () -> Unit,
         panel: @Composable () -> Unit = {},
         content: @Composable () -> Unit = { Box(Modifier.fillMaxSize().background(Color.Green)) },
+        backdrop: @Composable (Boolean) -> Unit = { Box(Modifier.fillMaxSize().background(Color.Green)) },
         topBar: @Composable () -> Unit = {},
         bottomBar: @Composable () -> Unit = {},
     ) {
@@ -358,7 +362,7 @@ class DesktopPanelMenuTest {
             sidebarDrawerOpen = false,
             onSidebarCollapsedChange = {},
             onSidebarDrawerOpenChange = {},
-            backdrop = { Box(Modifier.fillMaxSize().background(Color.Green)) },
+            backdrop = backdrop,
             sidebar = { _, _, _ -> },
             bottomBar = { bottomBar() },
             topBar = { topBar() },
