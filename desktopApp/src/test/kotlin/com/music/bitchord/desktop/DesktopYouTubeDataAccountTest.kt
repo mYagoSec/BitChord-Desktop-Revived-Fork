@@ -58,6 +58,34 @@ class DesktopYouTubeDataAccountTest {
     }
 
     @Test
+    fun accountSwitcherPreservesChannelHandlesForProfileResolution() {
+        val channels = DesktopAccountParser.channels(
+            Json.parseToJsonElement(
+                """{
+                    "contents":[
+                        {"accountItem":{
+                            "accountName":{"simpleText":"Personal channel"},
+                            "channelHandle":{"simpleText":"@personal"},
+                            "pageId":"UC-personal"
+                        }},
+                        {"accountItem":{
+                            "accountName":{"simpleText":"Brand channel"},
+                            "accountByline":{"simpleText":"@brand"},
+                            "datasyncIdToken":"brand-sync||session"
+                        }}
+                    ]
+                }""",
+            ),
+        )
+
+        assertEquals(2, channels.size)
+        assertEquals("@personal", channels[0].subtitle)
+        assertEquals("UC-personal", channels[0].pageId)
+        assertEquals("@brand", channels[1].subtitle)
+        assertEquals("brand-sync", channels[1].dataSyncId)
+    }
+
+    @Test
     fun verifiedIdentityBindsToCapturedAccountWithoutChangingMusicProfiles() {
         val profile = DesktopYouTubeProfile(
             profileId = "music-profile",
