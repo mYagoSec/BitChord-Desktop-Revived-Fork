@@ -857,3 +857,9 @@ The user tested the review ZIP from Windows CI run #49643960719 and reported the
 - The Reorder header control is now actionable before Manual mode is active. It opens the already-existing Sort dropdown and labels the step `Choose manual order…`; selecting `Manual playlist order` continues through the existing server-side order change and reload. Once the refreshed page reports Manual, the control becomes `Reorder` and starts the existing whole-playlist stable-entry-ID drag flow.
 - This is deliberately not a silent server sort change. No drag algorithm, set-video IDs, conflict checks, save/rollback or history behavior were changed. Manual real-playlist drag validation remains necessary on Windows.
 - Do not stack another app-code commit until exact run #49691650694 resolves.
+
+
+### Visual reference classification — album/playlist header (2026-12-16)
+
+- The uploaded `Glossy` desktop mockup is a reference for album/playlist header composition, not the artist hero: square cover on the left; type badge, title, song count, runtime, year, description and artist aligned to the right; Play/Shuffle actions; the cover's colours create a broad, soft light field across the header.
+- The target is cover-derived ambience contained to the header and smoothly fading toward the list, not an app-wide artwork wash. Preserve readable metadata hierarchy and the original cover itself. The image does not establish a panoramic artist banner asset; artist-page fallback availability is a separate issue.
