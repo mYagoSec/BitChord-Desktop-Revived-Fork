@@ -66,6 +66,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -200,6 +201,12 @@ fun SearchScreen(
     landingSuggestionsEnabled: Boolean = true,
     /** Observes presses on the browse landing without consuming category clicks or scrolling. */
     onLandingOutsidePress: (() -> Unit)? = null,
+    /** Whether YouTube has another search page available. Defaults on for existing callers. */
+    hasMore: Boolean = true,
+    /** Continuation error, kept separate from the first-page search error. */
+    loadMoreError: String? = null,
+    /** Explicit retry for a failed continuation request. */
+    onRetryLoadMore: (() -> Unit)? = null,
 ) {
     val typeaheadSelectionCandidates = remember(typeaheadResults) {
         typeaheadResults.mapNotNull { result ->
@@ -249,13 +256,17 @@ fun SearchScreen(
     // appear as a dropdown beneath the text completions rather than floating
     // after the search has committed.
     val showTypeahead = typeaheadResults.isNotEmpty() && suggesting
-    LaunchedEffect(listState, results, loadingMore, searchingLibrary) {
-        if (results !is UiState.Success || searchingLibrary) return@LaunchedEffect
+    LaunchedEffect(listState, results, loadingMore, searchingLibrary, hasMore, loadMoreError) {
+        if (results !is UiState.Success || searchingLibrary || loadingMore ||
+            !hasMore || loadMoreError != null
+        ) return@LaunchedEffect
         snapshotFlow {
             val layout = listState.layoutInfo
             (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) to layout.totalItemsCount
         }.collect { (lastVisible, total) ->
-            if (!loadingMore && total > 0 && lastVisible >= total - 4) onLoadMore()
+            // Filtered browse grids are a single LazyColumn item. The sentinel at the
+            // very end only becomes visible after the whole grid has actually been scrolled.
+            if (total > 0 && lastVisible >= total - 1) onLoadMore()
         }
     }
     Column(modifier = modifier.fillMaxSize()) {
@@ -558,12 +569,32 @@ fun SearchScreen(
                             }
                         }
                     }
-                    if (loadingMore) {
-                        songListSkeleton(
+                    when {
+                        loadingMore -> songListSkeleton(
                             count = 3,
                             keyPrefix = "skeleton:search:more",
                             circular = filter == SearchFilter.ARTISTS,
                         )
+                        loadMoreError != null -> item(key = "search:load-more-error") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = desktopPageGutter(), vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text(
+                                    loadMoreError,
+                                    modifier = Modifier.weight(1f),
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                TextButton(onClick = { onRetryLoadMore?.invoke() ?: onLoadMore() }) {
+                                    Text("Try again")
+                                }
+                            }
+                        }
+                        hasMore -> item(key = "search:load-more-sentinel") {
+                            Spacer(Modifier.height(1.dp))
+                        }
                     }
                 }
             }

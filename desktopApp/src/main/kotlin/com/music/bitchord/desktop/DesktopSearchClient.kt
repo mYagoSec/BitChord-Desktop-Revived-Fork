@@ -38,6 +38,24 @@ object DesktopSearchClient {
         return YtMusicRepository.search(query.trim(), filter)
     }
 
+    /** First page for the regular Search screen, retaining YouTube's continuation token. */
+    suspend fun searchPage(
+        query: String,
+        filter: SearchFilter,
+    ): Result<YtMusicRepository.SearchPage> {
+        if (query.isBlank()) return Result.failure(IllegalArgumentException("Search query cannot be empty"))
+        return YtMusicRepository.searchPage(query.trim(), filter)
+    }
+
+    /** Later page for the regular Search screen; Quick Search intentionally remains first-page only. */
+    suspend fun searchContinuation(
+        token: String,
+        filter: SearchFilter,
+    ): Result<YtMusicRepository.SearchPage> {
+        if (token.isBlank()) return Result.failure(IllegalArgumentException("Search continuation cannot be empty"))
+        return YtMusicRepository.searchContinuation(token, filter)
+    }
+
     suspend fun home(): Result<HomeFeed> = YtMusicRepository.home()
 
     /** The original BitChord Radio feed: account-specific, localized music mixes. */

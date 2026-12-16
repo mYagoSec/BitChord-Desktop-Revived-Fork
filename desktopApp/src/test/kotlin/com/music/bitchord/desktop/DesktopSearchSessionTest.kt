@@ -141,4 +141,71 @@ class DesktopSearchSessionTest {
         assertFalse(session.typing.value)
         assertNull(session.error.value)
     }
+
+    @Test fun `continuation pages append unique rows and advance their token`() {
+        val session = DesktopSearchSession<String>()
+        session.edit("song")
+        val initial = session.submit()!!
+        assertTrue(session.complete(initial, listOf("one", "two"), "page-1"))
+
+        val page = session.beginMore()!!
+        assertEquals("page-1", page.token)
+        assertTrue(session.loadingMore.value)
+        assertNull(session.beginMore())
+
+        assertTrue(session.completeMore(page, listOf("two", "three"), "page-2") { it })
+        assertEquals(listOf("one", "two", "three"), session.rows.value)
+        assertEquals("page-2", session.continuation.value)
+        assertFalse(session.loadingMore.value)
+        assertNull(session.loadMoreError.value)
+    }
+
+    @Test fun `repeated continuation tokens terminate a paging cycle`() {
+        val session = DesktopSearchSession<String>()
+        session.edit("song")
+        assertTrue(session.complete(session.submit()!!, listOf("one"), "page-1"))
+
+        val first = session.beginMore()!!
+        assertTrue(session.completeMore(first, listOf("two"), "page-2") { it })
+        val second = session.beginMore()!!
+        assertTrue(session.completeMore(second, listOf("three"), "page-1") { it })
+
+        assertEquals(listOf("one", "two", "three"), session.rows.value)
+        assertNull(session.continuation.value)
+        assertNull(session.beginMore())
+    }
+
+    @Test fun `editing a query invalidates an in-flight continuation page`() {
+        val session = DesktopSearchSession<String>()
+        session.edit("old")
+        assertTrue(session.complete(session.submit()!!, listOf("old hit"), "page-1"))
+        val stale = session.beginMore()!!
+
+        session.edit("new")
+        assertTrue(session.complete(session.submit()!!, listOf("new hit"), "new-page"))
+
+        assertFalse(session.completeMore(stale, listOf("stale hit"), "wrong-page") { it })
+        assertEquals(listOf("new hit"), session.rows.value)
+        assertEquals("new-page", session.continuation.value)
+        assertFalse(session.loadingMore.value)
+    }
+
+    @Test fun `failed continuation waits for an explicit retry`() {
+        val session = DesktopSearchSession<String>()
+        session.edit("song")
+        assertTrue(session.complete(session.submit()!!, listOf("one"), "page-1"))
+        val failed = session.beginMore()!!
+
+        session.failMore(failed, "offline")
+        assertFalse(session.loadingMore.value)
+        assertEquals("offline", session.loadMoreError.value)
+        assertNull(session.beginMore())
+
+        val retry = session.beginMore(retry = true)!!
+        assertEquals(failed.token, retry.token)
+        assertTrue(session.completeMore(retry, listOf("two"), null) { it })
+        assertEquals(listOf("one", "two"), session.rows.value)
+        assertNull(session.continuation.value)
+        assertNull(session.loadMoreError.value)
+    }
 }

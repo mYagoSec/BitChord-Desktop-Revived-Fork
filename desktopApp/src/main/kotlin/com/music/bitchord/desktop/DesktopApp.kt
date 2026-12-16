@@ -577,6 +577,9 @@ internal fun BitChordDesktopApp(
     val query by searchSession.query
     var searchFilter by searchSession.filter
     val searchRows by searchSession.rows
+    val searchContinuationToken by searchSession.continuation
+    val searchLoadingMore by searchSession.loadingMore
+    val searchLoadMoreError by searchSession.loadMoreError
     var searchJob by remember { mutableStateOf<Job?>(null) }
     val fullSearchHaze = remember { HazeState() }
     val menuPortal = remember { DesktopMenuPortalState() }
@@ -3512,11 +3515,12 @@ internal fun BitChordDesktopApp(
         searchJob = scope.launch {
             try {
                 restoreAccount.await()
-                val result = DesktopMusicSources.search(request.query, request.filter)
+                val result = DesktopSearchClient.searchPage(request.query, request.filter)
                 currentCoroutineContext().ensureActive()
                 result.fold(
-                    onSuccess = { rows ->
-                        if (searchSession.complete(request, rows)) {
+                    onSuccess = { page ->
+                        val rows = page.rows
+                        if (searchSession.complete(request, rows, page.continuation)) {
                             if (typedHit == null) rows.firstNotNullOfOrNull { row ->
                                 when (row) {
                                     is SearchResult.TopTrack -> row.song
@@ -3532,6 +3536,36 @@ internal fun BitChordDesktopApp(
                 throw cancelled
             } catch (failure: Exception) {
                 searchSession.fail(request, failure.message ?: "Search failed")
+            }
+        }
+    }
+
+    /** Loads the continuation for the committed Search query; failed pages require an explicit retry. */
+    fun loadMoreSearch(retry: Boolean = false) {
+        val request = searchSession.beginMore(retry) ?: return
+        searchJob?.cancel()
+        searchJob = scope.launch {
+            try {
+                restoreAccount.await()
+                val result = DesktopSearchClient.searchContinuation(request.token, request.filter)
+                currentCoroutineContext().ensureActive()
+                result.fold(
+                    onSuccess = { page ->
+                        searchSession.completeMore(
+                            request = request,
+                            results = page.rows,
+                            nextContinuation = page.continuation,
+                            identity = ::desktopSearchResultIdentity,
+                        )
+                    },
+                    onFailure = { failure ->
+                        searchSession.failMore(request, failure.message ?: "Could not load more results")
+                    },
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                searchSession.failMore(request, failure.message ?: "Could not load more results")
             }
         }
     }
@@ -6963,8 +6997,11 @@ internal fun BitChordDesktopApp(
                                 searchCommitted -> UiState.Success(searchRows)
                                 else -> null
                             },
-                            loadingMore = false,
-                            onLoadMore = {},
+                            loadingMore = searchLoadingMore,
+                            onLoadMore = { loadMoreSearch() },
+                            hasMore = searchContinuationToken != null,
+                            loadMoreError = searchLoadMoreError,
+                            onRetryLoadMore = { loadMoreSearch(retry = true) },
                             listState = searchListState,
                             scrollResetTrigger = searchScrollReset,
                             focusRequested = searchFocusRequested,
