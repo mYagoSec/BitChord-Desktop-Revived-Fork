@@ -44,6 +44,8 @@ data class DesktopAppleArtistArt(
     val keyColor: Int?,
     val bio: String?,
     val pageUrl: String,
+    /** True when Apple supplied a genuine horizontal still, even if it supplied no motion video. */
+    val hasWideArtwork: Boolean = false,
 )
 
 /**
@@ -212,6 +214,7 @@ internal object DesktopAppleArtistArtRepository {
             keyColor = header.text("keyColor")?.toArgb(),
             bio = header.text("bio")?.takeIf { it.isNotBlank() },
             pageUrl = pageUrl,
+            hasWideArtwork = wideStill != null,
         )
     }
 

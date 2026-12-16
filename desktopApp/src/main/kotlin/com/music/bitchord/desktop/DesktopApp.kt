@@ -9115,7 +9115,7 @@ private fun DesktopArtistPage(
 }
 
 internal fun shouldUseCircularArtistFallback(art: DesktopAppleArtistArt?): Boolean =
-    art?.wideVideoUrl == null && art?.squareVideoUrl == null
+    art?.wideVideoUrl == null && art?.squareVideoUrl == null && art?.hasWideArtwork != true
 
 internal fun shouldUseLetterboxFeatherMotion(
     art: DesktopAppleArtistArt?,
@@ -9189,16 +9189,17 @@ private fun DesktopArtistBanner(
                 backdropUrl,
                 Modifier
                     .matchParentSize()
-                    .blur(if (reducedBlur) 0.dp else 72.dp)
-                    .graphicsLayer { alpha = 0.42f * (1f - collapseProgress * 0.55f) },
+                    .blur(if (reducedBlur) 0.dp else 48.dp)
+                    .graphicsLayer { alpha = 0.62f * (1f - collapseProgress * 0.55f) },
                 px = HEADER_ART_PX,
             )
             Box(
                 Modifier.matchParentSize().background(
                     Brush.verticalGradient(
-                        0f to background.copy(alpha = 0.28f),
-                        0.55f to background.copy(alpha = 0.70f),
-                        1f to background,
+                        0f to background.copy(alpha = 0.14f),
+                        0.55f to background.copy(alpha = 0.48f),
+                        0.86f to background.copy(alpha = 0.80f),
+                        1f to background.copy(alpha = 0.96f),
                     ),
                 ),
             )

@@ -48,6 +48,25 @@ class DesktopAppleArtistArtTest {
     }
 
     @Test
+    fun wideStaticArtworkIsPreservedAsAFullBleedHeroWithoutMotion() {
+        val art = assertNotNull(parse("""
+            {"artistLogo":null,
+             "wideArtwork":{"dictionary":{"url":"$image","width":1920,"height":1080,"bgColor":"252524"}},
+             "circleArtwork":{"dictionary":{"url":"$image","width":800,"height":800}}}
+        """))
+
+        assertNull(art.wideVideoUrl)
+        assertNull(art.squareVideoUrl)
+        assertTrue(art.hasWideArtwork)
+        assertNull(art.portraitUrl)
+        assertEquals(
+            image.replace("{w}", "1600").replace("{h}", "900").replace("{c}", "bb").replace("{f}", "jpg"),
+            art.heroUrl,
+        )
+        assertFalse(shouldUseCircularArtistFallback(art))
+    }
+
+    @Test
     fun artistWithoutMotionOrLogoStillHasAnArtworkHeader() {
         val art = assertNotNull(parse("""
             {"artistLogo":null,
