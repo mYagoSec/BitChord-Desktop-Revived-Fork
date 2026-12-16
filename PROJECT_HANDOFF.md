@@ -930,3 +930,44 @@ The user tested the review ZIP from Windows CI run #49643960719 and reported the
 - `PlaylistPrivacy` in the shared model is used by the create-playlist request (`PRIVATE`, `UNLISTED`, `PUBLIC`); it does not describe an existing playlist. `parsePlaylistOwned` answers only own-vs-saved by editable-header wrapper/menu/save-bookmark state, and is not a visibility signal.
 - Therefore the requested Private / Unlisted / Public badge is still open. Do not derive it from `owned`, saved state, or from an unverified header icon. Need a separately verified response field or supported YouTube Data API playlist `status.privacyStatus` lookup that is tied to the authorized active account and playlist ID; only render when the lookup confirms a value. Handle no permission / unavailable / saved-other-user playlist as unknown, with no fabricated badge.
 - This privacy metadata follow-up is distinct from the already-completed All / Made by me / Subscribed ownership filter.
+
+
+### User-facing settings inventory and defaults (source-audited, 2026-12-16)
+
+**Settings → Appearance**
+- `Theme`: Light / Dark / System; the initial mode follows the OS.
+- `Pitch black background`: only shown when Dark is explicitly selected; independently toggles true-black content and sidebar.
+- `Font`: app-wide font mode.
+- `Full-screen cover art`: expands the current cover to the player edges instead of the square sleeve.
+- `Show Best Part`: shortcut to the most replayed segment when available.
+- `Player theme`: Default / Legacy / Simple. Default continues the artwork's own colours below the cover; Legacy uses the mesh-gradient drift that settles after opening/track change; Simple uses a soft blurred cover. The user-requested continuous slow motion is **not** present yet.
+- `Album-art ambience`: app-wide tint based on the currently playing cover; default **off**. The user tested and disliked this effect; keep it off and do not broaden it to an app-wide wash.
+- `Playlist header ambience`: current narrow cover aura/soft blur behind the cover; default **on**. User says this does not match the supplied reference; replace it with the broad, soft cover-derived top/header glow and keep an off switch. Preserve a stored preference if the control is renamed/reworked.
+- `Player layout`: Classic / Centered expanded-player geometry.
+- `Animated canvas`: allows motion artwork when available; separate from ambience.
+- `Synced lyrics`: lyric synchronization; when enabled, additional source/language and optional unfocused animation controls appear.
+- `Continue lyrics animation when unfocused`: default **off**; description states stops when minimized/hidden.
+- `UI scale`: global text/control/panel scaling.
+- `Use old Explore cards`: default **off**.
+- `Enable old top music player style`: default **off**; new floating bottom player is the default.
+
+**Settings → Content Preferences**
+- `Prefer music-only version`: default **off**.
+- `Hide Recents`: default **off**.
+- `Hide videos from Home`: default **off**.
+- `Hide Top Picks for You`: default **off**.
+- `Hide Find Your Mood`: default **off**.
+- `Show playlist covers in sidebar`: now default **on** after commit `84f1b8b`; an existing persisted choice is still respected.
+- `Square video thumbnails`: default **off**.
+
+**Settings → Performance**
+- `Reduce animation`: default **off**; limits interface motion. The optional future moving player ambience must obey it.
+- `Reduce Blur`: default **off**; master override disabling dynamic blur across all areas.
+- `Disable blend effects`: default **off**; removes artwork-tinted player/menu effects.
+- `Live resource usage`: opt-in read-only diagnostics; process CPU/RAM/image cache refresh every 3 seconds, disk cache every 30 seconds.
+- Per-area blur preference records exist for Side Panels, Quick Search, Search Page, Floating Player, Menus & Popups and App Chrome, but the source currently makes global `Reduce Blur` authoritative and ignores the individual flags in `effectiveDesktopBlur`. Do not imply those per-area values are individually user-configurable in the current UI.
+
+**Settings → Storage / related**
+- `Song cache limit`: disk media cache cap with a configurable MB/GB range; this is not the custom decoded-artwork bitmap budget. Coil's separate disk cache is 192 MiB; custom `DesktopArtworkCache` has a 16–32 MiB native decoded-bitmap budget and currently no disk cache.
+
+The inventory above is based on the current source and stored defaults, not a claim that every item has been manually tested in a Windows build. When introducing the user's new `Slow moving player ambience` switch, give it a separate persisted key, default **off**, place it in Appearance near Player theme, and leave static player backdrops available.
