@@ -296,8 +296,8 @@ private fun YouTubePlaylistArtworkSection(
     }
 
     DesktopSettingsGroup(
-        title = "YouTube playlist artwork",
-        footer = "This Google authorization is separate from YouTube Music sign-in. Selecting a channel does not change your Music profile. Upload controls remain unavailable until channel ownership is verified for each playlist.",
+        title = "YouTube Data API access",
+        footer = "This Google authorization is separate from YouTube Music sign-in. When you open your own playlist creator, BitChord may resolve the active profile's public @handle. Playlist-image edits still require a selected channel and exact ownership verification; selecting that image channel never changes your Music profile.",
     ) {
         when {
             !configured -> DesktopSettingsRow(
@@ -427,7 +427,7 @@ private fun YouTubePlaylistArtworkSection(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    "BitChord currently uses this grant to list channels and, after a channel is selected and playlist ownership is verified, manage playlist images. It does not use this grant for YouTube Music playback.",
+                    "BitChord uses this grant to resolve a public channel handle when you open your active profile, list channels owned by this Google account, and—after you select a channel and playlist ownership is verified—manage playlist images. It does not access private YouTube Music listening history or use this grant for playback.",
                     color = DesktopSecondary,
                     style = MaterialTheme.typography.bodySmall,
                 )

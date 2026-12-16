@@ -10978,6 +10978,7 @@ private fun DesktopCollectionPage(
     var reorderError by remember(collection.browseId) { mutableStateOf<String?>(null) }
     val songs = reorderSongs ?: collection.songs
     var playlistArtworkDialogOpen by remember(collection.browseId) { mutableStateOf(false) }
+    var resolvingPlaylistAuthor by remember(collection.browseId) { mutableStateOf(false) }
     // Long provider descriptions start compact, but can be expanded without navigating away.
     var descriptionExpanded by remember(collection.browseId, collection.description) {
         mutableStateOf(false)
@@ -11074,6 +11075,8 @@ private fun DesktopCollectionPage(
         if (duplicateScanRequested) findPlaylistDuplicateGroups(songs) else emptyList()
     }
     val scope = rememberCoroutineScope()
+    val playlistAuthorDataAuth = remember { DesktopYouTubeDataAuth() }
+    val playlistAuthorDataApi = remember { DesktopYouTubeDataApi() }
     val playlistSuggestions = remember(
         collection.browseId, collection.songs, collection.suggestedSongs, collection.owned,
     ) {
@@ -11725,6 +11728,102 @@ private fun DesktopCollectionPage(
             ?: collection.authorBrowseId.takeIf { matchingActiveProfileAuthor }
         else -> collection.authorBrowseId
     }
+    // Account-switcher subtitles can be a handle or an account byline/email. Only a
+    // well-formed @handle is eligible; the API result must still pass the same-account
+    // ownership check before it becomes a channel browse ID.
+    val activeProfileHandle = activePlaylistProfile?.handle?.trim()?.takeIf { handle ->
+        handle.startsWith("@") && handle.length > 1 &&
+            !handle.any(Char::isWhitespace) && '/' !in handle
+    }
+    val canResolvePlaylistAuthorHandle =
+        collection.type == BrowseType.PLAYLIST &&
+            collection.owned == true &&
+            !collection.collaborative &&
+            playlistAuthorBrowseId == null &&
+            playlistAuthorName != null &&
+            activeProfileHandle != null
+
+    fun openPlaylistAuthor() {
+        val knownBrowseId = playlistAuthorBrowseId
+        if (knownBrowseId != null) {
+            onOpenPlaylistAuthor(knownBrowseId, playlistAuthorName.orEmpty(), playlistAuthorAvatar)
+            return
+        }
+        if (!canResolvePlaylistAuthorHandle || resolvingPlaylistAuthor) return
+
+        val targetAccount = activeAccount ?: run {
+            onOpenIntegrations()
+            return
+        }
+        val expectedSubject = targetAccount.youtubeDataOidcSubject
+            ?.trim()
+            ?.takeIf(String::isNotBlank)
+        val targetProfile = activePlaylistProfile ?: run {
+            onOpenIntegrations()
+            return
+        }
+        val requestedHandle = activeProfileHandle ?: return
+
+        if (expectedSubject == null || !playlistAuthorDataAuth.isConfigured()) {
+            onOpenIntegrations()
+            return
+        }
+
+        resolvingPlaylistAuthor = true
+        scope.launch {
+            try {
+                val accessToken = when (
+                    val authorization = playlistAuthorDataAuth.authorize(expectedSubject)
+                ) {
+                    DesktopYouTubeDataAuth.Outcome.NeedsConsent -> {
+                        onOpenIntegrations()
+                        return@launch
+                    }
+                    is DesktopYouTubeDataAuth.Outcome.Granted -> authorization.accessToken
+                }
+                val channel = playlistAuthorDataApi.findOwnedChannelByHandle(
+                    accessToken = accessToken,
+                    handle = requestedHandle,
+                )
+                if (channel == null) {
+                    DesktopPlayerHost.showMessage(
+                        "This public profile could not be verified for the active Google account.",
+                    )
+                    return@launch
+                }
+
+                // A slow network response must not open a profile for an account or
+                // channel the listener switched away from while this lookup was running.
+                val currentAccount = DesktopAccounts.active()
+                val currentProfile = DesktopAccounts.activeProfile()
+                val sameActiveIdentity =
+                    currentAccount?.accountId == targetAccount.accountId &&
+                        currentAccount.youtubeDataOidcSubject?.trim() == expectedSubject &&
+                        currentProfile?.profileId == targetProfile.profileId &&
+                        currentProfile.handle.trim() == requestedHandle
+                if (!sameActiveIdentity) {
+                    DesktopPlayerHost.showMessage(
+                        "The active YouTube profile changed. Open the creator again to retry.",
+                    )
+                    return@launch
+                }
+
+                onOpenPlaylistAuthor(
+                    channel.id,
+                    playlistAuthorName.orEmpty(),
+                    playlistAuthorAvatar,
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                DesktopTrackLog.log("public YouTube profile handle lookup failed")
+                DesktopPlayerHost.showMessage("Could not verify this public YouTube profile.")
+            } finally {
+                resolvingPlaylistAuthor = false
+            }
+        }
+    }
+
     val displayCredit = if (
         collection.type == BrowseType.PLAYLIST &&
         playlistAuthorName != null &&
@@ -12090,11 +12189,11 @@ private fun DesktopCollectionPage(
                                 Row(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(22.dp))
-                                        .clickable(enabled = playlistAuthorBrowseId != null) {
-                                            playlistAuthorBrowseId?.let { id ->
-                                                onOpenPlaylistAuthor(id, playlistAuthorName, playlistAuthorAvatar)
-                                            }
-                                        }
+                                        .clickable(
+                                            enabled = !resolvingPlaylistAuthor &&
+                                                (playlistAuthorBrowseId != null || canResolvePlaylistAuthorHandle),
+                                            onClick = ::openPlaylistAuthor,
+                                        )
                                         .padding(vertical = 3.dp, horizontal = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -12129,6 +12228,14 @@ private fun DesktopCollectionPage(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    if (resolvingPlaylistAuthor) {
+                                        Spacer(Modifier.width(8.dp))
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(12.dp),
+                                            color = DesktopAccent,
+                                            strokeWidth = 1.5.dp,
+                                        )
+                                    }
                                 }
                             }
                             if (collection.type == BrowseType.ALBUM && albumArtistName.isNotBlank()) {

@@ -140,6 +140,44 @@ internal class DesktopYouTubeDataApi(
     }
 
     /**
+     * Resolves a public handle only when the returned channel is also present in
+     * channels.list(mine=true) for this same OAuth access token. A public handle
+     * lookup alone is never treated as proof that the signed-in account owns it.
+     */
+    suspend fun findOwnedChannelByHandle(
+        accessToken: String,
+        handle: String,
+    ): OwnedChannel? = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank()) { "YouTube Data API sign-in is required" }
+        val requestedHandle = handle.trim()
+        require(
+            requestedHandle.startsWith("@") &&
+                requestedHandle.length > 1 &&
+                !requestedHandle.any(Char::isWhitespace) &&
+                '/' !in requestedHandle,
+        ) { "A public YouTube channel handle is required" }
+
+        val response = getJson(
+            accessToken,
+            apiUrl(
+                "channels",
+                listOf(
+                    "part" to "id,snippet",
+                    "forHandle" to requestedHandle,
+                    "maxResults" to "1",
+                ),
+            ),
+        )
+        val resolved = response.array("items").firstNotNullOfOrNull { element ->
+            element.jsonObjectOrNull()?.toOwnedChannelOrNull()
+        } ?: return@withContext null
+
+        resolved.takeIf { candidate ->
+            listOwnedChannelsBlocking(accessToken).any { owned -> owned.id == candidate.id }
+        }
+    }
+
+    /**
      * Reads a playlist's visibility from the YouTube Data API for the caller's explicitly
      * authorized Google account. A missing/mismatched playlist, omitted field, or unknown enum
      * returns null; authorization and transport failures are allowed to propagate to the caller.

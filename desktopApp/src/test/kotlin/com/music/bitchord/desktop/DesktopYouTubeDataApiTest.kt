@@ -301,6 +301,64 @@ class DesktopYouTubeDataApiTest {
         assertEquals(2, server.channelListCalls)
     }
 
+    @Test
+    fun resolvesHandleOnlyWhenTheChannelIsOwnedByTheAuthorizedGoogleAccount() = withServer { server ->
+        val channel = runBlocking {
+            server.api().findOwnedChannelByHandle("access-token", "@mainchannel")
+        }
+
+        assertEquals("channel-owned", channel?.id)
+        assertEquals("@mainchannel", channel?.customUrl)
+        assertEquals(1, server.handleLookupCalls)
+        assertEquals(1, server.channelListCalls)
+        assertTrue(server.handleQueries.single().contains("forHandle=%40mainchannel"))
+        assertTrue(server.handleQueries.single().contains("part=id%2Csnippet"))
+        assertFalse(server.handleQueries.single().contains("mine=true"))
+        assertEquals("Bearer access-token", server.handleAuthorizationHeaders.single())
+        assertTrue(server.channelQueries.single().contains("mine=true"))
+        assertEquals("Bearer access-token", server.channelAuthorizationHeaders.single())
+    }
+
+    @Test
+    fun refusesAHandleWhoseChannelIsNotOwnedByTheAuthorizedGoogleAccount() = withServer { server ->
+        server.handleLookupId = "channel-owned-by-someone-else"
+
+        val channel = runBlocking {
+            server.api().findOwnedChannelByHandle("access-token", "@mainchannel")
+        }
+
+        assertNull(channel)
+        assertEquals(1, server.handleLookupCalls)
+        assertEquals(1, server.channelListCalls)
+        assertTrue(server.channelQueries.single().contains("mine=true"))
+    }
+
+    @Test
+    fun doesNotListOwnedChannelsWhenThePublicHandleCannotBeResolved() = withServer { server ->
+        server.includeHandleItem = false
+
+        val channel = runBlocking {
+            server.api().findOwnedChannelByHandle("access-token", "@missinghandle")
+        }
+
+        assertNull(channel)
+        assertEquals(1, server.handleLookupCalls)
+        assertEquals(0, server.channelListCalls)
+    }
+
+    @Test
+    fun rejectsMalformedHandlesBeforeMakingAnyApiRequest() = withServer { server ->
+        listOf("mainchannel", "@", "@two words", "@/channel").forEach { handle ->
+            try {
+                runBlocking { server.api().findOwnedChannelByHandle("access-token", handle) }
+                fail("Expected malformed handle to be rejected")
+            } catch (_: IllegalArgumentException) {
+            }
+        }
+        assertEquals(0, server.handleLookupCalls)
+        assertEquals(0, server.channelListCalls)
+    }
+
     private fun png(width: Int, height: Int): ByteArray {
         val image = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
         return ByteArrayOutputStream().use { output ->
@@ -328,6 +386,9 @@ class DesktopYouTubeDataApiTest {
         var currentImageId: String? = null
         var conflictOnNextInsert = false
         var channelListCalls = 0
+        var handleLookupCalls = 0
+        var handleLookupId = "channel-owned"
+        var includeHandleItem = true
         var playlistLookupCalls = 0
         var privacyLookupCalls = 0
         var imageListCalls = 0
@@ -340,6 +401,9 @@ class DesktopYouTubeDataApiTest {
         var includePrivacyStatus = true
         var privacyHttpStatus = 200
         val channelQueries = mutableListOf<String>()
+        val channelAuthorizationHeaders = mutableListOf<String>()
+        val handleQueries = mutableListOf<String>()
+        val handleAuthorizationHeaders = mutableListOf<String>()
         val privacyQueries = mutableListOf<String>()
         val privacyAuthorizationHeaders = mutableListOf<String>()
         val uploads = mutableListOf<Upload>()
@@ -354,53 +418,66 @@ class DesktopYouTubeDataApiTest {
             val query = exchange.requestURI.rawQuery.orEmpty()
             when {
                 path == "/youtube/v3/channels" -> {
-                    channelListCalls += 1
-                    channelQueries += query
-                    when {
-                        repeatChannelPageToken -> {
-                            val pageToken = query.substringAfter("pageToken=", "").substringBefore("&")
-                            respond(
-                                exchange,
-                                200,
-                                if (pageToken.isBlank()) {
-                                    """{"items":[{"id":"channel-one","snippet":{"title":"Main channel"}}],"nextPageToken":"repeat-me"}"""
+                    if (query.contains("forHandle=")) {
+                        handleLookupCalls += 1
+                        handleQueries += query
+                        handleAuthorizationHeaders += exchange.requestHeaders.getFirst("Authorization").orEmpty()
+                        val body = if (includeHandleItem) {
+                            """{"items":[{"id":"$handleLookupId","snippet":{"title":"Handle result","customUrl":"@mainchannel"}}]}"""
+                        } else {
+                            """{"items":[]}"""
+                        }
+                        respond(exchange, 200, body)
+                    } else {
+                        channelListCalls += 1
+                        channelQueries += query
+                        channelAuthorizationHeaders += exchange.requestHeaders.getFirst("Authorization").orEmpty()
+                        when {
+                            repeatChannelPageToken -> {
+                                val pageToken = query.substringAfter("pageToken=", "").substringBefore("&")
+                                respond(
+                                    exchange,
+                                    200,
+                                    if (pageToken.isBlank()) {
+                                        """{"items":[{"id":"channel-one","snippet":{"title":"Main channel"}}],"nextPageToken":"repeat-me"}"""
+                                    } else {
+                                        """{"items":[{"id":"channel-two","snippet":{"title":"Second channel"}}],"nextPageToken":"repeat-me"}"""
+                                    },
+                                )
+                            }
+                            paginateChannels -> {
+                                val pageToken = query.substringAfter("pageToken=", "").substringBefore("&")
+                                if (pageToken == "page-two") {
+                                    respond(
+                                        exchange,
+                                        200,
+                                        """{"items":[
+                                            {"id":"channel-two","snippet":{"title":"Duplicate should not replace"}},
+                                            {"id":"channel-three","snippet":{"title":"Third channel"}}
+                                        ]}""",
+                                    )
                                 } else {
-                                    """{"items":[{"id":"channel-two","snippet":{"title":"Second channel"}}],"nextPageToken":"repeat-me"}"""
-                                },
-                            )
-                        }
-                        paginateChannels -> {
-                            val pageToken = query.substringAfter("pageToken=", "").substringBefore("&")
-                            if (pageToken == "page-two") {
-                                respond(
-                                    exchange,
-                                    200,
-                                    """{"items":[
-                                        {"id":"channel-two","snippet":{"title":"Duplicate should not replace"}},
-                                        {"id":"channel-three","snippet":{"title":"Third channel"}}
-                                    ]}""",
-                                )
-                            } else {
-                                respond(
-                                    exchange,
-                                    200,
-                                    """{"items":[
-                                        {"id":"channel-one","snippet":{
-                                            "title":"Main channel",
-                                            "customUrl":"@mainchannel",
-                                            "description":"Channel description",
-                                            "thumbnails":{"default":{"url":"https://example.com/main-default.jpg"},"high":{"url":"https://example.com/main-high.jpg"}}
-                                        }},
-                                        {"id":"channel-two","snippet":{"title":"Second channel"}}
-                                    ],"nextPageToken":"page-two"}""",
-                                )
+                                    respond(
+                                        exchange,
+                                        200,
+                                        """{"items":[
+                                            {"id":"channel-one","snippet":{
+                                                "title":"Main channel",
+                                                "customUrl":"@mainchannel",
+                                                "description":"Channel description",
+                                                "thumbnails":{"default":{"url":"https://example.com/main-default.jpg"},"high":{"url":"https://example.com/main-high.jpg"}}
+                                            }},
+                                            {"id":"channel-two","snippet":{"title":"Second channel"}}
+                                        ],"nextPageToken":"page-two"}""",
+                                    )
+                                }
                             }
-                        }
-                        else -> {
-                            val items = ownedChannelIds.joinToString(",") { id ->
-                                """{"id":"$id","snippet":{"title":"Owned channel"}}"""
+                            else -> {
+                                val items = ownedChannelIds.joinToString(",") { id ->
+                                    """{"id":"$id","snippet":{"title":"Owned channel"}}"""
+                                }
+                                respond(exchange, 200, """{"items":[$items]}""")
                             }
-                            respond(exchange, 200, """{"items":[$items]}""")
                         }
                     }
                 }
