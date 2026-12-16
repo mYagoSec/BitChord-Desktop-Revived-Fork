@@ -921,3 +921,12 @@ The user tested the review ZIP from Windows CI run #49643960719 and reported the
 - Narrow corrective commit: `b5020ab3fb714ec9b4f59cd19761851b7f73bf68`, message `test(artist): import wide-art layout assertions`; it adds only those two missing imports.
 - Exact Windows CI rerun [#49707399146](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49707399146), exact head `b5020ab3fb714ec9b4f59cd19761851b7f73bf68`, is `in_progress`; no result/artifact yet.
 - Do not stack application code until this exact run resolves.
+
+
+### Playlist visibility/privacy metadata — current source does not expose it (2026-12-16)
+
+- Inspected `InnertubeParser.parseBrowseHeader`: the current `BrowseHeader` model extracts only title, subtitle and thumbnail URL from the playlist/release header.
+- Inspected `YtMusicRepository.SongPage` and `browseSongs`: the first playlist response retains `header`, `description`, `library` and `owned`; there is no privacy/visibility field in this page model.
+- `PlaylistPrivacy` in the shared model is used by the create-playlist request (`PRIVATE`, `UNLISTED`, `PUBLIC`); it does not describe an existing playlist. `parsePlaylistOwned` answers only own-vs-saved by editable-header wrapper/menu/save-bookmark state, and is not a visibility signal.
+- Therefore the requested Private / Unlisted / Public badge is still open. Do not derive it from `owned`, saved state, or from an unverified header icon. Need a separately verified response field or supported YouTube Data API playlist `status.privacyStatus` lookup that is tied to the authorized active account and playlist ID; only render when the lookup confirms a value. Handle no permission / unavailable / saved-other-user playlist as unknown, with no fabricated badge.
+- This privacy metadata follow-up is distinct from the already-completed All / Made by me / Subscribed ownership filter.
