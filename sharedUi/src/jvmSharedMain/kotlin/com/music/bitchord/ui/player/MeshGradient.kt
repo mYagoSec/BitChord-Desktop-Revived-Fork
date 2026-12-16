@@ -82,8 +82,6 @@ fun MeshGradientBackground(
     modifier: Modifier = Modifier,
     trackKey: Any? = null,
     driftMillis: Int = 8_000,
-    /** Normalized orbit radius; animates when changed so turning the option on never jumps. */
-    driftAmplitude: Float = 0.16f,
     /**
      * Keep the blobs orbiting instead of letting them settle.
      *
@@ -124,6 +122,8 @@ fun MeshGradientBackground(
      * while — a scroll, the player up over it — and picks it up again after.
      */
     paused: Boolean = false,
+    /** Normalized orbit radius; animates when changed so turning the option on never jumps. */
+    driftAmplitude: Float = 0.16f,
 
 ) {
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
