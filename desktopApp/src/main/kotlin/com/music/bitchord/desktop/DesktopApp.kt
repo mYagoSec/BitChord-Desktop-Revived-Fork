@@ -355,6 +355,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
@@ -758,6 +760,10 @@ internal fun BitChordDesktopApp(
     var statsCountedSongs by remember { mutableStateOf<Set<String>>(emptySet()) }
     var playlistTarget by remember { mutableStateOf<Song?>(null) }
     var playlistBatchTarget by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var pendingPlaylistAdd by remember { mutableStateOf<DesktopPendingPlaylistAdd?>(null) }
+    var playlistMembershipVideoIds by remember { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
+    var playlistMembershipFailedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var playlistMembershipLoading by remember { mutableStateOf(false) }
     var pendingPlaylistJsonImport by remember { mutableStateOf<DesktopPlaylistExport.ImportedPlaylist?>(null) }
     var playlistJsonImportBusy by remember { mutableStateOf(false) }
     var playlistJsonImportProgress by remember { mutableStateOf<String?>(null) }
@@ -915,6 +921,39 @@ internal fun BitChordDesktopApp(
             ?.items
             ?.let(DesktopSearchClient::userPlaylists)
             .orEmpty()
+    }
+    val playlistSelectionVideoIds = remember(playlistBatchTarget, playlistTarget) {
+        playlistBatchTarget.ifEmpty { listOfNotNull(playlistTarget) }
+            .map(Song::videoId)
+            .filter(DesktopSearchClient::isVideoId)
+            .toSet()
+    }
+    val playlistPickerOpen = overlays.playlistDialog || playlistTarget != null
+    LaunchedEffect(playlistPickerOpen, youtubeSignedIn, accountPlaylists, playlistSelectionVideoIds) {
+        if (!playlistPickerOpen || !youtubeSignedIn || playlistSelectionVideoIds.isEmpty() || accountPlaylists.isEmpty()) {
+            playlistMembershipVideoIds = emptyMap()
+            playlistMembershipFailedIds = emptySet()
+            playlistMembershipLoading = false
+            return@LaunchedEffect
+        }
+        playlistMembershipLoading = true
+        playlistMembershipVideoIds = emptyMap()
+        playlistMembershipFailedIds = emptySet()
+        val checks = coroutineScope {
+            val gate = Semaphore(permits = 3)
+            accountPlaylists.map { playlist ->
+                async {
+                    playlist.playlistId to gate.withPermit {
+                        DesktopSearchClient.playlistEntries(playlist.browseId)
+                    }
+                }
+            }.awaitAll()
+        }
+        playlistMembershipVideoIds = checks.mapNotNull { (playlistId, result) ->
+            result.getOrNull()?.let { songs -> playlistId to songs.mapTo(HashSet(), Song::videoId) }
+        }.toMap()
+        playlistMembershipFailedIds = checks.filter { it.second.isFailure }.mapTo(HashSet()) { it.first }
+        playlistMembershipLoading = false
     }
     // The original BitChord Radio tab loads the signed-in listener's "Mixed for you"
     // feed. Do not reuse another profile's personal mixes after an account switch.
@@ -1994,6 +2033,10 @@ internal fun BitChordDesktopApp(
         overlays.playlistDialog = false
         playlistTarget = null
         playlistBatchTarget = emptyList()
+        pendingPlaylistAdd = null
+        playlistMembershipVideoIds = emptyMap()
+        playlistMembershipFailedIds = emptySet()
+        playlistMembershipLoading = false
         overlays.rename = false
         overlays.delete = false
         playlistError = null
@@ -2062,17 +2105,49 @@ internal fun BitChordDesktopApp(
         )
     }
 
-    fun addToPlaylist(playlist: DesktopPlaylist) {
-        val selected = playlistBatchTarget.ifEmpty { listOfNotNull(playlistTarget) }
+    fun addToPlaylist(
+        playlist: DesktopPlaylist,
+        duplicateChoice: DesktopPlaylistDuplicateChoice? = null,
+        selectedOverride: List<Song>? = null,
+    ) {
+        val selected = selectedOverride ?: playlistBatchTarget.ifEmpty { listOfNotNull(playlistTarget) }
         if (selected.isEmpty()) return
-        playlists = playlists.map { current ->
-            if (current.id == playlist.id) current.copy(songs = current.songs + selected) else current
+        val current = playlists.firstOrNull { it.id == playlist.id }
+        if (current == null) {
+            playlistError = "This local playlist no longer exists."
+            return
+        }
+        val existingVideoIds = current.songs.mapTo(HashSet(), Song::videoId)
+        val duplicates = findAlreadyPresentPlaylistVideoIds(selected, existingVideoIds)
+        if (duplicates.isNotEmpty() && duplicateChoice == null) {
+            pendingPlaylistAdd = DesktopPendingPlaylistAdd(
+                localPlaylistId = current.id,
+                playlistTitle = current.title,
+                selectedSongs = selected,
+                alreadyPresentVideoIds = duplicates,
+            )
+            return
+        }
+        val toAdd = songsForPlaylistAdd(
+            selected,
+            existingVideoIds,
+            duplicateChoice ?: DesktopPlaylistDuplicateChoice.ADD_ALL,
+        )
+        if (toAdd.isEmpty()) {
+            closePlaylistDialogs()
+            DesktopPlayerHost.showMessage("All selected tracks are already in “${current.title}”.")
+            return
+        }
+        playlists = playlists.map { item ->
+            if (item.id == current.id) item.copy(songs = item.songs + toAdd) else item
         }
         persistence.savePlaylists(playlists)
-        playlistTarget = null
-        playlistBatchTarget = emptyList()
-        overlays.playlistDialog = false
+        closePlaylistDialogs()
         DesktopSongSelection.clear()
+        DesktopPlayerHost.showMessage(
+            if (toAdd.size == 1) "Added “${toAdd.first().title}” to “${current.title}”."
+            else "Added ${toAdd.size} tracks to “${current.title}”.",
+        )
     }
 
     /**
@@ -2086,13 +2161,15 @@ internal fun BitChordDesktopApp(
         selectedSongs: List<Song>,
         recordHistory: Boolean = true,
         requireVerifiedAdd: Boolean = false,
+        preloadedBeforeEntries: List<Song>? = null,
     ): Result<Unit> {
         val validSongs = selectedSongs.filter { DesktopSearchClient.isVideoId(it.videoId) }
         if (validSongs.isEmpty() || (requireVerifiedAdd && validSongs.size != selectedSongs.size)) {
             return Result.failure(IllegalArgumentException("Every moved track must be a YouTube Music track."))
         }
         val browseId = "VL$playlistId"
-        val beforeResult = DesktopSearchClient.playlistEntries(browseId)
+        val beforeResult = preloadedBeforeEntries?.let { Result.success(it) }
+            ?: DesktopSearchClient.playlistEntries(browseId)
         if (requireVerifiedAdd && beforeResult.isFailure) {
             return Result.failure(beforeResult.exceptionOrNull() ?: IllegalStateException("Could not verify the destination playlist before adding tracks."))
         }
@@ -2168,29 +2245,68 @@ internal fun BitChordDesktopApp(
         return Result.success(Unit)
     }
 
-    fun addToAccountPlaylist(playlist: UserPlaylist) {
-        val selected = playlistBatchTarget.ifEmpty { listOfNotNull(playlistTarget) }
+    fun addToAccountPlaylist(
+        playlist: UserPlaylist,
+        duplicateChoice: DesktopPlaylistDuplicateChoice? = null,
+        selectedOverride: List<Song>? = null,
+    ) {
+        val selected = selectedOverride ?: playlistBatchTarget.ifEmpty { listOfNotNull(playlistTarget) }
         if (selected.isEmpty()) return
         val videoIds = selected.map(Song::videoId).filter(DesktopSearchClient::isVideoId)
-        if (videoIds.isEmpty()) {
+        if (videoIds.isEmpty() || videoIds.size != selected.size) {
             playlistBusy = false
-            playlistError = "These tracks cannot be added to a YouTube Music playlist."
+            playlistError = "These tracks cannot all be added to a YouTube Music playlist."
             return
         }
         playlistBusy = true
         playlistError = null
         scope.launch {
-            addToAccountPlaylistWithHistory(playlist.playlistId, playlist.title, selected)
-                .onSuccess {
-                    closePlaylistDialogs()
-                    DesktopSongSelection.clear()
-                    libraryStale = true
-                }
-                .onFailure {
-                    DesktopTrackLog.log("playlist: could not add ${videoIds.size} selected tracks: ${it.message}")
-                    playlistBusy = false
-                    playlistError = it.message ?: "Could not add to ${playlist.title}"
-                }
+            val beforeResult = DesktopSearchClient.playlistEntries(playlist.browseId)
+            val before = beforeResult.getOrElse { failure ->
+                playlistBusy = false
+                playlistError = failure.message ?: "Could not check whether these tracks are already in the playlist."
+                return@launch
+            }
+            val existingVideoIds = before.mapTo(HashSet(), Song::videoId)
+            val duplicates = findAlreadyPresentPlaylistVideoIds(selected, existingVideoIds)
+            if (duplicates.isNotEmpty() && duplicateChoice == null) {
+                pendingPlaylistAdd = DesktopPendingPlaylistAdd(
+                    accountPlaylist = playlist,
+                    playlistTitle = playlist.title,
+                    selectedSongs = selected,
+                    alreadyPresentVideoIds = duplicates,
+                )
+                playlistBusy = false
+                return@launch
+            }
+            val toAdd = songsForPlaylistAdd(
+                selected,
+                existingVideoIds,
+                duplicateChoice ?: DesktopPlaylistDuplicateChoice.ADD_ALL,
+            )
+            if (toAdd.isEmpty()) {
+                closePlaylistDialogs()
+                DesktopPlayerHost.showMessage("All selected tracks are already in “${playlist.title}”.")
+                return@launch
+            }
+            addToAccountPlaylistWithHistory(
+                playlist.playlistId,
+                playlist.title,
+                toAdd,
+                preloadedBeforeEntries = before,
+            ).onSuccess {
+                closePlaylistDialogs()
+                DesktopSongSelection.clear()
+                libraryStale = true
+                DesktopPlayerHost.showMessage(
+                    if (toAdd.size == 1) "Added “${toAdd.first().title}” to “${playlist.title}”."
+                    else "Added ${toAdd.size} tracks to “${playlist.title}”.",
+                )
+            }.onFailure {
+                DesktopTrackLog.log("playlist: could not add ${videoIds.size} selected tracks: ${it.message}")
+                playlistBusy = false
+                playlistError = it.message ?: "Could not add to ${playlist.title}"
+            }
         }
     }
 
@@ -6239,10 +6355,32 @@ internal fun BitChordDesktopApp(
                                 .all { DesktopSearchClient.isVideoId(it.videoId) },
                             busy = playlistBusy,
                             error = playlistError,
-                            onPickAccount = ::addToAccountPlaylist,
-                            onPickLocal = ::addToPlaylist,
+                            accountPlaylistVideoIds = playlistMembershipVideoIds,
+                            accountPlaylistMembershipLoading = playlistMembershipLoading,
+                            accountPlaylistMembershipFailedIds = playlistMembershipFailedIds,
+                            onPickAccount = { addToAccountPlaylist(it) },
+                            onPickLocal = { addToPlaylist(it) },
                             onCreate = ::createPlaylist,
                             onDismiss = ::closePlaylistDialogs,
+                        )
+                    }
+                    pendingPlaylistAdd?.let { pending ->
+                        DesktopPlaylistAddDuplicateDialog(
+                            playlistTitle = pending.playlistTitle,
+                            selectedCount = pending.selectedSongs.size,
+                            alreadyPresentCount = pending.selectedSongs.count { it.videoId in pending.alreadyPresentVideoIds },
+                            onChoice = { choice ->
+                                pendingPlaylistAdd = null
+                                pending.accountPlaylist?.let { playlist ->
+                                    addToAccountPlaylist(playlist, choice, pending.selectedSongs)
+                                }
+                                pending.localPlaylistId?.let { playlistId ->
+                                    val playlist = playlists.firstOrNull { it.id == playlistId }
+                                    if (playlist != null) addToPlaylist(playlist, choice, pending.selectedSongs)
+                                    else DesktopPlayerHost.showMessage("This local playlist no longer exists.")
+                                }
+                            },
+                            onDismiss = { pendingPlaylistAdd = null },
                         )
                     }
                     if (overlays.rename) {
@@ -9907,6 +10045,13 @@ private fun Song.withSource(source: DesktopQueueSource?): Song = when {
 }
 
 private data class DesktopArtistTarget(val browseId: String, val name: String)
+private data class DesktopPendingPlaylistAdd(
+    val accountPlaylist: UserPlaylist? = null,
+    val localPlaylistId: String? = null,
+    val playlistTitle: String,
+    val selectedSongs: List<Song>,
+    val alreadyPresentVideoIds: Set<String>,
+)
 private data class DesktopBrowseTarget(
     val browseId: String,
     val title: String,

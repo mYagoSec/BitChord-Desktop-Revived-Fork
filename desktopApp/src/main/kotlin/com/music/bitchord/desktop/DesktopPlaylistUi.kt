@@ -64,24 +64,51 @@ internal fun DesktopPlaylistDialog(
     accountPlaylists: List<UserPlaylist>,
     localPlaylists: List<DesktopPlaylist>,
     signedIn: Boolean,
-    /** Whether [song] is something YouTube can be asked to hold. */
     canUseAccount: Boolean,
     busy: Boolean,
     error: String?,
+    accountPlaylistVideoIds: Map<String, Set<String>> = emptyMap(),
+    accountPlaylistMembershipLoading: Boolean = false,
+    accountPlaylistMembershipFailedIds: Set<String> = emptySet(),
     onPickAccount: (UserPlaylist) -> Unit,
     onPickLocal: (DesktopPlaylist) -> Unit,
     onCreate: (String, PlaylistPrivacy) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val hasSelection = song != null || selectedSongs.isNotEmpty()
+    val selected = selectedSongs.ifEmpty { listOfNotNull(song) }
+    val selectedVideoIds = remember(selected) { selected.map(Song::videoId).filter(String::isNotBlank).toSet() }
     var creating by remember { mutableStateOf(!hasSelection) }
+    var searchQuery by remember { mutableStateOf("") }
     val playlistListState = rememberLazyListState()
+    val query = searchQuery.trim()
+
+    val filteredAccount = remember(accountPlaylists, query, accountPlaylistVideoIds, selectedVideoIds) {
+        accountPlaylists
+            .filter { query.isBlank() || it.title.contains(query, ignoreCase = true) || it.subtitle.contains(query, ignoreCase = true) }
+            .sortedWith(
+                compareByDescending<UserPlaylist> {
+                    accountPlaylistVideoIds[it.playlistId].orEmpty().count(selectedVideoIds::contains)
+                }.thenBy { it.title.lowercase() },
+            )
+    }
+    val filteredLocal = remember(localPlaylists, query, selectedVideoIds) {
+        localPlaylists
+            .filter { playlist ->
+                query.isBlank() ||
+                    playlist.title.contains(query, ignoreCase = true) ||
+                    playlist.songs.any { it.artist.contains(query, ignoreCase = true) || it.title.contains(query, ignoreCase = true) }
+            }
+            .sortedWith(
+                compareByDescending<DesktopPlaylist> { playlist ->
+                    playlist.songs.asSequence().map(Song::videoId).distinct().count(selectedVideoIds::contains)
+                }.thenBy { it.title.lowercase() },
+            )
+    }
 
     DesktopDialogFrame(onDismiss = onDismiss) {
         if (creating) {
             NewPlaylistForm(
-                // Nowhere to go back to when the dialog opened onto the form; its own dismiss is
-                // the way out.
                 onBack = if (!hasSelection) null else ({ creating = false }),
                 signedIn = signedIn && canUseAccount,
                 busy = busy,
@@ -109,19 +136,53 @@ internal fun DesktopPlaylistDialog(
                 modifier = Modifier.padding(horizontal = 22.dp, vertical = 4.dp),
             )
         }
-        val account = if (canUseAccount) accountPlaylists else emptyList()
+
+        val hasAnyPlaylist = (canUseAccount && accountPlaylists.isNotEmpty()) || localPlaylists.isNotEmpty()
+        if (hasAnyPlaylist) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 8.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(DesktopForeground.copy(alpha = 0.07f))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = DesktopForeground),
+                    cursorBrush = SolidColor(DesktopAccent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    modifier = Modifier.weight(1f),
+                    decorationBox = { inner ->
+                        if (searchQuery.isBlank()) {
+                            Text("Search playlists", color = DesktopSecondary, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        inner()
+                    },
+                )
+                if (searchQuery.isNotBlank()) {
+                    TextButton(onClick = { searchQuery = "" }) {
+                        Text("Clear", color = DesktopAccent)
+                    }
+                }
+            }
+        }
+
+        val account = if (canUseAccount) filteredAccount else emptyList()
+        val hasResults = account.isNotEmpty() || filteredLocal.isNotEmpty()
         when {
-            busy && account.isEmpty() && localPlaylists.isEmpty() -> Box(
+            busy && account.isEmpty() && filteredLocal.isEmpty() && !hasAnyPlaylist -> Box(
                 Modifier.fillMaxWidth().height(96.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 CircularProgressIndicator(color = DesktopAccent, modifier = Modifier.size(22.dp))
             }
-            account.isEmpty() && localPlaylists.isEmpty() -> Text(
+            !hasAnyPlaylist -> Text(
                 when {
                     !signedIn -> "No playlists on this computer yet. Sign in to see the ones on your account."
-                    // Signed in, but this track cannot go on the account — so offering to sign in
-                    // would be answering a question nobody asked.
                     !canUseAccount -> "No playlists on this computer yet. Make one and this track goes straight into it."
                     else -> "No playlists yet. Make one and this song goes straight into it."
                 },
@@ -129,37 +190,156 @@ internal fun DesktopPlaylistDialog(
                 color = DesktopSecondary,
                 modifier = Modifier.padding(horizontal = 22.dp, vertical = 14.dp),
             )
+            !hasResults -> Text(
+                "No playlists match “$query”.",
+                style = MaterialTheme.typography.bodySmall,
+                color = DesktopSecondary,
+                modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp),
+            )
             else -> LazyColumn(
                 state = playlistListState,
-                modifier = Modifier.heightIn(max = 320.dp).desktopTopScrollFade(playlistListState),
+                modifier = Modifier.heightIn(max = 360.dp).desktopTopScrollFade(playlistListState),
             ) {
                 if (account.isNotEmpty()) {
                     item(key = "heading:account") { DesktopDialogSectionHeading("On your account") }
                     items(account.size, key = { account[it].playlistId }) { index ->
                         val playlist = account[index]
-                        DialogAction(
-                            BitChordIcons.Queue,
-                            playlist.title,
+                        val existing = accountPlaylistVideoIds[playlist.playlistId]
+                        val duplicateCount = existing?.let { ids -> selected.count { it.videoId in ids } } ?: 0
+                        val status = when {
+                            duplicateCount > 0 -> if (duplicateCount == 1) "1 selected track is already here" else "$duplicateCount selected tracks are already here"
+                            accountPlaylistMembershipFailedIds.contains(playlist.playlistId) -> "Could not check duplicates"
+                            accountPlaylistMembershipLoading && existing == null -> "Checking for tracks already here…"
+                            else -> null
+                        }
+                        PlaylistDestinationAction(
+                            title = playlist.title,
                             subtitle = playlist.subtitle,
+                            artworkUrl = playlist.thumbnailUrl,
+                            status = status,
+                            statusAccent = duplicateCount > 0,
                             enabled = !busy,
                         ) { onPickAccount(playlist) }
                     }
                 }
-                if (localPlaylists.isNotEmpty()) {
+                if (filteredLocal.isNotEmpty()) {
                     item(key = "heading:local") { DesktopDialogSectionHeading("On this computer") }
-                    items(localPlaylists.size, key = { localPlaylists[it].id }) { index ->
-                        val playlist = localPlaylists[index]
-                        DialogAction(
-                            BitChordIcons.Queue,
-                            playlist.title,
+                    items(filteredLocal.size, key = { filteredLocal[it].id }) { index ->
+                        val playlist = filteredLocal[index]
+                        val existing = remember(playlist.id, playlist.songs) { playlist.songs.mapTo(HashSet(), Song::videoId) }
+                        val duplicateCount = selected.count { it.videoId in existing }
+                        val status = if (duplicateCount > 0) {
+                            if (duplicateCount == 1) "1 selected track is already here" else "$duplicateCount selected tracks are already here"
+                        } else null
+                        PlaylistDestinationAction(
+                            title = playlist.title,
                             subtitle = "${playlist.songs.size} songs",
+                            artworkUrl = playlist.songs.firstOrNull()?.thumbnailUrl,
+                            status = status,
+                            statusAccent = duplicateCount > 0,
                             enabled = !busy,
                         ) { onPickLocal(playlist) }
                     }
                 }
             }
         }
+        if (accountPlaylistMembershipLoading && account.isNotEmpty()) {
+            Text(
+                "Checking which account playlists already contain these tracks…",
+                style = MaterialTheme.typography.labelSmall,
+                color = DesktopSecondary,
+                modifier = Modifier.padding(horizontal = 22.dp, vertical = 3.dp),
+            )
+        }
         Spacer(Modifier.height(6.dp))
+    }
+}
+
+@Composable
+private fun PlaylistDestinationAction(
+    title: String,
+    subtitle: String,
+    artworkUrl: String?,
+    status: String?,
+    statusAccent: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(13.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 22.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(DesktopForeground.copy(alpha = 0.08f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!artworkUrl.isNullOrBlank()) {
+                DesktopArtwork(artworkUrl, Modifier.fillMaxSize())
+            } else {
+                Icon(BitChordIcons.Queue, null, tint = DesktopSecondary, modifier = Modifier.size(20.dp))
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, color = DesktopForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle.isNotBlank()) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = DesktopSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            status?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall, color = if (statusAccent) DesktopAccent else DesktopSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DesktopPlaylistAddDuplicateDialog(
+    playlistTitle: String,
+    selectedCount: Int,
+    alreadyPresentCount: Int,
+    onChoice: (DesktopPlaylistDuplicateChoice) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val isSingle = selectedCount == 1
+    DesktopDialogFrame(onDismiss = onDismiss) {
+        DesktopDialogHeading(
+            "Already in playlist",
+            if (isSingle) {
+                "This song is already in “$playlistTitle”. Do you want to add it again?"
+            } else {
+                "$alreadyPresentCount of the $selectedCount selected tracks are already in “$playlistTitle”."
+            },
+        )
+        if (!isSingle) {
+            Text(
+                "Choose whether to keep the duplicates or add only the tracks that are not there yet.",
+                style = MaterialTheme.typography.bodySmall,
+                color = DesktopSecondary,
+                modifier = Modifier.padding(horizontal = 22.dp),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = DesktopSecondary) }
+            if (!isSingle) {
+                TextButton(onClick = { onChoice(DesktopPlaylistDuplicateChoice.ADD_ONLY_NEW) }) {
+                    Text("Add only new", color = DesktopAccent)
+                }
+            }
+            TextButton(onClick = { onChoice(DesktopPlaylistDuplicateChoice.ADD_ALL) }) {
+                Text(if (isSingle) "Add again" else "Add all", color = DesktopAccent)
+            }
+        }
     }
 }
 
