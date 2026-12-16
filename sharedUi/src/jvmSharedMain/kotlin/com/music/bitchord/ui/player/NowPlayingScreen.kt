@@ -531,7 +531,8 @@ private const val PLAYER_DECK_FADE_IN_MS = 700
 private const val SPOTIFY_DECK_TOP_FADE_FRACTION = 0.28f
 
 private const val CONTINUOUS_LEGACY_MESH_DRIFT_MILLIS = 30_000
-private const val CONTINUOUS_LEGACY_MESH_DRIFT_AMPLITUDE = 0.045f
+internal const val CONTINUOUS_LEGACY_MESH_DRIFT_AMPLITUDE = 0.045f
+internal const val CONTINUOUS_LEGACY_MESH_FRAME_INTERVAL_MILLIS = 40
 
 internal fun shouldPauseLegacyBackdropMotion(playerVisible: Boolean, transitionActive: Boolean): Boolean =
     !playerVisible || transitionActive
@@ -2113,6 +2114,7 @@ fun NowPlayingScreen(
                                 trackKey = song.videoId,
                                 driftMillis = if (continuousLegacyBackdropMotionEnabled) CONTINUOUS_LEGACY_MESH_DRIFT_MILLIS else 8_000,
                                 driftAmplitude = if (continuousLegacyBackdropMotionEnabled) CONTINUOUS_LEGACY_MESH_DRIFT_AMPLITUDE else 0.16f,
+                                continuousFrameIntervalMillis = if (continuousLegacyBackdropMotionEnabled) CONTINUOUS_LEGACY_MESH_FRAME_INTERVAL_MILLIS else null,
                                 continuous = continuousLegacyBackdropMotionEnabled,
                                 paused = continuousLegacyBackdropMotionEnabled && shouldPauseLegacyBackdropMotion(
                                     playerVisible = legacyBackdropMotionVisible,
@@ -2417,6 +2419,7 @@ fun NowPlayingScreen(
                         trackKey = song.videoId,
                         driftMillis = if (continuousLegacyBackdropMotionEnabled) CONTINUOUS_LEGACY_MESH_DRIFT_MILLIS else 8_000,
                         driftAmplitude = if (continuousLegacyBackdropMotionEnabled) CONTINUOUS_LEGACY_MESH_DRIFT_AMPLITUDE else 0.16f,
+                        continuousFrameIntervalMillis = if (continuousLegacyBackdropMotionEnabled) CONTINUOUS_LEGACY_MESH_FRAME_INTERVAL_MILLIS else null,
                         continuous = continuousLegacyBackdropMotionEnabled,
                         paused = continuousLegacyBackdropMotionEnabled && shouldPauseLegacyBackdropMotion(
                             playerVisible = legacyBackdropMotionVisible,
