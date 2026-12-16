@@ -15,7 +15,7 @@ internal object DesktopArtworkAmbienceSettings {
     /** Uses the currently playing cover as a restrained tint across the window backdrop. */
     val appWideEnabled: StateFlow<Boolean> = _appWideEnabled
 
-    /** Broad, cover-derived colour wash behind the playlist header; enabled by default. */
+    /** Broad, cover-derived colour wash behind album and playlist headers; enabled by default. */
     val playlistHeaderEnabled: StateFlow<Boolean> = _playlistHeaderEnabled
 
     fun setAppWideEnabled(enabled: Boolean) {

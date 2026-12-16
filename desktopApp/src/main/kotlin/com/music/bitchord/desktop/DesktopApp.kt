@@ -10732,11 +10732,13 @@ private fun DesktopLibraryGroupingContent(
     }
 }
 
-internal fun shouldShowPlaylistHeaderWash(
-    isPlaylist: Boolean,
+internal fun shouldShowCollectionHeaderWash(
+    collectionType: BrowseType,
     enabled: Boolean,
     firstVisibleItemIndex: Int,
-): Boolean = isPlaylist && enabled && firstVisibleItemIndex == 0
+): Boolean =
+    (collectionType == BrowseType.PLAYLIST || collectionType == BrowseType.ALBUM) &&
+        enabled && firstVisibleItemIndex == 0
 
 internal fun playlistHeaderWashTranslationY(topInsetPx: Float, scrollOffsetPx: Int): Float =
     topInsetPx - scrollOffsetPx.toFloat()
@@ -11528,13 +11530,14 @@ private fun DesktopCollectionPage(
     val totalSeconds = remember(songs) { songs.sumOf { it.durationText.durationMillis() / 1_000L } }
     val coverUrl = collection.thumbnailUrl ?: songs.firstOrNull()?.thumbnailUrl
     val playlistHeaderAmbience by DesktopArtworkAmbienceSettings.playlistHeaderEnabled.collectAsState()
-    val showHeaderAmbience = collection.type != BrowseType.PLAYLIST || playlistHeaderAmbience
+    val isReleaseCollection = collection.type == BrowseType.PLAYLIST || collection.type == BrowseType.ALBUM
+    val showHeaderAmbience = !isReleaseCollection || playlistHeaderAmbience
     val coverPalette = if (showHeaderAmbience) rememberArtworkColors(coverUrl) else null
     val glowColor = coverPalette?.colors?.firstOrNull() ?: DesktopAccent
     val animatedGlowColor by animateColorAsState(
         targetValue = glowColor,
         animationSpec = tween(durationMillis = 620),
-        label = "playlist-header-artwork-ambience",
+        label = "collection-header-artwork-ambience",
     )
     val playlistPrivacyLabel = rememberDesktopPlaylistPrivacyLabel(
         playlistId = collection.playlistId,
@@ -11599,7 +11602,7 @@ private fun DesktopCollectionPage(
                     }
                 },
         ) {
-            if (collection.type == BrowseType.PLAYLIST && playlistHeaderAmbience) {
+            if (isReleaseCollection && playlistHeaderAmbience) {
                 val washTopPx = with(LocalDensity.current) { (DesktopPageGutter + 4.dp).toPx() }
                 Box(
                     Modifier
@@ -11609,8 +11612,8 @@ private fun DesktopCollectionPage(
                         .graphicsLayer {
                             translationY = playlistHeaderWashTranslationY(washTopPx, collectionListState.firstVisibleItemScrollOffset)
                             alpha = if (
-                                shouldShowPlaylistHeaderWash(
-                                    isPlaylist = true,
+                                shouldShowCollectionHeaderWash(
+                                    collectionType = collection.type,
                                     enabled = playlistHeaderAmbience,
                                     firstVisibleItemIndex = collectionListState.firstVisibleItemIndex,
                                 )
@@ -11744,10 +11747,12 @@ private fun DesktopCollectionPage(
                     val artworkShape = RoundedCornerShape(10.dp)
                     val artwork: @Composable () -> Unit = {
                         Box(Modifier.size(artworkSize), contentAlignment = Alignment.Center) {
-                            val showCoverAura = showHeaderAmbience && collection.type != BrowseType.PLAYLIST
+                            val showCoverAura = showHeaderAmbience &&
+                                collection.type != BrowseType.PLAYLIST &&
+                                collection.type != BrowseType.ALBUM
                             if (showCoverAura) {
-                                // Keep the existing local aura for album/other headers. Playlists use
-                                // the broader scroll-following wash behind the complete header instead.
+                                // Albums and playlists share the broader scroll-following wash behind
+                                // the complete release header; other collection types keep their local aura.
                                 Box(
                                     Modifier
                                         .requiredSize(artworkSize + 56.dp)
@@ -11760,7 +11765,7 @@ private fun DesktopCollectionPage(
                                             ),
                                         ),
                                 )
-                                // Keep the blurred cover echo local to non-playlist collection headers.
+                                // Keep the blurred cover echo local to non-release collection headers.
                                 Box(
                                     Modifier
                                         .requiredSize(artworkSize + 128.dp)
@@ -11779,11 +11784,23 @@ private fun DesktopCollectionPage(
                                 Modifier
                                     .fillMaxSize()
                                     .shadow(
-                                        elevation = if (showCoverAura) 20.dp else 0.dp,
+                                        elevation = when {
+                                            showCoverAura -> 20.dp
+                                            compactCollectionHeader -> 12.dp
+                                            else -> 0.dp
+                                        },
                                         shape = artworkShape,
                                         clip = false,
-                                        ambientColor = if (showCoverAura) animatedGlowColor.copy(alpha = 0.45f) else Color.Transparent,
-                                        spotColor = if (showCoverAura) animatedGlowColor.copy(alpha = 0.45f) else Color.Transparent,
+                                        ambientColor = when {
+                                            showCoverAura -> animatedGlowColor.copy(alpha = 0.45f)
+                                            compactCollectionHeader -> Color.Black.copy(alpha = 0.18f)
+                                            else -> Color.Transparent
+                                        },
+                                        spotColor = when {
+                                            showCoverAura -> animatedGlowColor.copy(alpha = 0.45f)
+                                            compactCollectionHeader -> Color.Black.copy(alpha = 0.18f)
+                                            else -> Color.Transparent
+                                        },
                                     )
                                     .clip(artworkShape),
                             ) {
