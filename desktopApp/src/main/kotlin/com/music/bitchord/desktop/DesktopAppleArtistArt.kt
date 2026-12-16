@@ -196,7 +196,8 @@ internal object DesktopAppleArtistArtRepository {
             ?: squareClip?.obj("previewFrame")
             ?: return null
         val portraitUrl = portrait?.takeIf { wideVideo == null && squareVideo == null && wideStill == null }?.image(380, "jpg")
-        val heroUrl = heroSource.image(if (portraitUrl != null) 600 else HERO_WIDTH, "jpg") ?: return null
+        val heroWidth = if (portraitUrl != null && colorBackdrop == null) 600 else HERO_WIDTH
+        val heroUrl = heroSource.image(heroWidth, "jpg") ?: return null
 
         val logoW = logo?.int("width") ?: 0
         val logoH = logo?.int("height") ?: 0
