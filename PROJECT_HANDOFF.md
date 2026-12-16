@@ -761,3 +761,24 @@ The user tested the review ZIP from Windows CI run #49643960719 and reported the
 - Planned implementation after the currently running hover-fix CI: add `suggestedSongs` to `DesktopCollection`, carry `page.suggested` through `browse`, and render a "Suggested for this playlist" section after the actual playlist's final page has loaded. Filter again against the complete loaded playlist, because the parser's initial-page de-duplication only knows the first page's actual tracks.
 - The add action will call the existing verified account-playlist add/history path with the currently open collection's own playlist ID; `addToAccountPlaylistWithHistory(..., requireVerifiedAdd = true)` already verifies before/after snapshots, tracks new set-video IDs, writes undo history and updates `openedCollection`. This ensures Add on playlist X cannot accidentally target another playlist or open the general picker.
 - Only expose this action when the open playlist is confirmed owned by the active account. Saved/subscribed playlists and Spotify lists are not writable destinations. The suggestion shelf may be absent for playlists YouTube does not offer suggestions for; do not invent replacements if YouTube returns none.
+
+
+### Hover Play overlay — first CI attempt and rerun (2026-12-16)
+
+- App commit: `57fb836ce02245ac23f9b5cdc739eb796288ed19`; exact run [#49682179464](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49682179464), attempt 1 failed at `:desktopApp:test` after compile succeeded.
+- 1,016 tests ran; the single failed test was `DesktopInstantPlaybackEngineTest > ordinary prefetch is reused on manual next without resolving twice`, assertion at test line 172 (`requests.count { it == "second" } == 1)). This test is in the native audio-engine suite and uses a fixed `Thread.sleep(300)` after observing the resolver request, to assume the native decoder has transferred into the upcoming deck. It does not wait for an explicit "upcoming deck installed" signal. The artwork/hover changes do not touch `DesktopAudioEngine`, queue state, stream resolution, or this test.
+- Rerun attempt 2 of the same workflow/job was requested via GitHub Actions and was `in_progress` at this update. No new code change was made for the test failure. Wait for this exact rerun result before considering commit `57fb836` validated.
+- If the same assertion fails again, investigate the test's timing assumption independently; do not modify playback logic merely to make a hover commit green.
+
+### Now Playing side panel reflow — root cause and safe direction (2026-12-16)
+
+- `DesktopPageWithSidePanel` already supports both modes: `overlayPanel=false` measures the page at `windowWidth - trailingPanelWidth`; `overlayPanel=true` measures the page at full width and puts the side panel on top.
+- `DesktopApp.kt` derives `homePanelOverlaysFeed` and passes it into both `DesktopFrame(homePanelOverlay=...)` and `DesktopSidePanelColumn(blurBackground=...)`. It becomes true specifically on the Home/Listen Now destination when no settings/replay/artist/collection is open. The source comment in `DesktopSidePanel.kt` confirms Home is deliberately drawn underneath the glass while other pages reserve a solid column. This is the identified reason the user's Home central content is obscured instead of reflowing.
+- Planned isolated fix: make side-panel reflow the default on Home as on other pages, preserve the frosted panel material if supported by the existing Haze source, and verify shelves/carosels, search and floating player still respect measured end inset. Do not implement by just hiding the panel or overlaying a second scroll container.
+
+### Search paging — exact first-page and UI contracts (2026-12-16)
+
+- `YtMusicRepository.SearchPage(rows, continuation)`, `searchPage(query,filter)`, and `searchContinuation(token,filter)` already exist. They de-duplicate rows within each page by video/browse identity. The current desktop caller path still uses the list-only compatibility method, so the continuation is discarded.
+- Desktop state in `DesktopApp.kt` owns `DesktopSearchSession<SearchResult>` at lines ~576–615; initial submit uses `DesktopMusicSources.search(request.query, request.filter)` and only `searchRows`, `searchLoading`, `searchError` are read. Search screen receives `loadingMore=false` and `onLoadMore={}`.
+- `SearchScreen` already has an end-of-list snapshot-flow prefetch and skeleton. For filtered browse-grid results, the complete grid is a single LazyColumn item, so a final sentinel / explicit retry footer is safer than relying only on the list item count. A failed page must not auto-retry forever. Preserve `SearchFilter.ALL` semantics: "More" is a section in All, not an independent filter.
+ 
