@@ -7004,6 +7004,7 @@ internal fun BitChordDesktopApp(
                         openedCollection != null -> DesktopCollectionPage(
                             collection = openedCollection!!,
                             activeAccount = activeAccount,
+                            activeProfileId = activeProfileId,
                             loadingMore = collectionLoadingMore,
                             onLoadMore = ::loadMoreCollectionSongs,
                             onPlaylistArtworkChanged = ::reloadOpenedCollection,
@@ -10947,6 +10948,7 @@ private fun DesktopCollectionPage(
     onDownloadAll: (List<Song>) -> Unit,
     signedIn: Boolean,
     activeAccount: DesktopGoogleAccount?,
+    activeProfileId: String?,
     onLibraryChanged: () -> Unit,
     onStartMix: (Song) -> Unit,
     onQueueSongs: (List<Song>, Boolean) -> Unit,
@@ -11700,9 +11702,10 @@ private fun DesktopCollectionPage(
             !it.matches(Regex("\\d{1,2}:\\d{2}(?::\\d{2})?")) &&
             !it.matches(Regex("[0-9,.]+\\s*(?:songs?|tracks?)", RegexOption.IGNORE_CASE))
     }.orEmpty()
-    val activePlaylistProfile = remember(activeAccount?.accountId, activeAccount?.activeProfileId, activeAccount?.profiles) {
+    val activePlaylistProfile = remember(activeAccount?.accountId, activeProfileId, activeAccount?.profiles) {
         activeAccount?.let { account ->
-            account.profiles.firstOrNull { it.profileId == account.activeProfileId }
+            account.profiles.firstOrNull { it.profileId == activeProfileId }
+                ?: account.profiles.firstOrNull { it.profileId == account.activeProfileId }
                 ?: account.profiles.firstOrNull()
         }
     }
@@ -11797,9 +11800,11 @@ private fun DesktopCollectionPage(
                 val currentAccount = DesktopAccounts.active()
                 val currentProfile = DesktopAccounts.activeProfile()
                 val sameActiveIdentity =
-                    currentAccount?.accountId == targetAccount.accountId &&
+                    currentAccount != null &&
+                        currentAccount.accountId == targetAccount.accountId &&
                         currentAccount.youtubeDataOidcSubject?.trim() == expectedSubject &&
-                        currentProfile?.profileId == targetProfile.profileId &&
+                        currentProfile != null &&
+                        currentProfile.profileId == targetProfile.profileId &&
                         currentProfile.handle.trim() == requestedHandle
                 if (!sameActiveIdentity) {
                     DesktopPlayerHost.showMessage(
