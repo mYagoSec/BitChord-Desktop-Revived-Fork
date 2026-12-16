@@ -1064,6 +1064,12 @@ object InnertubeParser {
         /** The line under it — "Album • Artist • 2024", or a playlist's blurb. */
         val subtitle: String,
         val thumbnailUrl: String?,
+        /** A public playlist creator, when YouTube supplies a single-owner facepile. */
+        val authorName: String? = null,
+        val authorBrowseId: String? = null,
+        val authorThumbnailUrl: String? = null,
+        /** True when the facepile represents collaborators rather than one creator. */
+        val collaborative: Boolean = false,
     )
 
     /**
@@ -1091,6 +1097,31 @@ object InnertubeParser {
             .filter { it.isNotBlank() }
             .distinct()
             .joinToString(" • ")
+
+        // Playlist pages can expose a creator through the header's facepile.
+        // Its tap command is a stable channel browse id; the display text alone
+        // is not an identity, so never make a profile link from the name alone.
+        val facepile = header.o("facepile").o("avatarStackViewModel")
+        val authorCommand = facepile.o("rendererContext")
+            .o("commandContext").o("onTap").o("innertubeCommand")
+        val collaborative = authorCommand.o("showEngagementPanelEndpoint")
+            .o("identifier").s("tag") == "PAplaylist_collaborate"
+        val authorName = facepile.o("text").s("content")
+            ?.takeIf { it.isNotBlank() && !collaborative }
+        val authorBrowseId = authorCommand.o("browseEndpoint").s("browseId")
+            ?.takeIf { it.isNotBlank() && !collaborative }
+        val authorThumbnailUrl = if (collaborative) null else {
+            facepile.a("avatars").orEmpty()
+                .firstOrNull()
+                .o("avatarViewModel").o("image").a("sources").orEmpty()
+                .mapNotNull { source ->
+                    source.s("url")?.takeIf(String::isNotBlank)?.let { url ->
+                        url to (source.s("width")?.toIntOrNull() ?: 0)
+                    }
+                }
+                .maxByOrNull { it.second }
+                ?.first
+        }
         return BrowseHeader(
             title = title,
             subtitle = subtitle,
@@ -1098,6 +1129,10 @@ object InnertubeParser {
             // there — so the first image under the header is the cover.
             thumbnailUrl = collectRenderers(header, "musicThumbnailRenderer").firstOrNull()
                 .o("thumbnail").a("thumbnails").best(),
+            authorName = authorName,
+            authorBrowseId = authorBrowseId,
+            authorThumbnailUrl = authorThumbnailUrl,
+            collaborative = collaborative,
         )
     }
 

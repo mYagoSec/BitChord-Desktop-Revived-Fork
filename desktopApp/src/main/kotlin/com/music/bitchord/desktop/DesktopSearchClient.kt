@@ -96,6 +96,10 @@ object DesktopSearchClient {
                 description = page.description,
                 owned = page.owned,
                 suggestedSongs = page.suggested,
+                authorName = header?.authorName,
+                authorBrowseId = header?.authorBrowseId,
+                authorThumbnailUrl = header?.authorThumbnailUrl,
+                collaborative = header?.collaborative == true,
             )
         }
 
@@ -224,6 +228,12 @@ data class DesktopCollection(
     val loading: Boolean = false,
     /** YouTube Music's separate suggestions shelf for an owned playlist, not part of its track list. */
     val suggestedSongs: List<Song> = emptyList(),
+    /** Public creator metadata from the playlist header; absent when YouTube does not supply it. */
+    val authorName: String? = null,
+    val authorBrowseId: String? = null,
+    val authorThumbnailUrl: String? = null,
+    /** True when YouTube marks the header facepile as a collaboration. */
+    val collaborative: Boolean = false,
 ) {
     /** The raw id an edit is addressed to; the browse id carries a `VL` prefix. */
     val playlistId: String get() = browseId.removePrefix("VL")

@@ -3284,6 +3284,28 @@ internal fun BitChordDesktopApp(
      * Built once so a row on Downloads or Local Music offers what the player's own "…" offers —
      * Android opens the same `SongActionsSheet` from every one of them.
      */
+    /** Opens a public YouTube channel page from a playlist's verified creator identity. */
+    fun openPlaylistAuthor(browseId: String, name: String, avatarUrl: String?) {
+        if (browseId.isBlank()) return
+        openedArtist = null
+        openedCollection = null
+        openedLocalShelf = null
+        selectedMoodGenre = null
+        libraryShowAll = null
+        overlays.replay = false
+        overlays.settingsPage = null
+        openedBrowse = DesktopBrowseTarget(
+            browseId = browseId,
+            title = name,
+            params = null,
+            profileAvatarUrl = avatarUrl,
+            isProfile = true,
+        )
+        browseState = UiState.Loading
+        browseReloads++
+        DesktopImageLoader.trimMemory()
+    }
+
     fun removeHistorySong(song: Song) {
         scope.launch {
             val token = song.feedbackToken
@@ -6803,6 +6825,8 @@ internal fun BitChordDesktopApp(
                             onItemLongPress = { item -> if (item.videoId != null) openMenu(item.toSong()) },
                             onRetry = { if (openedBrowse != null) browseReloads++ },
                             contentPadding = sharedPagePadding,
+                            profileAvatarUrl = openedBrowse?.takeIf { it.isProfile }?.profileAvatarUrl,
+                            isProfile = openedBrowse?.isProfile == true,
                         )
                         openedArtist != null -> DesktopArtistPage(
                             state = artistState,
@@ -6846,6 +6870,7 @@ internal fun BitChordDesktopApp(
                             onLoadMore = ::loadMoreCollectionSongs,
                             onPlaylistArtworkChanged = ::reloadOpenedCollection,
                             onOpenIntegrations = { openSettingsPage(DesktopSettingsPage.INTEGRATIONS) },
+                            onOpenPlaylistAuthor = ::openPlaylistAuthor,
                             onRename = { overlays.rename = true }.takeIf { openedCollection?.owned == true },
                             onShare = openedCollection
                                 ?.takeIf { it.type == BrowseType.ALBUM || it.type == BrowseType.PLAYLIST }
@@ -9881,7 +9906,13 @@ private fun Song.withSource(source: DesktopQueueSource?): Song = when {
 }
 
 private data class DesktopArtistTarget(val browseId: String, val name: String)
-private data class DesktopBrowseTarget(val browseId: String, val title: String, val params: String?)
+private data class DesktopBrowseTarget(
+    val browseId: String,
+    val title: String,
+    val params: String?,
+    val profileAvatarUrl: String? = null,
+    val isProfile: Boolean = false,
+)
 
 /** One place the window has been: which page, and whatever was open on it. */
 private data class DesktopNavEntry(
@@ -10790,6 +10821,7 @@ private fun DesktopCollectionPage(
     onContextMenu: ((Song) -> Unit)? = null,
     onPlaylistArtworkChanged: () -> Unit,
     onOpenIntegrations: () -> Unit,
+    onOpenPlaylistAuthor: (String, String, String?) -> Unit,
 ) {
     var reorderMode by remember(collection.browseId) { mutableStateOf(false) }
     var reorderLoading by remember(collection.browseId) { mutableStateOf(false) }
@@ -11511,6 +11543,37 @@ private fun DesktopCollectionPage(
             !it.matches(Regex("\\d{1,2}:\\d{2}(?::\\d{2})?")) &&
             !it.matches(Regex("[0-9,.]+\\s*(?:songs?|tracks?)", RegexOption.IGNORE_CASE))
     }.orEmpty()
+    val activePlaylistProfile = remember(activeAccount?.accountId, activeAccount?.activeProfileId, activeAccount?.profiles) {
+        activeAccount?.profiles?.firstOrNull { it.profileId == activeAccount.activeProfileId }
+            ?: activeAccount?.profiles?.firstOrNull()
+    }
+    val matchingActiveProfileAuthor = collection.authorName?.equals(
+        activePlaylistProfile?.name,
+        ignoreCase = true,
+    ) == true
+    val playlistAuthorName = when {
+        collection.type != BrowseType.PLAYLIST || collection.collaborative -> null
+        collection.owned == true -> activePlaylistProfile?.name?.takeIf(String::isNotBlank)
+            ?: collection.authorName
+        else -> collection.authorName
+    }
+    val playlistAuthorAvatar = when {
+        collection.type != BrowseType.PLAYLIST || collection.collaborative -> null
+        collection.owned == true -> activePlaylistProfile?.avatar?.takeIf(String::isNotBlank)
+            ?: collection.authorThumbnailUrl.takeIf { matchingActiveProfileAuthor }
+        else -> collection.authorThumbnailUrl
+    }
+    val playlistAuthorBrowseId = when {
+        collection.type != BrowseType.PLAYLIST || collection.collaborative -> null
+        collection.owned == true -> activePlaylistProfile?.pageId?.takeIf(String::isNotBlank)
+            ?: collection.authorBrowseId.takeIf { matchingActiveProfileAuthor }
+        else -> collection.authorBrowseId
+    }
+    val displayCredit = if (
+        collection.type == BrowseType.PLAYLIST &&
+        playlistAuthorName != null &&
+        credit.equals(playlistAuthorName, ignoreCase = true)
+    ) "" else credit
     val appleAlbumInfo by produceState<DesktopAppleAlbumInfo?>(null, collection.title, credit, collection.type) {
         value = if (collection.type == BrowseType.ALBUM) {
             DesktopAppleArtistArtRepository.albumInfoFor(
@@ -11840,10 +11903,61 @@ private fun DesktopCollectionPage(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (credit.isNotBlank()) {
+                            if (collection.type == BrowseType.PLAYLIST && collection.collaborative) {
+                                Text(
+                                    "Collaborative playlist",
+                                    color = DesktopSecondary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            } else if (playlistAuthorName != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(22.dp))
+                                        .clickable(enabled = playlistAuthorBrowseId != null) {
+                                            playlistAuthorBrowseId?.let { id ->
+                                                onOpenPlaylistAuthor(id, playlistAuthorName, playlistAuthorAvatar)
+                                            }
+                                        }
+                                        .padding(vertical = 3.dp, horizontal = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .size(if (compactCollectionHeader) 28.dp else 34.dp)
+                                            .clip(CircleShape)
+                                            .background(DesktopForeground.copy(alpha = 0.10f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (!playlistAuthorAvatar.isNullOrBlank()) {
+                                            DesktopArtwork(
+                                                playlistAuthorAvatar,
+                                                Modifier.fillMaxSize(),
+                                                contentScale = ContentScale.Crop,
+                                            )
+                                        } else {
+                                            Text(
+                                                playlistAuthorName.take(1).uppercase(),
+                                                color = DesktopForeground,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(9.dp))
+                                    Text(
+                                        playlistAuthorName,
+                                        color = DesktopAccent,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            if (displayCredit.isNotBlank()) {
                                 Spacer(Modifier.height(if (compactCollectionHeader) 4.dp else 6.dp))
                                 Text(
-                                    credit,
+                                    displayCredit,
                                     color = DesktopAccent,
                                     style = if (compactCollectionHeader) {
                                         MaterialTheme.typography.titleMedium.copy(
