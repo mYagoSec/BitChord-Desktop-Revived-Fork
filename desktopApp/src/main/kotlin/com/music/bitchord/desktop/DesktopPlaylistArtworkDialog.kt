@@ -145,7 +145,7 @@ private fun encodeDesktopPlaylistArtwork(image: BufferedImage, mimeType: String)
     try {
         writer.output = imageOutput
         val parameters = writer.defaultWriteParam
-        if (mimeType == MIME_JPEG && parameters.canWriteCompressed) {
+        if (mimeType == MIME_JPEG) {
             parameters.compressionMode = ImageWriteParam.MODE_EXPLICIT
             parameters.compressionQuality = JPEG_COMPRESSION_QUALITY
         }
@@ -450,8 +450,9 @@ internal fun DesktopPlaylistArtworkDialog(
                             dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
                         )
                     }
+                    val imageFormatLabel = if (selected.mimeType == MIME_PNG) "PNG" else "JPEG"
                     Text(
-                        "\${selected.width} × \${selected.height} · \${if (selected.mimeType == MIME_PNG) "PNG" else "JPEG"}",
+                        "${selected.width} × ${selected.height} · $imageFormatLabel",
                         style = MaterialTheme.typography.labelSmall,
                         color = DesktopSecondary,
                     )
