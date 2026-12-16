@@ -817,3 +817,20 @@ The user tested the review ZIP from Windows CI run #49643960719 and reported the
 - Search screen receives actual `loadingMore/hasMore/error/retry` state, draws loading skeletons, a final sentinel and an inline Try again row. The sentinel waits for the final LazyColumn item so filtered Artists/Albums/Playlists grids (a single large list item) do not fetch every page immediately.
 - Four tests cover append/dedupe/token advance, repeated-token termination, stale continuation after query edit, and explicit retry after failure.
 - Do not stack another application-code change until #49686876031 passes or its exact failing tests are diagnosed.
+
+
+### Search pagination verified; updated review ZIP (2026-12-16)
+
+- Commit `9a3533da62e16ad8bd21d6b50d0c5b433de53fce` passed all Windows CI steps in run [#49686876031](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49686876031).
+- Portable review artifact: `16947509497`, `BitChord-Custom-Portable-dev-test`, 279,592,752 bytes; SHA-256 `ce69a61c8a43bdbd53478e23f043201f23f985ea0d6b160431e575c8f2d3001d`; expires `2026-12-23T00:59:41Z`.
+- Search paging is no longer pending: desktop first and subsequent pages are wired to the repository continuation methods; session token-cycle, stale-request and dedupe guards are covered by tests; filtered grids use a terminal sentinel and explicit retry.
+
+### Native playlist suggestions — app commit sent to Windows CI (2026-12-16)
+
+- App commit: `9cf66a2b02496ce229896cf29643a7821edc2c83`, message `feat(playlist): show native suggestions with direct add`.
+- Exact Windows CI run: [#49689610506](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49689610506), exact head `9cf66a2b02496ce229896cf29643a7821edc2c83`; status was `in_progress` when this note was written. Do not stack another app-code commit until the result is known.
+- `DesktopCollection` now retains `SongPage.suggested` as `suggestedSongs`; this was the missing link after the existing Innertube parser and repository had already extracted YouTube Music's separate `Suggestions` shelf.
+- The new section appears only for an owned YouTube playlist after all actual track pages have completed, and only when the service returns actual suggestions. It filters IDs already in the loaded playlist, duplicate suggestions, non-audio video rows, and invalid IDs.
+- Each suggestion row can be played, or added directly to the exact open playlist through `addToAccountPlaylistWithHistory(..., requireVerifiedAdd = true)`. The UI tracks an in-flight add and shows an inline error. The callback rechecks the open playlist's browse ID and ownership before writing. Existing add-history verification and undo logic are reused.
+- Added tests in `DesktopCollectionSuggestionsTest.kt` for duplicates/existing tracks, non-owned/non-YouTube collections, and invalid/video suggestions.
+- No fabricated recommendation fallback: when YouTube Music supplies no Suggestions shelf, the section stays absent.
