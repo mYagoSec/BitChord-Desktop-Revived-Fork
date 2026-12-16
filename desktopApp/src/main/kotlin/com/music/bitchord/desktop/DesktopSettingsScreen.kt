@@ -501,7 +501,7 @@ internal fun DesktopSettingsScreen(
         row("Player theme", "Default Legacy Simple background mesh gradient blur", icon = true) {
             val description = when (playerTheme) {
                 PlayerTheme.DEFAULT -> "The cover's own colours carry on below it."
-                PlayerTheme.LEGACY -> "Animated colours from the cover drift behind the player."
+                PlayerTheme.LEGACY -> "The cover mesh drifts briefly on open and track changes; optional slow motion is available below."
                 PlayerTheme.SIMPLE -> "A soft blur of the cover fills the player."
             }
             DesktopSettingsControl("Player theme", description, icon = DesktopIcons.Settings.Brightness) {
@@ -510,6 +510,16 @@ internal fun DesktopSettingsScreen(
                     DesktopPlayerThemeSettings::setTheme,
                 )
             }
+        }
+        if (playerTheme == PlayerTheme.LEGACY) {
+            val continuousBackdropMotion by DesktopPlayerThemeSettings.continuousBackdropMotion.collectAsState()
+            toggle(
+                "Slow ambient colour motion",
+                "Very slowly moves the cover-colour mesh while the expanded player is visible. Pauses when hidden, during lyrics/queue transitions, and with Reduce animation.",
+                continuousBackdropMotion,
+                DesktopPlayerThemeSettings::setContinuousBackdropMotion,
+                icon = DesktopIcons.Settings.Animation,
+            )
         }
         val appWideAmbience by DesktopArtworkAmbienceSettings.appWideEnabled.collectAsState()
         toggle(

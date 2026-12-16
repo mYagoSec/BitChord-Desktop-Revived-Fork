@@ -530,6 +530,12 @@ private const val PLAYER_DECK_FADE_IN_MS = 700
 /** Shared top-only scrim transition for the Canvas lower deck. */
 private const val SPOTIFY_DECK_TOP_FADE_FRACTION = 0.28f
 
+private const val CONTINUOUS_LEGACY_MESH_DRIFT_MILLIS = 30_000
+private const val CONTINUOUS_LEGACY_MESH_DRIFT_AMPLITUDE = 0.045f
+
+internal fun shouldPauseLegacyBackdropMotion(playerVisible: Boolean, transitionActive: Boolean): Boolean =
+    !playerVisible || transitionActive
+
 // The lower glass and the controls use one piece of motion. Keeping the slide
 // specification here prevents a busy frame from exposing slightly different
 // timings between the surface and the player drawn over it.
@@ -750,6 +756,10 @@ fun NowPlayingScreen(
     modifier: Modifier = Modifier,
     bestPartStartMs: Long? = null,
     onBestPartSeek: (Long) -> Unit = onSeek,
+    /** Desktop-only opt-in; existing installations keep the settled mesh by default. */
+    continuousLegacyBackdropMotionEnabled: Boolean = false,
+    /** False when the expanded player is hidden, unfocused, or covered by another modal. */
+    legacyBackdropMotionVisible: Boolean = true,
 ) {
     val density = LocalDensity.current
     val haptics = rememberHaptics()
@@ -2101,6 +2111,13 @@ fun NowPlayingScreen(
                             PlayerTheme.LEGACY -> MeshGradientBackground(
                                 palette = rememberArtworkColors(remoteArt, canvasFrame),
                                 trackKey = song.videoId,
+                                driftMillis = if (continuousLegacyBackdropMotionEnabled) CONTINUOUS_LEGACY_MESH_DRIFT_MILLIS else 8_000,
+                                driftAmplitude = if (continuousLegacyBackdropMotionEnabled) CONTINUOUS_LEGACY_MESH_DRIFT_AMPLITUDE else 0.16f,
+                                continuous = continuousLegacyBackdropMotionEnabled,
+                                paused = continuousLegacyBackdropMotionEnabled && shouldPauseLegacyBackdropMotion(
+                                    playerVisible = legacyBackdropMotionVisible,
+                                    transitionActive = dockMoving || lyricsOpen || queueOpen || queueDragging || collapsePastSettling,
+                                ),
                                 modifier = Modifier.matchParentSize(),
                             )
                             PlayerTheme.SIMPLE -> fullArtworkBlurContent(Modifier.matchParentSize())
@@ -2398,6 +2415,13 @@ fun NowPlayingScreen(
                     MeshGradientBackground(
                         palette = rememberArtworkColors(remoteArt, canvasFrame),
                         trackKey = song.videoId,
+                        driftMillis = if (continuousLegacyBackdropMotionEnabled) CONTINUOUS_LEGACY_MESH_DRIFT_MILLIS else 8_000,
+                        driftAmplitude = if (continuousLegacyBackdropMotionEnabled) CONTINUOUS_LEGACY_MESH_DRIFT_AMPLITUDE else 0.16f,
+                        continuous = continuousLegacyBackdropMotionEnabled,
+                        paused = continuousLegacyBackdropMotionEnabled && shouldPauseLegacyBackdropMotion(
+                            playerVisible = legacyBackdropMotionVisible,
+                            transitionActive = dockMoving || lyricsOpen || queueOpen || queueDragging || collapsePastSettling,
+                        ),
                         modifier = Modifier.graphicsLayer { alpha = 1f - fullArtworkBackdropAlpha },
                     )
                 } else if (playerBackdropTheme == PlayerTheme.DEFAULT &&
