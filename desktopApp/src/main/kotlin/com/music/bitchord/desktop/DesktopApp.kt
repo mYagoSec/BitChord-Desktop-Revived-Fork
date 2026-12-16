@@ -3679,6 +3679,7 @@ internal fun BitChordDesktopApp(
         openedArtist = null
         openedCollection = null
         openedBrowse = null
+        openedLocalShelf = null
         overlays.replay = false
         overlays.settingsPage = null
         selectedMoodGenre = null
