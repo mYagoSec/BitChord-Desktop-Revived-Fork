@@ -45,6 +45,8 @@ import java.awt.RenderingHints
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import javax.imageio.IIOImage
+import javax.imageio.ImageWriteParam
 import java.io.File
 import javax.imageio.ImageIO
 import javax.imageio.ImageReader
@@ -118,11 +120,8 @@ internal fun cropDesktopPlaylistArtwork(
         source.flush()
     }
 
-    val output = ByteArrayOutputStream()
-    val format = if (mimeType == MIME_PNG) "png" else "jpg"
-    check(ImageIO.write(square, format, output)) { "BitChord could not encode the cropped image." }
+    val encoded = encodeDesktopPlaylistArtwork(square, mimeType)
     square.flush()
-    val encoded = output.toByteArray()
     require(encoded.isNotEmpty() && encoded.size.toLong() <= MAX_PLAYLIST_ARTWORK_BYTES) {
         "The cropped image is too large. Choose a smaller image or use JPEG."
     }
@@ -134,6 +133,30 @@ private data class DesktopPlaylistArtworkImageInfo(
     val height: Int,
     val mimeType: String,
 )
+
+private fun encodeDesktopPlaylistArtwork(image: BufferedImage, mimeType: String): ByteArray {
+    require(mimeType == MIME_JPEG || mimeType == MIME_PNG) { "Choose a JPEG or PNG image." }
+    val format = if (mimeType == MIME_PNG) "png" else "jpg"
+    val writer = ImageIO.getImageWritersByFormatName(format).asSequence().firstOrNull()
+        ?: throw IllegalStateException("BitChord could not encode this image format.")
+    val output = ByteArrayOutputStream()
+    val imageOutput = ImageIO.createImageOutputStream(output)
+        ?: throw IllegalStateException("BitChord could not create an image output stream.")
+    try {
+        writer.output = imageOutput
+        val parameters = writer.defaultWriteParam
+        if (mimeType == MIME_JPEG && parameters.canWriteCompressed) {
+            parameters.compressionMode = ImageWriteParam.MODE_EXPLICIT
+            parameters.compressionQuality = JPEG_COMPRESSION_QUALITY
+        }
+        writer.write(null, IIOImage(image, null, null), parameters)
+        imageOutput.flush()
+    } finally {
+        writer.dispose()
+        imageOutput.close()
+    }
+    return output.toByteArray()
+}
 
 private fun inspectPlaylistArtwork(bytes: ByteArray): DesktopPlaylistArtworkImageInfo {
     require(bytes.isNotEmpty()) { "The selected image is empty." }
@@ -167,6 +190,8 @@ private fun inspectPlaylistArtwork(bytes: ByteArray): DesktopPlaylistArtworkImag
 }
 
 private fun loadDesktopPlaylistArtwork(file: File): DesktopPlaylistArtworkSource {
+    require(file.isFile) { "Choose an image file." }
+    require(file.length() in 1..MAX_PLAYLIST_ARTWORK_BYTES) { "Choose an image smaller than 50 MiB." }
     val bytes = file.readBytes()
     val info = inspectPlaylistArtwork(bytes)
     val source = ImageIO.read(ByteArrayInputStream(bytes))
@@ -190,11 +215,7 @@ private fun loadDesktopPlaylistArtwork(file: File): DesktopPlaylistArtworkSource
             }
         }
     }
-    val previewBytes = ByteArrayOutputStream().use { output ->
-        val format = if (info.mimeType == MIME_PNG) "png" else "jpg"
-        check(ImageIO.write(previewImage, format, output)) { "BitChord could not create an image preview." }
-        output.toByteArray()
-    }
+    val previewBytes = encodeDesktopPlaylistArtwork(previewImage, info.mimeType)
     previewImage.flush()
     return DesktopPlaylistArtworkSource(
         originalBytes = bytes,
@@ -306,6 +327,19 @@ internal fun DesktopPlaylistArtworkDialog(
                     DesktopYouTubeDataAuth.Outcome.NeedsConsent ->
                         throw IllegalStateException("Google authorization needs to be renewed in Account & integrations.")
                     is DesktopYouTubeDataAuth.Outcome.Granted -> authorization.accessToken
+                }
+                val latestActiveAccountId = withContext(Dispatchers.IO) { DesktopAccounts.active()?.accountId }
+                check(latestActiveAccountId == targetAccountId) {
+                    "The active BitChord account changed during authorization. Reopen this dialog before uploading."
+                }
+                val latestSavedAccount = withContext(Dispatchers.IO) {
+                    DesktopAccounts.accounts().firstOrNull { it.accountId == targetAccountId }
+                }
+                check(
+                    latestSavedAccount?.youtubeDataOidcSubject == targetSubject &&
+                        latestSavedAccount.youtubeDataChannelId == targetChannel
+                ) {
+                    "The connected Google account or selected YouTube channel changed during authorization. Refresh Account & integrations first."
                 }
                 status = "Verifying channel ownership and uploading…"
                 api.setPlaylistImage(
@@ -464,7 +498,7 @@ internal fun DesktopPlaylistArtworkDialog(
             }
 
             if (loading || uploading) {
-                LinearProgressIndicator(Modifier.fillMaxWidth(), color = DesktopAccent)
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = DesktopAccent)
                 Text(
                     if (loading) "Loading image preview…" else status ?: "Uploading playlist artwork…",
                     style = MaterialTheme.typography.bodySmall,
@@ -495,3 +529,4 @@ private const val PREVIEW_MAX_EDGE = 960
 private const val MAX_IMAGE_DIMENSION = 16_000
 private const val MAX_IMAGE_PIXELS = 40_000_000L
 private const val MAX_PLAYLIST_ARTWORK_BYTES = 50L * 1024L * 1024L
+private const val JPEG_COMPRESSION_QUALITY = 0.94f
