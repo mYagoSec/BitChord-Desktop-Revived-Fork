@@ -869,3 +869,17 @@ The user tested the review ZIP from Windows CI run #49643960719 and reported the
 
 - Exact CI [#49691650694](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49691650694), app commit `46e30bfcea11e9e52bef5653115b783c18804cb1`: Windows desktop test step passed. Portable app build had advanced to `in_progress`; ZIP, Automix check and updater stages still pending.
 - Reorder button now opens the existing sort dropdown when the current server sort is not Manual; selecting the menu's explicit `Manual playlist order` makes the server change and reload. Once that mode is confirmed, the button enters the previously existing reorder flow.
+
+
+### Manual playlist reorder — full Windows CI passed and portable review ZIP published (2026-12-16)
+
+- Exact CI [#49691650694](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49691650694) for app commit `46e30bfcea11e9e52bef5653115b783c18804cb1` completed with `success`.
+- All stages passed: Windows desktop tests, portable build, Automix native/model packaging, ZIP, real ZIP in-place updater helper and upload.
+- Review artifact `16950639668`, `BitChord-Custom-Portable-dev-test`, 279,620,846 bytes, SHA-256 `696d7ea5e26ba9b7c22a02502a06ded4b5cb947e8b090bd5cf64fdf67107d13d`, expires `2026-12-23T01:30:52Z`.
+- User-visible change: Reorder button is actionable before Manual mode, opens the existing Sort dropdown, and clearly instructs the user to select Manual. Once the server confirms Manual after reload, the original stable-entry-ID reorder flow is available. Manual dragging on an authenticated real playlist remains to be checked by the user.
+
+### Artist circular fallback visibility — next isolated fix selected (2026-12-16)
+
+- The artist hero uses a circular layout only when Apple artist metadata has no motion video. In that path `DesktopArtistBanner` paints `appleArt.heroUrl ?: fallbackUrl` behind the sharp portrait, with 72dp blur, alpha 0.42, then a strong vertical wash (0.28 alpha at top, 0.70 at mid-height, fully opaque at bottom).
+- For artists with only square/portrait metadata, `DesktopAppleArtistArtRepository` sets `heroUrl` from that portrait and `portraitUrl` from the same source. There is no hidden panoramic still in that response. The issue is the restrained presentation of the fallback, not a missing URL the branch can restore.
+- Next isolated change will make the existing circular backdrop more perceptible (moderate blur, stronger alpha, lighter top/mid scrim) while retaining a sharp separate central portrait and the adaptive dark palette. No image stretching or invented panorama; the full-bleed path for genuine wide still/video assets remains unchanged.
