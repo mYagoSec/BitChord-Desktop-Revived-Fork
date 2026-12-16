@@ -167,6 +167,7 @@ internal fun DesktopSettingsScreen(
         page == MAIN -> scroll.overview
         else -> scroll.forPage(page)
     }
+    RegisterDesktopGlobalScrollbar(listState)
     when (page) {
         AUDIO_QUALITY -> DesktopSettingsChoicePage(
             page.title, DesktopAudioQuality.entries, audioQuality, listState, { it.label }, { it.detail },

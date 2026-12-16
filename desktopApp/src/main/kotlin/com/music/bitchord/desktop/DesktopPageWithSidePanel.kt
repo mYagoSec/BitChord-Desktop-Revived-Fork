@@ -1,9 +1,11 @@
 package com.music.bitchord.desktop
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -11,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
 
 /**
  * Width available to the main page after measuring the trailing panel.
@@ -44,6 +47,9 @@ internal fun DesktopPageWithSidePanel(
                 CompositionLocalProvider(LocalDesktopShelfEndInset provides shelfInset) { content() }
             }
             Box(Modifier.fillMaxHeight().onSizeChanged { panelWidth.intValue = it.width }) { panel() }
+            Box(Modifier.fillMaxSize()) {
+                DesktopGlobalScrollbarOverlay(Modifier.align(Alignment.CenterEnd))
+            }
         },
     ) { children, constraints ->
         val width = constraints.maxWidth
@@ -51,9 +57,11 @@ internal fun DesktopPageWithSidePanel(
         val trailing = children[1].measure(Constraints(0, width, height, height))
         val pageWidth = desktopPageContentWidth(width, trailing.width, overlayPanel)
         val page = children[0].measure(Constraints.fixed(pageWidth, height))
+        val scrollbarOverlay = children[2].measure(Constraints.fixed(width, height))
         layout(width, height) {
             page.place(0, 0)
             trailing.place(width - trailing.width, 0)
+            scrollbarOverlay.place(0, 0)
         }
     }
 }

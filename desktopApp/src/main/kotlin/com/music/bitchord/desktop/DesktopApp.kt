@@ -101,6 +101,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -639,6 +640,7 @@ internal fun BitChordDesktopApp(
     val libraryListState = rememberLazyListState()
     val libraryGridState = rememberLazyGridState()
     val spotifyGridState = rememberLazyGridState()
+    val moodGridState = rememberLazyGridState()
     /** A Library shelf's "Show all", open as a grid in place of the page. */
     var libraryShowAll by remember { mutableStateOf<HomeShelf?>(null) }
     /** Where the one back button in the top bar goes: every place visited, oldest first. */
@@ -6422,6 +6424,24 @@ internal fun BitChordDesktopApp(
                             }
                         },
                 ) {
+                    val pageScrollbarState: ScrollableState? = when {
+                        overlays.settingsPage != null || overlays.replay ||
+                            openedBrowse != null || openedLocalShelf != null || openedArtist != null ||
+                            openedCollection != null -> null
+                        destination == DesktopDestination.LISTEN_NOW &&
+                            showMoodGrid && !DesktopContentPreferences.hideHomeMoods -> moodGridState
+                        destination == DesktopDestination.LISTEN_NOW -> homeListState
+                        destination == DesktopDestination.RADIO -> radioListState
+                        destination == DesktopDestination.NEW -> newListState
+                        (destination == DesktopDestination.SEARCH || destination == DesktopDestination.EXPLORE) &&
+                            selectedMoodGenre != null -> moodGenreListState
+                        destination == DesktopDestination.SEARCH && searchCommitted -> searchListState
+                        destination == DesktopDestination.SPOTIFY -> spotifyGridState
+                        destination == DesktopDestination.LIBRARY && libraryShowAll != null -> libraryGridState
+                        destination == DesktopDestination.LIBRARY -> libraryListState
+                        else -> null
+                    }
+                    RegisterDesktopGlobalScrollbar(pageScrollbarState)
                     when {
                         // Settings and its pages stand in for the page, held to the width the
                         // Settings card had. Its prompts are still cards, over the page.
@@ -6912,7 +6932,7 @@ internal fun BitChordDesktopApp(
                         destination == DesktopDestination.LISTEN_NOW && showMoodGrid && !DesktopContentPreferences.hideHomeMoods -> Column(Modifier.fillMaxSize()) {
                             TextButton(onClick = { showMoodGrid = false }) { Text("Back to Home") }
                             MoodGridPage(
-                                gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState(),
+                                gridState = moodGridState,
                                 onClick = { mood, label -> openTopPick(TopPicks.moodStation(mood), label) },
                                 contentPadding = sharedPagePadding,
                                 artworkMotion = !shortcutBlockedByModal && overlays.settingsPage == null && !overlays.nowPlaying && shortcutWindowInfo.isWindowFocused && !DesktopAppearanceSettings.reduceAnimation.value,
@@ -7136,6 +7156,7 @@ internal fun BitChordDesktopApp(
                             landingPanelColor = Color.Transparent,
                             landingPanelShadowElevation = 0.dp,
                             landingContent = {
+                                RegisterDesktopGlobalScrollbar(exploreListState, enabled = !searchCommitted)
                                 ExploreScreen(
                                     state = exploreState,
                                     listState = exploreListState,
@@ -8591,6 +8612,7 @@ internal fun DesktopFrame(
 ) {
     val haze = remember { HazeState() }
     val menuHaze = remember { HazeState() }
+    val globalScrollbarRegistry = remember { DesktopGlobalScrollbarRegistry() }
     menuPortal.onClosed = onMenuClosed
     val oldTopPlayerEnabled by DesktopAppearanceSettings.enableOldTopMusicPlayerStyle.collectAsState()
     val fullScreen by DesktopWindowMode.fullScreen.collectAsState()
@@ -8629,6 +8651,7 @@ internal fun DesktopFrame(
         LocalDesktopMenuPortal provides menuPortal,
         LocalDesktopTitleBarHitTestRegistry provides hitTestRegistry,
         LocalDesktopIntegratedTitleBar provides hasIntegratedTitleBarSpacer,
+        LocalDesktopGlobalScrollbarRegistry provides globalScrollbarRegistry,
     ) {
         Box(modifier.fillMaxSize().background(containerColor).desktopMenuPointer(menuPortal)) {
             // Preserve blur for the floating player; the sidebar itself remains opaque.
@@ -8941,6 +8964,7 @@ private fun DesktopArtistPage(
                         null
                     }
                 val artistListState = rememberLazyListState()
+                RegisterDesktopGlobalScrollbar(artistListState)
                 val collapseProgress by remember(artistListState) {
                     derivedStateOf {
                         if (artistListState.firstVisibleItemIndex > 0) 1f
@@ -9865,6 +9889,7 @@ private fun DesktopHistoryPage(
     onContextMenu: ((Song) -> Unit)? = null,
 ) {
     val historyListState = rememberLazyListState()
+    RegisterDesktopGlobalScrollbar(historyListState)
     DesktopPageScaffold(contentPadding) {
         LazyColumn(
             state = historyListState,
@@ -9968,6 +9993,7 @@ private fun DesktopPlaylistDownloadsContent(
     }
     val showGrid = view == DesktopLibraryView.GRID
     val gridState = rememberLazyGridState()
+    RegisterDesktopGlobalScrollbar(gridState)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = if (showGrid) desktopShelfCardCount(maxWidth + DesktopPageGutter * 2) else 1
         LazyVerticalGrid(
@@ -10492,6 +10518,12 @@ private fun DesktopLibrarySongContent(
 ) {
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
+    val activeScrollState: ScrollableState? = when {
+        songs.isEmpty() -> null
+        view == DesktopLibraryView.GRID -> gridState
+        else -> listState
+    }
+    RegisterDesktopGlobalScrollbar(activeScrollState)
     if (songs.isEmpty()) {
         DesktopEmptyPage(BitChordIcons.Search, emptyTitle, emptyDescription)
     } else if (view == DesktopLibraryView.GRID) {
@@ -10606,6 +10638,12 @@ private fun DesktopLibraryGroupingContent(
 ) {
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
+    val activeScrollState: ScrollableState? = when {
+        groups.isEmpty() -> null
+        view == DesktopLibraryView.GRID -> gridState
+        else -> listState
+    }
+    RegisterDesktopGlobalScrollbar(activeScrollState)
     if (groups.isEmpty()) {
         DesktopEmptyPage(BitChordIcons.Search, "Nothing here yet", "Music will be grouped as it is added.")
     } else if (view == DesktopLibraryView.GRID) {

@@ -55,6 +55,7 @@ internal fun DesktopShelfBrowsePage(
     modifier: Modifier = Modifier,
 ) {
     val gridState = rememberLazyGridState()
+    RegisterDesktopGlobalScrollbar(gridState)
     val shelfItems = (state as? UiState.Success)?.data.orEmpty()
         .flatMap(HomeShelf::items)
         .distinctBy { it.browseId ?: it.videoId ?: "${it.title}\n${it.subtitle}" }
