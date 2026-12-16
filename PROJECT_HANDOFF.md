@@ -848,3 +848,12 @@ The user tested the review ZIP from Windows CI run #49643960719 and reported the
 - The row-level manual drag implementation already exists and uses stable playlist entry `setVideoId` values. The user's reported inability to start reorder has a confirmed UI cause: the header Reorder button is disabled unless `serverSortMode == PlaylistVideoOrder.MANUAL`, and the disabled text says "Choose manual order first".
 - The existing adjacent Sort dropdown already includes the explicit `Manual playlist order` option and applies it through the server-side `setOpenPlaylistVideoOrder(MANUAL)` request, which reloads the collection on success. Preserve this server-side requirement and the stable-entry/conflict safety.
 - Next isolated change: make the disabled Reorder button actionable when the server mode is not Manual. Clicking it should open the existing Sort dropdown (rather than silently changing server sort), and its label should clearly explain `Choose manual order`; after the user selects `Manual playlist order` and the refreshed collection reports Manual, the same button becomes `Reorder` and calls the existing full-entry snapshot/reorder flow. Keep it disabled only while its own loading/saving work is active. No drag algorithm changes unless manual Windows testing demonstrates another defect.
+
+
+### Manual playlist reorder prerequisite — actionable button sent to Windows CI (2026-12-16)
+
+- App commit: `46e30bfcea11e9e52bef5653115b783c18804cb1`, message `fix(playlist): make manual reorder prerequisite actionable`.
+- Exact Windows CI run: [#49691650694](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49691650694), exact head `46e30bfcea11e9e52bef5653115b783c18804cb1`; initial status `in_progress`.
+- The Reorder header control is now actionable before Manual mode is active. It opens the already-existing Sort dropdown and labels the step `Choose manual order…`; selecting `Manual playlist order` continues through the existing server-side order change and reload. Once the refreshed page reports Manual, the control becomes `Reorder` and starts the existing whole-playlist stable-entry-ID drag flow.
+- This is deliberately not a silent server sort change. No drag algorithm, set-video IDs, conflict checks, save/rollback or history behavior were changed. Manual real-playlist drag validation remains necessary on Windows.
+- Do not stack another app-code commit until exact run #49691650694 resolves.
