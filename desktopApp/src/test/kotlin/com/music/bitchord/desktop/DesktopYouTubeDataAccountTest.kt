@@ -20,6 +20,44 @@ class DesktopYouTubeDataAccountTest {
     }
 
     @Test
+    fun currentlySelectedMusicProfileTakesPrecedenceOverAccountsSavedDefault() {
+        val personal = DesktopYouTubeProfile(
+            profileId = "personal",
+            name = "Personal channel",
+            handle = "@personal",
+        )
+        val brand = DesktopYouTubeProfile(
+            profileId = "brand",
+            name = "Brand channel",
+            handle = "@brand",
+            pageId = "UC-brand",
+            isBrandAccount = true,
+        )
+        val account = DesktopGoogleAccount(
+            accountId = "account",
+            profiles = listOf(personal, brand),
+            activeProfileId = personal.profileId,
+        )
+
+        assertEquals(brand, desktopYouTubeProfileForSelection(account, brand.profileId))
+    }
+
+    @Test
+    fun selectedMusicProfileFallsBackToSavedDefaultThenFirstProfileOnlyWhenMissing() {
+        val personal = DesktopYouTubeProfile(profileId = "personal", name = "Personal")
+        val brand = DesktopYouTubeProfile(profileId = "brand", name = "Brand", pageId = "UC-brand")
+        val account = DesktopGoogleAccount(
+            accountId = "account",
+            profiles = listOf(personal, brand),
+            activeProfileId = brand.profileId,
+        )
+
+        assertEquals(brand, desktopYouTubeProfileForSelection(account, "stale-selection"))
+        assertEquals(personal, desktopYouTubeProfileForSelection(account.copy(activeProfileId = null), "stale-selection"))
+        assertNull(desktopYouTubeProfileForSelection(account.copy(profiles = emptyList()), "brand"))
+    }
+
+    @Test
     fun verifiedIdentityBindsToCapturedAccountWithoutChangingMusicProfiles() {
         val profile = DesktopYouTubeProfile(
             profileId = "music-profile",

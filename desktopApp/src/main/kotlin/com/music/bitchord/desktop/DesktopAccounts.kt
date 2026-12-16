@@ -44,6 +44,18 @@ data class DesktopGoogleAccount(
 )
 
 /**
+ * Resolves the currently selected Music profile, falling back to the account's saved selection
+ * and then its first profile only when the explicit current selection is unavailable.
+ */
+internal fun desktopYouTubeProfileForSelection(
+    account: DesktopGoogleAccount,
+    selectedProfileId: String?,
+): DesktopYouTubeProfile? =
+    account.profiles.firstOrNull { it.profileId == selectedProfileId }
+        ?: account.profiles.firstOrNull { it.profileId == account.activeProfileId }
+        ?: account.profiles.firstOrNull()
+
+/**
  * Adds the verified YouTube Data API identity to the exact saved BitChord account that
  * initiated OAuth. The target is found by its captured account ID and rechecked against its
  * current email; a changed or removed account is never silently rebound.
@@ -214,9 +226,7 @@ internal object DesktopAccounts {
 
     fun activeProfile(): DesktopYouTubeProfile? {
         val account = active() ?: return null
-        return account.profiles.firstOrNull { it.profileId == activeProfileId() }
-            ?: account.profiles.firstOrNull { it.profileId == account.activeProfileId }
-            ?: account.profiles.firstOrNull()
+        return desktopYouTubeProfileForSelection(account, activeProfileId())
     }
 
     /** The identity for a stored account, or null when its cookie has gone. */

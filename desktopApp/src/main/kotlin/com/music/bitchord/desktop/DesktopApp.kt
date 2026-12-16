@@ -887,11 +887,7 @@ internal fun BitChordDesktopApp(
     var activeProfileId by remember { mutableStateOf(DesktopAccounts.activeProfileId()) }
     fun selectedHomeIdentity(): DesktopHomeCache.Identity {
         val account = accounts.firstOrNull { it.accountId == activeAccountId } ?: accounts.firstOrNull()
-        val profile = account?.profiles?.let { profiles ->
-            profiles.firstOrNull { it.profileId == activeProfileId }
-                ?: profiles.firstOrNull { it.profileId == account.activeProfileId }
-                ?: profiles.firstOrNull()
-        }
+        val profile = account?.let { desktopYouTubeProfileForSelection(it, activeProfileId) }
         return DesktopHomeCache.Identity(account?.accountId, profile?.profileId)
     }
     val selectedHomeIdentity = selectedHomeIdentity()
@@ -11703,11 +11699,7 @@ private fun DesktopCollectionPage(
             !it.matches(Regex("[0-9,.]+\\s*(?:songs?|tracks?)", RegexOption.IGNORE_CASE))
     }.orEmpty()
     val activePlaylistProfile = remember(activeAccount?.accountId, activeProfileId, activeAccount?.profiles) {
-        activeAccount?.let { account ->
-            account.profiles.firstOrNull { it.profileId == activeProfileId }
-                ?: account.profiles.firstOrNull { it.profileId == account.activeProfileId }
-                ?: account.profiles.firstOrNull()
-        }
+        activeAccount?.let { account -> desktopYouTubeProfileForSelection(account, activeProfileId) }
     }
     val matchingActiveProfileAuthor = collection.authorName?.equals(
         activePlaylistProfile?.name,
