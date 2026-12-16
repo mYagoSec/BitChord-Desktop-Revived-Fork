@@ -6871,6 +6871,7 @@ internal fun BitChordDesktopApp(
                             onPlaylistArtworkChanged = ::reloadOpenedCollection,
                             onOpenIntegrations = { openSettingsPage(DesktopSettingsPage.INTEGRATIONS) },
                             onOpenPlaylistAuthor = ::openPlaylistAuthor,
+                            onOpenArtist = ::openArtist,
                             onRename = { overlays.rename = true }.takeIf { openedCollection?.owned == true },
                             onShare = openedCollection
                                 ?.takeIf { it.type == BrowseType.ALBUM || it.type == BrowseType.PLAYLIST }
@@ -10822,6 +10823,7 @@ private fun DesktopCollectionPage(
     onPlaylistArtworkChanged: () -> Unit,
     onOpenIntegrations: () -> Unit,
     onOpenPlaylistAuthor: (String, String, String?) -> Unit,
+    onOpenArtist: (String, String) -> Unit,
 ) {
     var reorderMode by remember(collection.browseId) { mutableStateOf(false) }
     var reorderLoading by remember(collection.browseId) { mutableStateOf(false) }
@@ -11576,11 +11578,32 @@ private fun DesktopCollectionPage(
         playlistAuthorName != null &&
         credit.equals(playlistAuthorName, ignoreCase = true)
     ) "" else credit
-    val appleAlbumInfo by produceState<DesktopAppleAlbumInfo?>(null, collection.title, credit, collection.type) {
+    val albumLeadArtist = remember(songs, credit) {
+        songs.asSequence()
+            .flatMap { it.artists.asSequence() }
+            .firstOrNull()
+    }
+    val albumArtistName = albumLeadArtist?.name?.takeIf(String::isNotBlank)
+        ?: credit.takeIf(String::isNotBlank)
+        ?: songs.firstOrNull()?.artist?.takeIf(String::isNotBlank).orEmpty()
+    val albumArtistBrowseId = albumLeadArtist?.browseId?.takeIf(String::isNotBlank)
+        ?: songs.firstNotNullOfOrNull { it.artistId?.takeIf(String::isNotBlank) }
+    val appleArtistArtRevision by DesktopAppleArtistArtRepository.updates.collectAsState()
+    val appleAlbumArtistArt by produceState<DesktopAppleArtistArt?>(
+        initialValue = DesktopAppleArtistArtRepository.cached(albumArtistName),
+        key1 = albumArtistName,
+        key2 = appleArtistArtRevision,
+        key3 = collection.type,
+    ) {
+        value = if (collection.type == BrowseType.ALBUM && albumArtistName.isNotBlank()) {
+            DesktopAppleArtistArtRepository.artFor(albumArtistName)
+        } else null
+    }
+    val appleAlbumInfo by produceState<DesktopAppleAlbumInfo?>(null, collection.title, albumArtistName, collection.type) {
         value = if (collection.type == BrowseType.ALBUM) {
             DesktopAppleArtistArtRepository.albumInfoFor(
                 album = collection.title,
-                artist = credit.ifBlank { songs.firstOrNull()?.artist.orEmpty() },
+                artist = albumArtistName,
             )
         } else {
             null
@@ -11956,7 +11979,66 @@ private fun DesktopCollectionPage(
                                     )
                                 }
                             }
-                            if (displayCredit.isNotBlank()) {
+                            if (collection.type == BrowseType.ALBUM && albumArtistName.isNotBlank()) {
+                                Spacer(Modifier.height(if (compactCollectionHeader) 4.dp else 6.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(28.dp))
+                                        .clickable(enabled = albumArtistBrowseId != null) {
+                                            albumArtistBrowseId?.let { id ->
+                                                onOpenArtist(id, albumArtistName)
+                                            }
+                                        }
+                                        .padding(horizontal = 2.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(if (compactCollectionHeader) 34.dp else 46.dp)
+                                            .clip(CircleShape)
+                                            .background(DesktopForeground.copy(alpha = 0.10f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        val artistImage = appleAlbumArtistArt?.portraitUrl
+                                            ?: appleAlbumArtistArt?.heroUrl
+                                        if (!artistImage.isNullOrBlank()) {
+                                            DesktopArtwork(
+                                                artistImage,
+                                                Modifier.fillMaxSize(),
+                                                contentScale = ContentScale.Crop,
+                                            )
+                                        } else {
+                                            Text(
+                                                albumArtistName.take(1).uppercase(),
+                                                color = DesktopForeground,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(verticalArrangement = Arrangement.Center) {
+                                        Text(
+                                            albumArtistName,
+                                            color = DesktopAccent,
+                                            style = if (compactCollectionHeader) {
+                                                MaterialTheme.typography.titleMedium.copy(
+                                                    fontSize = if (stacked) 16.sp else 19.sp,
+                                                    lineHeight = if (stacked) 21.sp else 24.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                            } else MaterialTheme.typography.titleMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            "Artist",
+                                            color = DesktopSecondary,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            } else if (displayCredit.isNotBlank()) {
                                 Spacer(Modifier.height(if (compactCollectionHeader) 4.dp else 6.dp))
                                 Text(
                                     displayCredit,
