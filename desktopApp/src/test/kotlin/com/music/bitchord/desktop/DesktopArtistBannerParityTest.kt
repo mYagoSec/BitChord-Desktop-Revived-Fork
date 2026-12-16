@@ -76,6 +76,14 @@ class DesktopArtistBannerParityTest {
     }
 
     @Test
+    fun circularArtistBackdropRemainsVisibleAndFadesWithCollapse() {
+        assertEquals(0.82f, computeArtistStillBackdropAlpha(0f), 0.001f)
+        assertEquals(0.369f, computeArtistStillBackdropAlpha(1f), 0.001f)
+        assertEquals(0.82f, computeArtistStillBackdropAlpha(-1f), 0.001f)
+        assertEquals(0.369f, computeArtistStillBackdropAlpha(2f), 0.001f)
+    }
+
+    @Test
     fun letterboxFeatherAppliesToSquareOnlyOrUltraWideMotion() {
         assertTrue(shouldUseLetterboxFeatherMotion(artistArt(squareVideoUrl = "https://example.com/sq.m3u8"), 1.0f))
         assertTrue(shouldUseLetterboxFeatherMotion(artistArt(wideVideoUrl = "https://example.com/wide.m3u8"), 2.6f))

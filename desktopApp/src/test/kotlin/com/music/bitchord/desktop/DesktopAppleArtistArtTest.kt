@@ -69,6 +69,27 @@ class DesktopAppleArtistArtTest {
     }
 
     @Test
+    fun wideColorBackdropIsUsedBehindTheSeparateCircularPortrait() {
+        val art = assertNotNull(parse("""
+            {"artistLogo":null,
+             "artwork":{"dictionary":{"url":"$image","width":800,"height":800,"bgColor":"252524"}},
+             "colorBackdropArtwork":{"dictionary":{"url":"$image","width":1920,"height":1080,"bgColor":"1A2233"}}}
+        """))
+
+        assertEquals(
+            image.replace("{w}", "1600").replace("{h}", "900").replace("{c}", "bb").replace("{f}", "jpg"),
+            art.heroUrl,
+        )
+        assertEquals(
+            image.replace("{w}", "380").replace("{h}", "380").replace("{c}", "bb").replace("{f}", "jpg"),
+            art.portraitUrl,
+        )
+        assertEquals(0xFF1A2233.toInt(), art.background)
+        assertFalse(art.hasWideArtwork)
+        assertTrue(shouldUseCircularArtistFallback(art))
+    }
+
+    @Test
     fun artistWithoutMotionOrLogoStillHasAnArtworkHeader() {
         val art = assertNotNull(parse("""
             {"artistLogo":null,

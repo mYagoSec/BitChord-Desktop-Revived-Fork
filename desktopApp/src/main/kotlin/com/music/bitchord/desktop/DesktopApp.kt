@@ -9157,6 +9157,9 @@ private fun DesktopArtistPage(
 internal fun shouldUseCircularArtistFallback(art: DesktopAppleArtistArt?): Boolean =
     art?.wideVideoUrl == null && art?.squareVideoUrl == null && art?.hasWideArtwork != true
 
+internal fun computeArtistStillBackdropAlpha(collapseProgress: Float): Float =
+    0.82f * (1f - collapseProgress.coerceIn(0f, 1f) * 0.55f)
+
 internal fun shouldUseLetterboxFeatherMotion(
     art: DesktopAppleArtistArt?,
     videoAspect: Float?,
@@ -9229,8 +9232,8 @@ private fun DesktopArtistBanner(
                 backdropUrl,
                 Modifier
                     .matchParentSize()
-                    .blur(if (reducedBlur) 0.dp else 48.dp)
-                    .graphicsLayer { alpha = 0.62f * (1f - collapseProgress * 0.55f) },
+                    .blur(if (reducedBlur) 0.dp else 18.dp)
+                    .graphicsLayer { alpha = computeArtistStillBackdropAlpha(collapseProgress) },
                 px = HEADER_ART_PX,
             )
             Box(

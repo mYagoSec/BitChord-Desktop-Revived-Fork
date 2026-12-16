@@ -179,7 +179,10 @@ internal object DesktopAppleArtistArtRepository {
         val logo = header.dict("artistLogo")
         val wideStill = header.dict("wideArtwork")
         val portrait = header.dict("circleArtwork") ?: header.dict("artwork")
-        val still = wideStill ?: portrait ?: header.dict("colorBackdropArtwork")
+        val colorBackdrop = header.dict("colorBackdropArtwork")
+        // Apple's color backdrop is the wide hero source; don't let the circular portrait
+        // win merely because both assets are present. Keep the portrait separately below.
+        val still = wideStill ?: colorBackdrop ?: portrait
         val wideClip = header.dict("wideVideoArtwork")?.let {
             it.obj("motionArtistFullscreen16x9") ?: it.obj("motionArtistWide16x9")
         }
