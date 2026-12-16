@@ -913,3 +913,11 @@ The user tested the review ZIP from Windows CI run #49643960719 and reported the
 - `DesktopArtworkCache.clear()` currently clears only the decoded in-memory cache; the Storage "Clear image cache" operation also clears Coil's memory/disk cache through its own path.
 - The 16–32 MiB decoded working set can hold only a modest number of 400 px covers (each decoded bitmap costs roughly 640 KiB before object overhead), so eviction/re-fetch while moving through long lists is plausible. This is a separate hypothesis from the initial visible load latency and from the hover-overlay bug.
 - Before changing the cache, instrument/test first-visible request latency, number of duplicate URL requests, memory-cache hit/miss/eviction counts, and behavior after leaving/re-entering Home/playlist pages. If a bounded HTTP disk cache is added for `DesktopArtworkCache`, integrate it with the existing Clear image cache action and a bounded disk quota; do not simply raise native bitmap memory on the user's 16 GiB system.
+
+
+### Artist hero test-import correction — exact Windows CI rerun (2026-12-16)
+
+- First implementation commit `1ec8c34ae6e3aa7ac923e4b11f2b969bf078f13e` failed only at `desktopApp:compileTestKotlin`: the new `DesktopAppleArtistArtTest` assertions referenced `assertTrue` and `assertFalse` without importing them. Production `desktopApp:compileKotlin` succeeded.
+- Narrow corrective commit: `b5020ab3fb714ec9b4f59cd19761851b7f73bf68`, message `test(artist): import wide-art layout assertions`; it adds only those two missing imports.
+- Exact Windows CI rerun [#49707399146](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49707399146), exact head `b5020ab3fb714ec9b4f59cd19761851b7f73bf68`, is `in_progress`; no result/artifact yet.
+- Do not stack application code until this exact run resolves.
