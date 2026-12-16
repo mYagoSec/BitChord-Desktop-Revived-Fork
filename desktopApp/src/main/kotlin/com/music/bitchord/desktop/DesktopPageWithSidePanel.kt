@@ -12,6 +12,20 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Constraints
 
+/**
+ * Width available to the main page after measuring the trailing panel.
+ * Clamp both values so a transiently narrow window never produces invalid constraints.
+ */
+internal fun desktopPageContentWidth(
+    availableWidthPx: Int,
+    trailingPanelWidthPx: Int,
+    overlayPanel: Boolean,
+): Int {
+    val available = availableWidthPx.coerceAtLeast(0)
+    if (overlayPanel) return available
+    return (available - trailingPanelWidthPx.coerceAtLeast(0)).coerceAtLeast(0)
+}
+
 /** Both slots keep their composition identity when navigation changes the panel placement. */
 @Composable
 internal fun DesktopPageWithSidePanel(
@@ -35,7 +49,7 @@ internal fun DesktopPageWithSidePanel(
         val width = constraints.maxWidth
         val height = constraints.maxHeight
         val trailing = children[1].measure(Constraints(0, width, height, height))
-        val pageWidth = if (overlayPanel) width else (width - trailing.width).coerceAtLeast(0)
+        val pageWidth = desktopPageContentWidth(width, trailing.width, overlayPanel)
         val page = children[0].measure(Constraints.fixed(pageWidth, height))
         layout(width, height) {
             page.place(0, 0)

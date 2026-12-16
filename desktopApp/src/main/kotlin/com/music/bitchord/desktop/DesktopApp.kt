@@ -5271,8 +5271,16 @@ internal fun BitChordDesktopApp(
                 showFirstLaunchWelcome || overlays.shortcuts || overlays.quickSearch
             },
         ) {
-            val homePanelOverlaysFeed = destination == DesktopDestination.LISTEN_NOW &&
-                overlays.settingsPage == null && !overlays.replay && openedArtist == null && openedCollection == null
+            // The frosted material belongs to the actual Home feed, not to nested browse pages
+            // that happen to retain LISTEN_NOW as their primary destination.
+            val homePanelUsesGlass = destination == DesktopDestination.LISTEN_NOW &&
+                !showMoodGrid &&
+                overlays.settingsPage == null &&
+                !overlays.replay &&
+                openedArtist == null &&
+                openedCollection == null &&
+                openedBrowse == null &&
+                openedLocalShelf == null
             val artistPageVisible = openedArtist != null &&
                 overlays.settingsPage == null && !overlays.replay && openedBrowse == null
             val appWideArtworkAmbience by DesktopArtworkAmbienceSettings.appWideEnabled.collectAsState()
@@ -5289,7 +5297,7 @@ internal fun BitChordDesktopApp(
                 },
                 onSidebarDrawerOpenChange = { sidebarDrawerOpen = it },
                 hasFloatingPlayer = !oldTopPlayerEnabled,
-                homePanelOverlay = homePanelOverlaysFeed,
+                homePanelGlass = homePanelUsesGlass,
                 fullBleedTop = artistPageVisible,
                 menuPortal = menuPortal,
                 onMenuClosed = { runCatching { shortcutRootFocusRequester.requestFocus() } },
@@ -5678,7 +5686,7 @@ internal fun BitChordDesktopApp(
                     val current = selectedSong
                     DesktopSidePanelColumn(
                         panel = overlays.sidePanel,
-                        blurBackground = homePanelOverlaysFeed,
+                        blurBackground = homePanelGlass,
                         onClose = { overlays.sidePanel = null },
                     ) { which ->
                         if (current == null) {
@@ -8558,7 +8566,7 @@ internal fun DesktopSearchField(
 internal fun DesktopFrame(
     containerColor: Color,
     hasFloatingPlayer: Boolean,
-    homePanelOverlay: Boolean,
+    homePanelGlass: Boolean,
     fullBleedTop: Boolean = false,
     menuPortal: DesktopMenuPortalState,
     onMenuClosed: () -> Unit,
@@ -8662,8 +8670,10 @@ internal fun DesktopFrame(
                                             .height(integratedTitleBarSpacerHeight),
                                     )
                                 }
+                                // Geometry and material are independent: every page reserves the
+                                // measured panel width, while Home can still keep its frosted material.
                                 DesktopPageWithSidePanel(
-                                    overlayPanel = homePanelOverlay,
+                                    overlayPanel = false,
                                     modifier = Modifier.fillMaxWidth().weight(1f),
                                     panel = trailing,
                                 ) {
@@ -8696,10 +8706,8 @@ internal fun DesktopFrame(
                                                 )
                                             }
                                         }
-                                        // Home paints beneath the frosted panel, but the floating player
-                                        // must be laid out within the uncovered area just like Search.
-                                        // Read the panel's animated measured width to avoid overlap
-                                        // while opening, closing, or resizing the desktop window.
+                                        // The page column already excludes the trailing panel's measured
+                                        // animated width, so the floating player stays inside the reflowed viewport.
                                         val shelfEndInset = LocalDesktopShelfEndInset.current
                                         val playerEndPadding = with(density) { shelfEndInset().coerceAtLeast(0).toDp() }
                                         Box(
