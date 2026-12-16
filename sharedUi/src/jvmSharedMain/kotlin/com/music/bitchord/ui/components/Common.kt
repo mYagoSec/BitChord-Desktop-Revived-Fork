@@ -772,7 +772,6 @@ private fun SongRowContent(
                     .thumbnailBorder(RoundedCornerShape(8.dp)),
                 shape = RoundedCornerShape(8.dp),
                 mode = ArtworkHoverMode.DARKEN_AND_PLAY,
-                hovered = rowHovered,
             ) {
                 val remoteUrl = com.music.bitchord.ui.player.rememberRemoteArtworkUrl(song)
                 RetryableAsyncImage(
