@@ -10719,6 +10719,15 @@ private fun DesktopLibraryGroupingContent(
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+internal fun shouldShowPlaylistHeaderWash(
+    isPlaylist: Boolean,
+    enabled: Boolean,
+    firstVisibleItemIndex: Int,
+): Boolean = isPlaylist && enabled && firstVisibleItemIndex == 0
+
+internal fun playlistHeaderWashTranslationY(topInsetPx: Float, scrollOffsetPx: Int): Float =
+    topInsetPx - scrollOffsetPx.toFloat()
+
 @Composable
 private fun DesktopCollectionPage(
     collection: DesktopCollection,
@@ -11500,6 +11509,16 @@ private fun DesktopCollectionPage(
         BrowseType.OTHER -> "Collection"
     }
     val totalSeconds = remember(songs) { songs.sumOf { it.durationText.durationMillis() / 1_000L } }
+    val coverUrl = collection.thumbnailUrl ?: songs.firstOrNull()?.thumbnailUrl
+    val playlistHeaderAmbience by DesktopArtworkAmbienceSettings.playlistHeaderEnabled.collectAsState()
+    val showHeaderAmbience = collection.type != BrowseType.PLAYLIST || playlistHeaderAmbience
+    val coverPalette = if (showHeaderAmbience) rememberArtworkColors(coverUrl) else null
+    val glowColor = coverPalette?.colors?.firstOrNull() ?: DesktopAccent
+    val animatedGlowColor by animateColorAsState(
+        targetValue = glowColor,
+        animationSpec = tween(durationMillis = 620),
+        label = "playlist-header-artwork-ambience",
+    )
     val playlistPrivacyLabel = rememberDesktopPlaylistPrivacyLabel(
         playlistId = collection.playlistId,
         isYouTubePlaylist = collection.type == BrowseType.PLAYLIST && collection.browseId.startsWith("VL"),
@@ -11563,6 +11582,50 @@ private fun DesktopCollectionPage(
                     }
                 },
         ) {
+            if (collection.type == BrowseType.PLAYLIST && playlistHeaderAmbience) {
+                val washTopPx = with(LocalDensity.current) { (DesktopPageGutter + 4.dp).toPx() }
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(430.dp)
+                        .graphicsLayer {
+                            translationY = playlistHeaderWashTranslationY(washTopPx, collectionListState.firstVisibleItemScrollOffset)
+                            alpha = if (
+                                shouldShowPlaylistHeaderWash(
+                                    isPlaylist = true,
+                                    enabled = playlistHeaderAmbience,
+                                    firstVisibleItemIndex = collectionListState.firstVisibleItemIndex,
+                                )
+                            ) 1f else 0f
+                        }
+                        .drawBehind {
+                            drawRect(
+                                Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0f to animatedGlowColor.copy(alpha = 0.10f),
+                                        0.36f to animatedGlowColor.copy(alpha = 0.065f),
+                                        0.76f to animatedGlowColor.copy(alpha = 0.022f),
+                                        1f to Color.Transparent,
+                                    ),
+                                    startY = 0f,
+                                    endY = size.height,
+                                ),
+                            )
+                            drawRect(
+                                Brush.radialGradient(
+                                    colorStops = arrayOf(
+                                        0f to animatedGlowColor.copy(alpha = 0.09f),
+                                        0.48f to animatedGlowColor.copy(alpha = 0.04f),
+                                        1f to Color.Transparent,
+                                    ),
+                                    center = Offset(size.width * 0.37f, size.height * 0.14f),
+                                    radius = size.width * 1.05f,
+                                ),
+                            )
+                        },
+                )
+            }
             LazyColumn(
                 state = collectionListState,
                 modifier = Modifier
@@ -11661,20 +11724,13 @@ private fun DesktopCollectionPage(
                             }
                         }
                     }
-                    val coverUrl = collection.thumbnailUrl ?: songs.firstOrNull()?.thumbnailUrl
-                    val playlistHeaderAmbience by DesktopArtworkAmbienceSettings.playlistHeaderEnabled.collectAsState()
-                    val showHeaderAmbience = collection.type != BrowseType.PLAYLIST || playlistHeaderAmbience
-                    val coverPalette = if (showHeaderAmbience) rememberArtworkColors(coverUrl) else null
-                    val glowColor = coverPalette?.colors?.firstOrNull() ?: DesktopAccent
-                    val animatedGlowColor by animateColorAsState(
-                        targetValue = glowColor,
-                        animationSpec = tween(durationMillis = 620),
-                        label = "playlist-header-artwork-ambience",
-                    )
                     val artworkShape = RoundedCornerShape(10.dp)
                     val artwork: @Composable () -> Unit = {
                         Box(Modifier.size(artworkSize), contentAlignment = Alignment.Center) {
-                            if (showHeaderAmbience) {
+                            val showCoverAura = showHeaderAmbience && collection.type != BrowseType.PLAYLIST
+                            if (showCoverAura) {
+                                // Soft color-matched radial aura remains for album/other headers. Playlists
+                                // use the broader scroll-following wash behind the complete header instead.
                                 // Soft color-matched radial aura kept slightly narrower than the 32.dp
                                 // page gutter on the left/top so it fades cleanly before the sidebar.
                                 Box(
@@ -11708,11 +11764,11 @@ private fun DesktopCollectionPage(
                                 Modifier
                                     .fillMaxSize()
                                     .shadow(
-                                        elevation = if (showHeaderAmbience) 20.dp else 0.dp,
+                                        elevation = if (showCoverAura) 20.dp else 0.dp,
                                         shape = artworkShape,
                                         clip = false,
-                                        ambientColor = animatedGlowColor.copy(alpha = 0.45f),
-                                        spotColor = animatedGlowColor.copy(alpha = 0.45f),
+                                        ambientColor = if (showCoverAura) animatedGlowColor.copy(alpha = 0.45f) else Color.Transparent,
+                                        spotColor = if (showCoverAura) animatedGlowColor.copy(alpha = 0.45f) else Color.Transparent,
                                     )
                                     .clip(artworkShape),
                             ) {
@@ -11787,12 +11843,12 @@ private fun DesktopCollectionPage(
                         if (compactCollectionHeader && description != null) {
                             Text(
                                 description,
-                                color = DesktopSecondary,
+                                color = DesktopForeground.copy(alpha = 0.84f),
                                 style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 12.sp,
-                                    lineHeight = 16.sp,
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp,
                                 ),
-                                maxLines = 2,
+                                maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }

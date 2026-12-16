@@ -513,16 +513,16 @@ internal fun DesktopSettingsScreen(
         }
         val appWideAmbience by DesktopArtworkAmbienceSettings.appWideEnabled.collectAsState()
         toggle(
-            "Album-art ambience",
-            "Use a subtle color wash from the currently playing cover across the app window.",
+            "Playing-cover window tint",
+            "Adds a restrained colour tint from the currently playing cover across the app window. This is separate from playlist-header lighting.",
             appWideAmbience,
             DesktopArtworkAmbienceSettings::setAppWideEnabled,
             icon = DesktopIcons.Settings.Appearance,
         )
         val playlistHeaderAmbience by DesktopArtworkAmbienceSettings.playlistHeaderEnabled.collectAsState()
         toggle(
-            "Playlist header ambience",
-            "Show or hide the cover-matched glow and soft blur behind playlist artwork.",
+            "Playlist header colour wash",
+            "A broad, soft glow from the playlist cover fills the header and fades into the first tracks. Turn it off for a plain header.",
             playlistHeaderAmbience,
             DesktopArtworkAmbienceSettings::setPlaylistHeaderEnabled,
             icon = DesktopIcons.Settings.Brightness,
