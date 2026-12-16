@@ -113,7 +113,6 @@ class DesktopLandscapePlayerTest {
                             DesktopFrame(
                                 containerColor = Color.Black,
                                 hasFloatingPlayer = false,
-                                homePanelOverlay = false,
                                 menuPortal = portal,
                                 onMenuClosed = {},
                                 sidebarCollapsed = true,

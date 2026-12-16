@@ -229,7 +229,6 @@ class DesktopPanelMenuTest {
                 Box(Modifier.size(800.dp, 500.dp)) {
                     Frame(
                         onMenuClosed = {},
-                        home = home.value,
                         panel = {
                             DesktopSidePanelColumn(DesktopSidePanel.QUEUE, {}, blurBackground = home.value) {
                                 Box(Modifier.fillMaxSize().testTag("glass"))
@@ -345,7 +344,6 @@ class DesktopPanelMenuTest {
     private fun Frame(
         onMenuClosed: () -> Unit,
         overlay: @Composable () -> Unit,
-        home: Boolean = false,
         panel: @Composable () -> Unit = {},
         content: @Composable () -> Unit = { Box(Modifier.fillMaxSize().background(Color.Green)) },
         topBar: @Composable () -> Unit = {},
@@ -354,7 +352,6 @@ class DesktopPanelMenuTest {
         DesktopFrame(
             containerColor = Color.Black,
             hasFloatingPlayer = false,
-            homePanelOverlay = home,
             menuPortal = remember { DesktopMenuPortalState() },
             onMenuClosed = onMenuClosed,
             sidebarCollapsed = true,
