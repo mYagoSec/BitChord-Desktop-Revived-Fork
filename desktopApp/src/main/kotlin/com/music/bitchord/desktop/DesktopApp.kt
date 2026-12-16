@@ -6829,6 +6829,7 @@ internal fun BitChordDesktopApp(
                         }
                         openedCollection != null -> DesktopCollectionPage(
                             collection = openedCollection!!,
+                            activeAccount = activeAccount,
                             loadingMore = collectionLoadingMore,
                             onLoadMore = ::loadMoreCollectionSongs,
                             onRename = { overlays.rename = true }.takeIf { openedCollection?.owned == true },
@@ -10740,6 +10741,7 @@ private fun DesktopCollectionPage(
     onShuffle: (List<Song>) -> Unit,
     onDownloadAll: (List<Song>) -> Unit,
     signedIn: Boolean,
+    activeAccount: DesktopGoogleAccount?,
     onLibraryChanged: () -> Unit,
     onStartMix: (Song) -> Unit,
     onQueueSongs: (List<Song>, Boolean) -> Unit,
@@ -11495,8 +11497,14 @@ private fun DesktopCollectionPage(
         BrowseType.OTHER -> "Collection"
     }
     val totalSeconds = remember(songs) { songs.sumOf { it.durationText.durationMillis() / 1_000L } }
+    val playlistPrivacyLabel = rememberDesktopPlaylistPrivacyLabel(
+        playlistId = collection.playlistId,
+        isYouTubePlaylist = collection.type == BrowseType.PLAYLIST && collection.browseId.startsWith("VL"),
+        activeAccount = activeAccount,
+    )
     val metadata = buildList {
         add(appleAlbumInfo?.genre ?: typeLabel)
+        playlistPrivacyLabel?.let(::add)
         subtitleParts.firstOrNull { it.matches(Regex("\\d{4}")) }?.let(::add)
         if (songs.isNotEmpty()) add("${songs.size} songs")
         if (totalSeconds > 0) add(formatCollectionDuration(totalSeconds))
