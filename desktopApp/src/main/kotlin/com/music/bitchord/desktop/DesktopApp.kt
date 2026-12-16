@@ -10718,7 +10718,6 @@ private fun DesktopLibraryGroupingContent(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 internal fun shouldShowPlaylistHeaderWash(
     isPlaylist: Boolean,
     enabled: Boolean,
@@ -10728,6 +10727,7 @@ internal fun shouldShowPlaylistHeaderWash(
 internal fun playlistHeaderWashTranslationY(topInsetPx: Float, scrollOffsetPx: Int): Float =
     topInsetPx - scrollOffsetPx.toFloat()
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DesktopCollectionPage(
     collection: DesktopCollection,
@@ -11729,10 +11729,8 @@ private fun DesktopCollectionPage(
                         Box(Modifier.size(artworkSize), contentAlignment = Alignment.Center) {
                             val showCoverAura = showHeaderAmbience && collection.type != BrowseType.PLAYLIST
                             if (showCoverAura) {
-                                // Soft color-matched radial aura remains for album/other headers. Playlists
-                                // use the broader scroll-following wash behind the complete header instead.
-                                // Soft color-matched radial aura kept slightly narrower than the 32.dp
-                                // page gutter on the left/top so it fades cleanly before the sidebar.
+                                // Keep the existing local aura for album/other headers. Playlists use
+                                // the broader scroll-following wash behind the complete header instead.
                                 Box(
                                     Modifier
                                         .requiredSize(artworkSize + 56.dp)
@@ -11745,7 +11743,7 @@ private fun DesktopCollectionPage(
                                             ),
                                         ),
                                 )
-                                // Blurred artwork bleed remains opt-in for playlists and unchanged for albums.
+                                // Keep the blurred cover echo local to non-playlist collection headers.
                                 Box(
                                     Modifier
                                         .requiredSize(artworkSize + 128.dp)
