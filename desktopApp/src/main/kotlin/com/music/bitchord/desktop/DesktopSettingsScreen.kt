@@ -1256,6 +1256,7 @@ private fun DesktopAboutHeaderCard(onLicenses: () -> Unit) {
 @Composable
 internal fun DesktopLicensesPage() {
     val licensesListState = rememberLazyListState()
+    RegisterDesktopGlobalScrollbar(licensesListState)
     DesktopSettingsPageFrame {
         DesktopSettingsPageTitle(LICENSES.title)
         Text(

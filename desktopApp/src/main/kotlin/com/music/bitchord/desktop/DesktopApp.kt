@@ -6531,15 +6531,23 @@ internal fun BitChordDesktopApp(
                                                 onOpenDiscordToken = { overlays.discordToken = true },
                                                 onDismiss = ::goBack,
                                             )
-                                            DesktopSettingsPage.DRIVE_BACKUP -> DesktopDriveBackupPage(
-                                                listState = settingsScroll.forPage(DesktopSettingsPage.DRIVE_BACKUP),
-                                                bottomScrollInset = contentPadding,
-                                                onOpenDevices = { openSettingsPage(DesktopSettingsPage.DRIVE_DEVICES) },
-                                            )
-                                            DesktopSettingsPage.DRIVE_DEVICES -> DesktopDriveDevicesPage(
-                                                listState = settingsScroll.forPage(DesktopSettingsPage.DRIVE_DEVICES),
-                                                bottomScrollInset = contentPadding,
-                                            )
+                                            DesktopSettingsPage.DRIVE_BACKUP -> {
+                                                val driveBackupListState = settingsScroll.forPage(DesktopSettingsPage.DRIVE_BACKUP)
+                                                RegisterDesktopGlobalScrollbar(driveBackupListState)
+                                                DesktopDriveBackupPage(
+                                                    listState = driveBackupListState,
+                                                    bottomScrollInset = contentPadding,
+                                                    onOpenDevices = { openSettingsPage(DesktopSettingsPage.DRIVE_DEVICES) },
+                                                )
+                                            }
+                                            DesktopSettingsPage.DRIVE_DEVICES -> {
+                                                val driveDevicesListState = settingsScroll.forPage(DesktopSettingsPage.DRIVE_DEVICES)
+                                                RegisterDesktopGlobalScrollbar(driveDevicesListState)
+                                                DesktopDriveDevicesPage(
+                                                    listState = driveDevicesListState,
+                                                    bottomScrollInset = contentPadding,
+                                                )
+                                            }
                                             DesktopSettingsPage.LICENSES -> DesktopLicensesPage()
                                             else -> DesktopSettingsScreen(
                                                 page = page,

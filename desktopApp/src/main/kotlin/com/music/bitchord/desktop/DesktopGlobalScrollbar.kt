@@ -13,8 +13,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.unit.dp
 
 internal data class DesktopScrollbarMetrics(
@@ -133,7 +135,6 @@ internal fun DesktopGlobalScrollbarOverlay(modifier: Modifier = Modifier) {
     VerticalScrollbar(
         adapter = registration.adapter,
         modifier = modifier
-            .align(Alignment.CenterEnd)
             .width(6.dp)
             .fillMaxHeight()
             .padding(vertical = 8.dp),
