@@ -95,6 +95,7 @@ object DesktopSearchClient {
                 continuation = page.continuation,
                 description = page.description,
                 owned = page.owned,
+                suggestedSongs = page.suggested,
             )
         }
 
@@ -221,9 +222,24 @@ data class DesktopCollection(
      * knew, drawn as a loader until the browse answers.
      */
     val loading: Boolean = false,
+    /** YouTube Music's separate suggestions shelf for an owned playlist, not part of its track list. */
+    val suggestedSongs: List<Song> = emptyList(),
 ) {
     /** The raw id an edit is addressed to; the browse id carries a `VL` prefix. */
     val playlistId: String get() = browseId.removePrefix("VL")
+}
+
+/** Safe, unique audio suggestions that are not already present in the complete loaded playlist. */
+internal fun desktopPlaylistSuggestions(collection: DesktopCollection): List<Song> {
+    if (collection.type != BrowseType.PLAYLIST ||
+        !collection.browseId.startsWith("VL") ||
+        collection.owned != true
+    ) return emptyList()
+
+    val existingVideoIds = collection.songs.mapTo(HashSet(), Song::videoId)
+    return collection.suggestedSongs
+        .filter { !it.isVideo && DesktopSearchClient.isVideoId(it.videoId) && it.videoId !in existingVideoIds }
+        .distinctBy(Song::videoId)
 }
 
 internal fun browseTypeOf(browseId: String): BrowseType = when {

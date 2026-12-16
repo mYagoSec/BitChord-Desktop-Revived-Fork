@@ -6809,6 +6809,21 @@ internal fun BitChordDesktopApp(
                                 playlistBatchTarget = selected
                                 overlays.playlistDialog = true
                             },
+                            onAddSuggestedSong = { browseId, song ->
+                                val target = openedCollection?.takeIf {
+                                    it.browseId == browseId && it.owned == true
+                                }
+                                if (target == null) {
+                                    Result.failure(IllegalStateException("This playlist is no longer available for editing."))
+                                } else {
+                                    addToAccountPlaylistWithHistory(
+                                        playlistId = target.playlistId,
+                                        playlistTitle = target.title,
+                                        selectedSongs = listOf(song),
+                                        requireVerifiedAdd = true,
+                                    )
+                                }
+                            },
                             onPlaylistTitleRestored = { restoredTitle ->
                                 openedCollection?.let { active ->
                                     updateOpenPlaylistTitle(active.browseId, restoredTitle)
@@ -10659,6 +10674,7 @@ private fun DesktopCollectionPage(
     onRemoveFromPlaylist: ((Song) -> Unit)?,
     onRemoveSongsFromPlaylist: ((List<Song>) -> Unit)?,
     onAddSongsToPlaylist: (List<Song>) -> Unit,
+    onAddSuggestedSong: (suspend (String, Song) -> Result<Unit>)?,
     onPlaylistTitleRestored: (String) -> Unit,
     onUndoMove: suspend (DesktopPlaylistHistoryEntry) -> Result<Unit>,
     onPlaylistOrderRestored: (List<Song>) -> Unit,
@@ -10785,6 +10801,43 @@ private fun DesktopCollectionPage(
         if (duplicateScanRequested) findPlaylistDuplicateGroups(songs) else emptyList()
     }
     val scope = rememberCoroutineScope()
+    val playlistSuggestions = remember(
+        collection.browseId, collection.songs, collection.suggestedSongs, collection.owned,
+    ) {
+        desktopPlaylistSuggestions(collection)
+    }
+    var addingSuggestedSongIds by remember(collection.browseId) { mutableStateOf(emptySet<String>()) }
+    var suggestedAddError by remember(collection.browseId) { mutableStateOf<String?>(null) }
+    val showPlaylistSuggestions = collection.type == BrowseType.PLAYLIST &&
+        collection.owned == true &&
+        collection.browseId.startsWith("VL") &&
+        collection.continuation == null &&
+        !loadingMore &&
+        !searching &&
+        listQuery.isBlank() &&
+        !reorderMode &&
+        playlistSuggestions.isNotEmpty()
+
+    fun addSuggestedSong(song: Song) {
+        val add = onAddSuggestedSong ?: return
+        if (song.videoId in addingSuggestedSongIds) return
+        addingSuggestedSongIds = addingSuggestedSongIds + song.videoId
+        suggestedAddError = null
+        scope.launch {
+            val result = try {
+                add(collection.browseId, song)
+            } catch (failure: Exception) {
+                Result.failure(failure)
+            }
+            addingSuggestedSongIds = addingSuggestedSongIds - song.videoId
+            result.fold(
+                onSuccess = { suggestedAddError = null },
+                onFailure = { failure ->
+                    suggestedAddError = failure.message ?: "Could not add this song to the playlist."
+                },
+            )
+        }
+    }
 
     fun refreshPlaylistHistory() {
         historyEntries = DesktopPlaylistHistory.entries(collection.playlistId)
@@ -12174,6 +12227,96 @@ private fun DesktopCollectionPage(
                     // The direct remove control stays available on greyed-out playlist entries.
                     menu = if (reorderMode || !song.isAvailable) null else ({ songMenu(song, index) }),
                 )
+            }
+            if (showPlaylistSuggestions) {
+                item(key = "playlist-suggestions-heading") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(top = 26.dp, bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(
+                            "Suggested for this playlist",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = DesktopForeground,
+                        )
+                        Text(
+                            "Music picked by YouTube Music",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DesktopSecondary,
+                        )
+                    }
+                }
+                suggestedAddError?.let { message ->
+                    item(key = "playlist-suggestions-error") {
+                        Text(
+                            message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        )
+                    }
+                }
+                itemsIndexed(
+                    items = playlistSuggestions,
+                    key = { _, song -> "playlist-suggestion-${song.videoId}" },
+                ) { index, suggestion ->
+                    val adding = suggestion.videoId in addingSuggestedSongIds
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(9.dp))
+                            .clickable { onPlaySongs(playlistSuggestions, index) }
+                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        DesktopArtwork(
+                            suggestion.thumbnailUrl,
+                            Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)),
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                suggestion.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = DesktopForeground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                suggestion.artist,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = DesktopSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (onAddSuggestedSong != null) {
+                            DesktopToolbarButton(
+                                onClick = { addSuggestedSong(suggestion) },
+                                enabled = !adding,
+                                size = 32.dp,
+                            ) {
+                                if (adding) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        color = DesktopAccent,
+                                        strokeWidth = 2.dp,
+                                    )
+                                } else {
+                                    Icon(
+                                        DesktopIcons.Actions.AddToPlaylist,
+                                        "Add to playlist",
+                                        tint = DesktopForeground,
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
             if (collection.type == BrowseType.ALBUM && (songs.isNotEmpty() || appleAlbumInfo != null)) {
                 item(key = "collection-album-footer") {
