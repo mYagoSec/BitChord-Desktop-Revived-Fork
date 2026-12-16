@@ -17,6 +17,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.ConnectionPool
+import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.MediaFormat
@@ -482,15 +483,18 @@ object StreamResolver {
                 TrackLog.w(TAG, "InnerTubeX failed for $videoId: ${e.javaClass.simpleName}: ${e.message}")
                 return null
             } ?: return null
-            // Direct VISIONOS streams bypass the blocking 1 MiB pre-probe so playback opens
-            // immediately like the web player; any mid-stream 403 triggers onPlaybackRefused.
-            if (found.clientName == VisionOsClient.CLIENT_NAME) {
-                TrackLog.d(TAG, "resolved $videoId via ${found.profileId} @ ${found.kbps}kbps (fast-path)")
-                return Stream(found.url, found.kbps, found.mimeType, found.loudnessDb)
-            }
+            // VISIONOS remains the no-PoToken fast resolver, but its CDN URLs can be
+            // authorised only for the first megabyte. Run the same offset probe as every
+            // other profile before playback, so a later 403 is caught before the track
+            // reaches the affected range and the resolver can choose another client.
             val verdict = timed("$videoId InnerTubeX ${found.profileId} probe") { probe(found.url) }
             if (verdict == Probe.OK) {
-                TrackLog.d(TAG, "resolved $videoId via InnerTubeX ${found.profileId} @ ${found.kbps}kbps")
+                val via = if (found.clientName == VisionOsClient.CLIENT_NAME) {
+                    "${found.profileId} (fast-path, validated)"
+                } else {
+                    "InnerTubeX ${found.profileId}"
+                }
+                TrackLog.d(TAG, "resolved $videoId via $via @ ${found.kbps}kbps")
                 return Stream(found.url, found.kbps, found.mimeType, found.loudnessDb)
             }
             TrackLog.w(TAG, "InnerTubeX ${found.profileId} minted an unusable URL for $videoId: $verdict")
@@ -723,7 +727,7 @@ object StreamResolver {
 
     // ---- Validation ---------------------------------------------------------
 
-    private enum class Probe {
+    internal enum class Probe {
         /** Served media bytes; safe to play and to cache. */
         OK,
 
@@ -756,7 +760,7 @@ object StreamResolver {
      * [PlayerClient.forStreamUrl] — so this tests the request that matters
      * rather than a more favourable version of it.
      */
-    private fun probe(url: String): Probe {
+    internal fun probe(url: String, client: OkHttpClient = prober): Probe {
         val length = url.toHttpUrlOrNull()?.queryParameter("clen")?.toLongOrNull()
         val start = if (length != null && length > AUTH_BOUNDARY_BYTES + PROBE_READ_BYTES) AUTH_BOUNDARY_BYTES else 0L
         val end = minOf(start + PlayerClient.rangeBytesFor(url), length ?: Long.MAX_VALUE) - 1
@@ -764,7 +768,7 @@ object StreamResolver {
             .header("Range", "bytes=$start-$end")
         mediaHeadersFor(url).forEach { (name, value) -> builder.header(name, value) }
         return try {
-            prober.newCall(builder.build()).execute().use { response ->
+            client.newCall(builder.build()).execute().use { response ->
                 when {
                     response.code in REFUSAL_CODES -> Probe.REFUSED
                     response.code !in 200..299 && response.code != 416 -> Probe.UNREACHABLE
