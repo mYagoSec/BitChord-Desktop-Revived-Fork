@@ -91,7 +91,8 @@ internal object DesktopArtworkCache {
     suspend fun load(url: String?): ImageBitmap? {
         if (url.isNullOrBlank()) return null
         val cache = images.value
-        if (cache.getIfPresent(url) != null) return cache.getIfPresent(url)
+        val memoryHit = cache.getIfPresent(url)
+        if (memoryHit != null) return memoryHit
 
         return cache.load(url) {
             val diagnostics = DesktopStartupDiagnostics.isEnabled
