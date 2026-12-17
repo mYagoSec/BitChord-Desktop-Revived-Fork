@@ -11023,6 +11023,7 @@ private fun DesktopCollectionPage(
     var reorderMode by remember(collection.browseId) { mutableStateOf(false) }
     var reorderLoading by remember(collection.browseId) { mutableStateOf(false) }
     var reorderSaving by remember(collection.browseId) { mutableStateOf(false) }
+    var reorderAfterManualChange by remember(collection.browseId) { mutableStateOf(false) }
     var reorderSongs by remember(collection.browseId) { mutableStateOf<List<Song>?>(null) }
     var originalReorderIds by remember(collection.browseId) { mutableStateOf<List<String>?>(null) }
     var reorderError by remember(collection.browseId) { mutableStateOf<String?>(null) }
@@ -11647,6 +11648,17 @@ private fun DesktopCollectionPage(
                     reorderError = failure.message ?: "Could not load the complete playlist order."
                 }
             reorderLoading = false
+        }
+    }
+
+    LaunchedEffect(reorderAfterManualChange, serverSortMode, collection.loading) {
+        if (
+            reorderAfterManualChange &&
+            serverSortMode == PlaylistVideoOrder.MANUAL &&
+            !collection.loading
+        ) {
+            reorderAfterManualChange = false
+            beginPlaylistReorder()
         }
     }
 
@@ -12490,11 +12502,11 @@ private fun DesktopCollectionPage(
                                                 if (serverSortMode == PlaylistVideoOrder.MANUAL) {
                                                     beginPlaylistReorder()
                                                 } else {
-                                                    // Reordering must use the server's Manual mode.
-                                                    // Open the existing sort menu so the user can make
-                                                    // that prerequisite explicit instead of leaving this
-                                                    // button disabled with no discoverable next step.
-                                                    sortMenuOpen = true
+                                                    // One action: switch YouTube Music to Manual and
+                                                    // automatically enter the drag editor after reload.
+                                                    reorderError = null
+                                                    reorderAfterManualChange = true
+                                                    onSetPlaylistVideoOrder(PlaylistVideoOrder.MANUAL)
                                                 }
                                             },
                                             enabled = !reorderLoading && !reorderSaving,
@@ -12503,8 +12515,8 @@ private fun DesktopCollectionPage(
                                             Text(
                                                 when {
                                                     reorderLoading -> "Loading…"
-                                                    serverSortMode != PlaylistVideoOrder.MANUAL -> "Choose manual order…"
-                                                    else -> "Reorder"
+                                                    serverSortMode != PlaylistVideoOrder.MANUAL -> "Enable reorder"
+                                                    else -> "Reorder tracks"
                                                 },
                                                 color = DesktopSecondary,
                                             )
@@ -12776,7 +12788,7 @@ private fun DesktopCollectionPage(
             if (reorderMode) {
                 item(key = "playlist-reorder-instruction") {
                     Text(
-                        "Drag a track up or down to change the playlist order.",
+                        "Hold and drag any track up or down to change the playlist order.",
                         style = MaterialTheme.typography.bodySmall,
                         color = DesktopSecondary,
                         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
