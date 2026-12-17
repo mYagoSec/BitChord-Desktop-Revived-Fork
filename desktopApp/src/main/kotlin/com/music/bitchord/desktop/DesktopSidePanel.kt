@@ -99,7 +99,7 @@ internal fun DesktopSidePanelColumn(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(HEADER_HEIGHT)
-                                    .padding(start = 18.dp, end = 8.dp + DesktopGlobalScrollbarSidePanelGutter),
+                                    .padding(start = 18.dp, end = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
@@ -136,7 +136,7 @@ internal fun DesktopSidePanelColumn(
                                             DesktopSidePanel.LYRICS -> 18.dp
                                             DesktopSidePanel.DETAILS -> 0.dp
                                             DesktopSidePanel.QUEUE -> 4.dp
-                                        } + DesktopGlobalScrollbarSidePanelGutter,
+                                        },
                                         bottom = if (which == DesktopSidePanel.DETAILS) 0.dp else 14.dp,
                                     ),
                             ) {

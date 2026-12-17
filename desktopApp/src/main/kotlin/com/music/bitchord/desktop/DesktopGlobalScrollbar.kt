@@ -51,42 +51,95 @@ internal fun desktopScrollbarMetrics(
     )
 }
 
-/** Uses Foundation's real pixel metrics, so lists and grids share the same adapter without estimates. */
+/**
+ * Keeps the scrollbar thumb's displayed range stable while LazyColumn/LazyGrid refine their
+ * estimated content size. When the list is idle at the top, the next page-size estimate is adopted.
+ */
 internal class DesktopScrollableScrollbarAdapter(
     private val state: ScrollableState,
 ) : ScrollbarAdapter {
-    override val scrollOffset: Float
-        get() {
-            val indicator = state.scrollIndicatorState ?: return 0f
-            return desktopScrollbarMetrics(
-                scrollOffset = indicator.scrollOffset,
-                contentSize = indicator.contentSize,
-                viewportSize = indicator.viewportSize,
-            )?.scrollOffset ?: 0f
-        }
+    private var stableContentSize: Int? = null
 
-    override fun maxScrollOffset(containerSize: Int): Float {
-        if (containerSize <= 0) return 0f
-        val indicator = state.scrollIndicatorState ?: return 0f
-        return desktopScrollbarMetrics(
+    private data class Metrics(
+        val live: DesktopScrollbarMetrics,
+        val displayed: DesktopScrollbarMetrics,
+    )
+
+    private fun currentMetrics(): Metrics? {
+        val indicator = state.scrollIndicatorState ?: return null
+        val live = desktopScrollbarMetrics(
             scrollOffset = indicator.scrollOffset,
             contentSize = indicator.contentSize,
             viewportSize = indicator.viewportSize,
-        )?.maxScrollOffset ?: 0f
+        ) ?: return null
+
+        // Refresh at the top after motion stops. During the complete scroll session the
+        // displayed content size stays fixed, avoiding thumb growth/shrink as items are measured.
+        if (stableContentSize == null || (!state.isScrollInProgress && live.scrollOffset == 0f)) {
+            stableContentSize = indicator.contentSize
+        }
+        val displayed = desktopStableScrollbarMetrics(
+            scrollOffset = indicator.scrollOffset,
+            contentSize = indicator.contentSize,
+            viewportSize = indicator.viewportSize,
+            stableContentSize = stableContentSize,
+        ) ?: return null
+        return Metrics(live = live, displayed = displayed)
+    }
+
+    override val scrollOffset: Float
+        get() = currentMetrics()?.displayed?.scrollOffset ?: 0f
+
+    override fun maxScrollOffset(containerSize: Int): Float {
+        if (containerSize <= 0) return 0f
+        return currentMetrics()?.displayed?.maxScrollOffset ?: 0f
     }
 
     override suspend fun scrollTo(containerSize: Int, scrollOffset: Float) {
         if (containerSize <= 0 || !scrollOffset.isFinite()) return
-        val indicator = state.scrollIndicatorState ?: return
-        val metrics = desktopScrollbarMetrics(
-            scrollOffset = indicator.scrollOffset,
-            contentSize = indicator.contentSize,
-            viewportSize = indicator.viewportSize,
-        ) ?: return
-        val target = scrollOffset.coerceIn(0f, metrics.maxScrollOffset)
-        val delta = target - metrics.scrollOffset
+        val metrics = currentMetrics() ?: return
+        val displayedRange = metrics.displayed.maxScrollOffset
+        val fraction = if (displayedRange > 0f) {
+            (scrollOffset / displayedRange).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        // The visible thumb uses a stable range; convert its position back to the live range
+        // so dragging still reaches the actual bottom if the lazy estimate changed meanwhile.
+        val target = fraction * metrics.live.maxScrollOffset
+        val delta = target - metrics.live.scrollOffset
         if (delta != 0f) state.scrollBy(delta)
     }
+}
+
+/**
+ * Maps a changing lazy-layout estimate onto a stable displayed range. Scroll position is
+ * normalized against the live range, so the thumb remains draggable all the way to the true end.
+ */
+internal fun desktopStableScrollbarMetrics(
+    scrollOffset: Int,
+    contentSize: Int,
+    viewportSize: Int,
+    stableContentSize: Int?,
+): DesktopScrollbarMetrics? {
+    val live = desktopScrollbarMetrics(scrollOffset, contentSize, viewportSize) ?: return null
+    val displayedContentSize = stableContentSize ?: contentSize
+    if (displayedContentSize < 0 || displayedContentSize == Int.MAX_VALUE) return null
+    if (displayedContentSize == contentSize) return live
+
+    val displayedMaxOffset = (displayedContentSize.toLong() - viewportSize.toLong())
+        .coerceAtLeast(0L)
+        .coerceAtMost(Int.MAX_VALUE.toLong())
+        .toFloat()
+    val progress = if (live.maxScrollOffset > 0f) {
+        (live.scrollOffset / live.maxScrollOffset).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    return DesktopScrollbarMetrics(
+        scrollOffset = (progress * displayedMaxOffset).coerceIn(0f, displayedMaxOffset),
+        maxScrollOffset = displayedMaxOffset,
+    )
 }
 
 internal data class DesktopGlobalScrollbarRegistration(
@@ -126,14 +179,13 @@ internal fun RegisterDesktopGlobalScrollbar(
     }
 }
 
-internal val DesktopGlobalScrollbarSidePanelGutter = 22.dp
-
 @Composable
-internal fun DesktopGlobalScrollbarOverlay(modifier: Modifier = Modifier) {
-    val registry = LocalDesktopGlobalScrollbarRegistry.current ?: return
-    val registration = registry.active ?: return
+internal fun DesktopVerticalScrollbar(
+    adapter: ScrollbarAdapter,
+    modifier: Modifier = Modifier,
+) {
     VerticalScrollbar(
-        adapter = registration.adapter,
+        adapter = adapter,
         modifier = modifier
             .width(6.dp)
             .fillMaxHeight()
@@ -146,5 +198,15 @@ internal fun DesktopGlobalScrollbarOverlay(modifier: Modifier = Modifier) {
             unhoverColor = DesktopTheme.palette.secondary.copy(alpha = 0.42f),
             hoverColor = DesktopTheme.palette.navAccent.copy(alpha = 0.94f),
         ),
+    )
+}
+
+@Composable
+internal fun DesktopGlobalScrollbarOverlay(modifier: Modifier = Modifier) {
+    val registry = LocalDesktopGlobalScrollbarRegistry.current ?: return
+    val registration = registry.active ?: return
+    DesktopVerticalScrollbar(
+        adapter = registration.adapter,
+        modifier = modifier,
     )
 }

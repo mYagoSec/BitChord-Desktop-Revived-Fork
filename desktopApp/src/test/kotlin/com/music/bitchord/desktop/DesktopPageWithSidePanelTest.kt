@@ -22,6 +22,27 @@ class DesktopPageWithSidePanelTest {
     }
 
     @Test
+    fun mainScrollbarStopsBeforeTheTrailingPanelInBothPageModes() {
+        // The scrollbar track uses this width whether the page reflows or stays underneath an overlay.
+        assertEquals(840, desktopPageScrollbarWidth(1_200, 360))
+        assertEquals(1_200, desktopPageScrollbarWidth(1_200, 0))
+    }
+
+    @Test
+    fun mainScrollbarTracksTheAnimatedPanelWidth() {
+        assertEquals(1_200, desktopPageScrollbarWidth(1_200, 0))
+        assertEquals(1_020, desktopPageScrollbarWidth(1_200, 180))
+        assertEquals(840, desktopPageScrollbarWidth(1_200, 360))
+    }
+
+    @Test
+    fun mainScrollbarWidthClampsInvalidMeasurements() {
+        assertEquals(0, desktopPageScrollbarWidth(240, 360))
+        assertEquals(500, desktopPageScrollbarWidth(500, -40))
+        assertEquals(0, desktopPageScrollbarWidth(-10, 0))
+    }
+
+    @Test
     fun aPanelWiderThanTheViewportClampsPageWidthToZero() {
         assertEquals(0, desktopPageContentWidth(240, 360, overlayPanel = false))
     }

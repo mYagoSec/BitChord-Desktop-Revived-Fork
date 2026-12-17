@@ -8249,6 +8249,9 @@ private fun DesktopSidebar(
                 }
             }
             val playlistNavState = rememberLazyListState()
+            val playlistNavScrollbarAdapter = remember(playlistNavState) {
+                DesktopScrollableScrollbarAdapter(playlistNavState)
+            }
             val sidebarScrollScope = rememberCoroutineScope()
             if (collapsed) {
                 DesktopSidebarItem(DesktopIcons.Actions.PlaylistPlay, "Browse playlists", false, collapsed = true) {
@@ -8285,7 +8288,7 @@ private fun DesktopSidebar(
                                 }
                             }
                             .desktopTopScrollFade(playlistNavState),
-                        contentPadding = PaddingValues(top = 20.dp, bottom = 20.dp),
+                        contentPadding = PaddingValues(top = 20.dp, bottom = 20.dp, end = 14.dp),
                     ) {
                 if (needsOwnership && ownershipVerified && ownershipUnknownCount > 0) {
                     item(key = "playlist-ownership-unknown") {
@@ -8357,6 +8360,12 @@ private fun DesktopSidebar(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(20.dp)
                             .desktopSongDragScrollEdgeTarget(1) { dragScrollDirection = it },
                     )
+                    if (playlistNavState.canScrollForward || playlistNavState.canScrollBackward) {
+                        DesktopVerticalScrollbar(
+                            adapter = playlistNavScrollbarAdapter,
+                            modifier = Modifier.align(Alignment.CenterEnd),
+                        )
+                    }
                 }
             }
             HorizontalDivider(color = desktopChromeDivider())

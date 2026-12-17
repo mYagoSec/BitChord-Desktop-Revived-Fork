@@ -29,6 +29,17 @@ internal fun desktopPageContentWidth(
     return (available - trailingPanelWidthPx.coerceAtLeast(0)).coerceAtLeast(0)
 }
 
+/**
+ * The main-page scrollbar belongs to the center page, even when that page remains full width
+ * beneath an overlay panel. Keep its track immediately before the measured trailing panel.
+ */
+internal fun desktopPageScrollbarWidth(
+    availableWidthPx: Int,
+    trailingPanelWidthPx: Int,
+): Int = (
+    availableWidthPx.coerceAtLeast(0) - trailingPanelWidthPx.coerceAtLeast(0)
+).coerceAtLeast(0)
+
 /** Both slots keep their composition identity when navigation changes the panel placement. */
 @Composable
 internal fun DesktopPageWithSidePanel(
@@ -57,7 +68,8 @@ internal fun DesktopPageWithSidePanel(
         val trailing = children[1].measure(Constraints(0, width, height, height))
         val pageWidth = desktopPageContentWidth(width, trailing.width, overlayPanel)
         val page = children[0].measure(Constraints.fixed(pageWidth, height))
-        val scrollbarOverlay = children[2].measure(Constraints.fixed(width, height))
+        val scrollbarWidth = desktopPageScrollbarWidth(width, trailing.width)
+        val scrollbarOverlay = children[2].measure(Constraints.fixed(scrollbarWidth, height))
         layout(width, height) {
             page.place(0, 0)
             trailing.place(width - trailing.width, 0)

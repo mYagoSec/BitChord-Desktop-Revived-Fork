@@ -54,6 +54,50 @@ class DesktopGlobalScrollbarTest {
     }
 
     @Test
+    fun stableMetricsKeepTheDisplayedThumbRangeWhenTheLazyEstimateChanges() {
+        val stable = desktopStableScrollbarMetrics(
+            scrollOffset = 400,
+            contentSize = 2_000,
+            viewportSize = 200,
+            stableContentSize = 1_000,
+        )
+        assertEquals(800f, requireNotNull(stable).maxScrollOffset, 0.001f)
+        assertEquals(400f / 1_800f * 800f, stable.scrollOffset, 0.001f)
+    }
+
+    @Test
+    fun stableMetricsUseLiveContentWhenNoSnapshotExists() {
+        val live = desktopScrollbarMetrics(200, 1_000, 200)
+        val displayed = desktopStableScrollbarMetrics(200, 1_000, 200, stableContentSize = null)
+        assertEquals(live, displayed)
+    }
+
+    @Test
+    fun stableMetricsPreserveExactLiveValuesWhenTheSnapshotMatches() {
+        val live = desktopScrollbarMetrics(120, 1_000, 300)
+        val displayed = desktopStableScrollbarMetrics(120, 1_000, 300, stableContentSize = 1_000)
+        assertEquals(live, displayed)
+    }
+
+    @Test
+    fun stableMetricsStillReachTheTrueBottomAfterTheEstimateGrows() {
+        val displayed = desktopStableScrollbarMetrics(
+            scrollOffset = 2_200,
+            contentSize = 2_400,
+            viewportSize = 200,
+            stableContentSize = 1_000,
+        )
+        assertEquals(800f, requireNotNull(displayed).scrollOffset, 0.001f)
+        assertEquals(800f, displayed.maxScrollOffset, 0.001f)
+    }
+
+    @Test
+    fun invalidStableContentSizeIsUnavailable() {
+        assertNull(desktopStableScrollbarMetrics(0, 1_000, 200, Int.MAX_VALUE))
+        assertNull(desktopStableScrollbarMetrics(0, 1_000, 200, -1))
+    }
+
+    @Test
     fun aNewOwnerReplacesTheActiveRegistration() {
         val registry = DesktopGlobalScrollbarRegistry()
         val firstOwner = Any()
