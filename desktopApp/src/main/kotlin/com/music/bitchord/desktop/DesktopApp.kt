@@ -25,7 +25,6 @@ import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.ArtworkHoverMode
 import com.music.bitchord.ui.components.desktopShelfCardCount
 import com.music.bitchord.ui.components.desktopShelfCardWidth
-import com.music.bitchord.ui.components.desktopVideoCardWidth
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.draw.shadow
 import com.music.bitchord.ui.components.trackColumnWidth
@@ -13740,11 +13739,11 @@ private fun DesktopShelf(
             onClick = if (canOpenMore) {{ onOpenMore?.invoke(shelf) }} else null,
         )
         BoxWithConstraints {
-            val squareWidth = desktopShelfCardWidth(maxWidth, gutter)
-            val videoWidth = desktopVideoCardWidth(maxWidth, gutter)
+            // Videos keep their 16:9 aspect ratio inside the same-width card as
+            // square artwork, so mixed artist/profile shelves have consistent presence.
+            val cardWidth = desktopShelfCardWidth(maxWidth, gutter)
             DesktopScrollableRow(gutter = gutter, spacing = DESKTOP_SHELF_SPACING) {
                 items(shelf.items, key = { it.videoId ?: it.browseId ?: it.title }) { item ->
-                    val cardWidth = if (item.isVideo && !DesktopContentPreferences.squareVideos) videoWidth else squareWidth
                     DesktopShelfCard(item, cardWidth = cardWidth) { onItemClick(it, shelf.title) }
                 }
             }
