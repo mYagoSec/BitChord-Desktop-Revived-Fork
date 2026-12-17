@@ -35,7 +35,7 @@ class LegacyBackdropMotionPolicyTest {
 
     @Test
     fun `paced mesh clamps negative and overrun elapsed time`() {
-        assertEquals(0f, continuousMeshPhase(0.5f, -1L, 1_000_000_000L))
+        assertEquals(0.5f, continuousMeshPhase(0.5f, -1L, 1_000_000_000L))
         assertEquals(
             0.5f + (2.0 * PI).toFloat(),
             continuousMeshPhase(0.5f, 2_000_000_000L, 1_000_000_000L),
