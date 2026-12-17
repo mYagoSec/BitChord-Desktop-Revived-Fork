@@ -523,7 +523,7 @@ private fun RecentShelf(
                             item = item,
                             onClick = { onItemClick(item) },
                             onLongPress = onItemLongPress?.let { { it(item) } },
-                            modifier = Modifier.width(cardWidth),
+                            modifier = Modifier.width(cardWidth * VIDEO_ASPECT),
                             isCurrent = item.matchesCurrentlyPlaying(currentSong),
                             isPlaying = item.matchesCurrentlyPlaying(currentSong) && isPlaying,
                         )
@@ -1200,7 +1200,7 @@ internal fun Shelf(
                             item = item,
                             onClick = { onItemClick(item) },
                             onLongPress = onItemLongPress?.let { { it(item) } },
-                            modifier = Modifier.width(cardWidth),
+                            modifier = Modifier.width(cardWidth * VIDEO_ASPECT),
                             isCurrent = item.matchesCurrentlyPlaying(currentSong),
                             isPlaying = item.matchesCurrentlyPlaying(currentSong) && isPlaying,
                         )

@@ -13739,11 +13739,12 @@ private fun DesktopShelf(
             onClick = if (canOpenMore) {{ onOpenMore?.invoke(shelf) }} else null,
         )
         BoxWithConstraints {
-            // Videos keep their 16:9 aspect ratio inside the same-width card as
-            // square artwork, so mixed artist/profile shelves have consistent presence.
-            val cardWidth = desktopShelfCardWidth(maxWidth, gutter)
+            val squareWidth = desktopShelfCardWidth(maxWidth, gutter)
             DesktopScrollableRow(gutter = gutter, spacing = DESKTOP_SHELF_SPACING) {
                 items(shelf.items, key = { it.videoId ?: it.browseId ?: it.title }) { item ->
+                    val media = desktopShelfMediaPresentation(item, DesktopContentPreferences.squareVideos)
+                    // Keep the entire 16:9 frame and make its height match a square card.
+                    val cardWidth = if (media.isWidescreen) squareWidth * media.aspectRatio else squareWidth
                     DesktopShelfCard(item, cardWidth = cardWidth) { onItemClick(it, shelf.title) }
                 }
             }
