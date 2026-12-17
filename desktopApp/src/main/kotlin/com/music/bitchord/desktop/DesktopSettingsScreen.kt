@@ -515,7 +515,7 @@ internal fun DesktopSettingsScreen(
             val continuousBackdropMotion by DesktopPlayerThemeSettings.continuousBackdropMotion.collectAsState()
             toggle(
                 "Slow ambient colour motion",
-                "Very slowly moves the cover-colour mesh at a maximum of 25 fps while the expanded Legacy player is visible and focused. Pauses when hidden, unfocused, during lyrics/queue transitions, or with Reduce animation.",
+                "Very slowly moves the cover-colour mesh at a maximum of 25 fps while the expanded Legacy player is visible and focused. Pauses when the player is hidden or unfocused, while Lyrics or Queue is open or being dragged, during dock/panel transitions, or when Reduce animation is enabled.",
                 continuousBackdropMotion,
                 DesktopPlayerThemeSettings::setContinuousBackdropMotion,
                 icon = DesktopIcons.Settings.Animation,
