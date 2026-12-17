@@ -90,29 +90,78 @@ internal object DesktopArtworkCache {
 
     suspend fun load(url: String?): ImageBitmap? {
         if (url.isNullOrBlank()) return null
-        return images.value.load(url) {
+        val cache = images.value
+        if (cache.getIfPresent(url) != null) return cache.getIfPresent(url)
+
+        return cache.load(url) {
+            val diagnostics = DesktopStartupDiagnostics.isEnabled
+            val totalStarted = if (diagnostics) System.nanoTime() else 0L
+            var diskReadNanos = 0L
+            var decodeNanos = 0L
+            var fetchNanos = 0L
+            var writeNanos = 0L
+            var source = "network"
+            var encodedBytes = 0
+
+            fun report(result: String, bitmap: ImageBitmap? = null) {
+                if (!diagnostics) return
+                val totalMs = (System.nanoTime() - totalStarted) / 1_000_000L
+                if (result != "success" || totalMs >= 250L) {
+                    DesktopPlaybackDiagnostics.report {
+                        DesktopTrackLog.log(
+                            "[ARTWORK_CACHE] result=$result source=$source durationMs=$totalMs " +
+                                "diskReadMs=${diskReadNanos / 1_000_000L} fetchMs=${fetchNanos / 1_000_000L} " +
+                                "decodeMs=${decodeNanos / 1_000_000L} diskWriteMs=${writeNanos / 1_000_000L} " +
+                                "encodedBytes=$encodedBytes bitmap=${bitmap?.let { "${it.width}x${it.height}" } ?: "none"}",
+                        )
+                    }
+                }
+            }
+
             try {
                 val disk = diskCache
+                val diskStarted = if (diagnostics) System.nanoTime() else 0L
                 val cachedBytes = disk.read(url)
+                if (diagnostics) diskReadNanos = System.nanoTime() - diskStarted
                 if (cachedBytes != null) {
+                    val decodeStarted = if (diagnostics) System.nanoTime() else 0L
                     val cachedBitmap = try {
                         cachedBytes.decodeToImageBitmap()
                     } catch (_: Exception) {
                         null
                     }
-                    if (cachedBitmap != null) return@load cachedBitmap
+                    if (diagnostics) decodeNanos += System.nanoTime() - decodeStarted
+                    if (cachedBitmap != null) {
+                        source = "disk"
+                        encodedBytes = cachedBytes.size
+                        report("success", cachedBitmap)
+                        return@load cachedBitmap
+                    }
                     // A partial write, stale file or invalid response must not poison future loads.
                     disk.remove(url)
                 }
 
-                val encoded = fetchEncodedArtwork(artworkHttp, url) ?: return@load null
+                source = "network"
+                val fetchStarted = if (diagnostics) System.nanoTime() else 0L
+                val encoded = fetchEncodedArtwork(artworkHttp, url)
+                if (diagnostics) fetchNanos = System.nanoTime() - fetchStarted
+                if (encoded == null) {
+                    report("empty-or-http-error")
+                    return@load null
+                }
+                encodedBytes = encoded.size
+                val decodeStarted = if (diagnostics) System.nanoTime() else 0L
                 val bitmap = encoded.decodeToImageBitmap()
-                // Only persist data which successfully decoded into a usable image.
+                if (diagnostics) decodeNanos = System.nanoTime() - decodeStarted
+                val writeStarted = if (diagnostics) System.nanoTime() else 0L
                 disk.write(url, encoded)
+                if (diagnostics) writeNanos = System.nanoTime() - writeStarted
+                report("success", bitmap)
                 bitmap
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
+                report("error-${failure.javaClass.simpleName}")
                 null
             }
         }

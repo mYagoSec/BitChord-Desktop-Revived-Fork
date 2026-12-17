@@ -126,6 +126,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 val LocalDesktopSongDragModifier = compositionLocalOf<(Song) -> Modifier> { { Modifier } }
 
 /**
+ * Optional desktop-only observer for slow or failed artwork requests. The callback must not
+ * retain or log the URL itself: it receives only timing, attempt and cache/network source.
+ * Android and non-diagnostic desktop screens leave it unset.
+ */
+val LocalDesktopArtworkLoadObserver =
+    staticCompositionLocalOf<((success: Boolean, durationNanos: Long, attempt: Int, dataSource: String?) -> Unit)?> { null }
+
+/**
  * Explicit drag affordance for desktop song rows. Keeping the native drag source
  * on this small handle prevents an ordinary click on the row from starting a drag.
  */
@@ -1212,6 +1220,7 @@ fun RetryableAsyncImage(
     fallbackUrl: String? = null,
 ) {
     val context = LocalPlatformContext.current
+    val artworkLoadObserver = LocalDesktopArtworkLoadObserver.current
     var attempt by remember(url, fallbackUrl) { mutableIntStateOf(0) }
     var failed by remember(url, fallbackUrl) { mutableStateOf(false) }
 
@@ -1237,13 +1246,30 @@ fun RetryableAsyncImage(
             .apply { if (attempt > 0) memoryCacheKeyExtra("retry", attempt.toString()) }
             .build()
     }
+    val requestStartedAtNanos = remember(activeUrl, attempt) { System.nanoTime() }
 
     AsyncImage(
         model = model,
         contentDescription = contentDescription,
         contentScale = contentScale,
-        onSuccess = { failed = false },
-        onError = { failed = true },
+        onSuccess = { state ->
+            failed = false
+            artworkLoadObserver?.invoke(
+                true,
+                System.nanoTime() - requestStartedAtNanos,
+                attempt,
+                state.result.dataSource.name,
+            )
+        },
+        onError = {
+            failed = true
+            artworkLoadObserver?.invoke(
+                false,
+                System.nanoTime() - requestStartedAtNanos,
+                attempt,
+                null,
+            )
+        },
         modifier = modifier,
     )
 }

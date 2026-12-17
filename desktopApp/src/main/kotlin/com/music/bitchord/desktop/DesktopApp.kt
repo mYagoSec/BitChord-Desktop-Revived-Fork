@@ -4,6 +4,7 @@ import com.music.bitchord.desktop.icons.DesktopIcons
 
 import androidx.compose.foundation.lazy.LazyListState
 import com.music.bitchord.ui.components.LocalDesktopSongDragModifier
+import com.music.bitchord.ui.components.LocalDesktopArtworkLoadObserver
 import com.music.bitchord.ui.components.LocalDesktopSongSelectionHooks
 import com.music.bitchord.ui.components.LocalShelfRowChrome
 import com.music.bitchord.ui.components.ShelfRowChrome
@@ -8859,6 +8860,25 @@ internal fun DesktopFrame(
     val density = LocalDensity.current
     val systemDensity = LocalDesktopSystemDensity.current ?: density
     val integratedTitleBarSpacerHeight = DesktopWindowsCaptionMetrics.integratedTitleBarHeight(uiScalePercent)
+    val artworkLoadObserver: ((Boolean, Long, Int, String?) -> Unit)? = remember {
+        if (!DesktopStartupDiagnostics.isEnabled) {
+            null
+        } else {
+            { success, durationNanos, attempt, dataSource ->
+                // Only slow/error requests are useful during manual diagnosis. Keep this off
+                // the Compose draw and image-decoder threads with the existing bounded reporter.
+                if (!success || durationNanos >= 250_000_000L) {
+                    DesktopPlaybackDiagnostics.report {
+                        DesktopTrackLog.log(
+                            "[ARTWORK_UI] result=${if (success) "success" else "error"} " +
+                                "durationMs=${durationNanos / 1_000_000} attempt=$attempt " +
+                                "source=${dataSource ?: "unknown"}",
+                        )
+                    }
+                }
+            }
+        }
+    }
     LaunchedEffect(
         DesktopWindowsNativeCaption.attachedRevision,
         integratedCaptionActive,
@@ -8878,6 +8898,7 @@ internal fun DesktopFrame(
     hitTestRegistry.overlayBlocked = menuPortal.entry.value != null
     val hasIntegratedTitleBarSpacer = !oldTopPlayerEnabled && integratedCaptionActive && !fullBleedTop
     CompositionLocalProvider(
+        LocalDesktopArtworkLoadObserver provides artworkLoadObserver,
         LocalDesktopHaze provides haze,
         LocalDesktopMenuPortal provides menuPortal,
         LocalDesktopTitleBarHitTestRegistry provides hitTestRegistry,
