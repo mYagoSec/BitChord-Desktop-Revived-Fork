@@ -27,7 +27,7 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 private const val RESOURCE_SAMPLE_INTERVAL_MS = 3_000L
-private const val MOTION_CACHE_REFRESH_INTERVAL_NANOS = 30_000_000_000L
+private const val DISK_CACHE_REFRESH_INTERVAL_NANOS = 30_000_000_000L
 
 internal data class DesktopResourceSample(
     val sampledAtNanos: Long,
@@ -37,6 +37,8 @@ internal data class DesktopResourceSample(
     val jvmHeapMaxBytes: Long,
     val artworkCacheUsedBytes: Long,
     val artworkCacheBudgetBytes: Long,
+    val artworkDiskCacheUsedBytes: Long?,
+    val artworkDiskCacheBudgetBytes: Long,
     val motionCacheUsedBytes: Long?,
     val motionCacheLimitBytes: Long,
     val processCpuPercent: Double?,
@@ -73,6 +75,7 @@ private fun readDesktopResourceSample(
     previousCpuNanos: Long?,
     previousSampleNanos: Long,
     previousMotionCacheBytes: Long?,
+    previousArtworkDiskCacheBytes: Long?,
     refreshMotionCache: Boolean,
 ): DesktopResourceSample {
     val runtime = Runtime.getRuntime()
@@ -95,6 +98,12 @@ private fun readDesktopResourceSample(
         jvmHeapMaxBytes = runtime.maxMemory().coerceAtLeast(0L),
         artworkCacheUsedBytes = DesktopArtworkCache.heldBytes.coerceAtLeast(0L),
         artworkCacheBudgetBytes = DesktopArtworkCache.budgetBytes.coerceAtLeast(0L),
+        artworkDiskCacheUsedBytes = if (refreshMotionCache) {
+            DesktopArtworkCache.diskHeldBytes
+        } else {
+            previousArtworkDiskCacheBytes
+        },
+        artworkDiskCacheBudgetBytes = DesktopArtworkCache.diskBudgetBytes.coerceAtLeast(0L),
         motionCacheUsedBytes = if (refreshMotionCache) {
             runCatching { DesktopMediaCache.sizeBytes() }.getOrNull()
         } else {
@@ -125,14 +134,16 @@ internal fun DesktopResourceDiagnosticsPanel() {
         var previousCpuNanos: Long? = null
         var previousSampleNanos = 0L
         var previousMotionCacheBytes: Long? = null
-        var nextMotionCacheRefreshAtNanos = 0L
+        var previousArtworkDiskCacheBytes: Long? = null
+        var nextDiskCacheRefreshAtNanos = 0L
         while (isActive) {
-            val refreshMotionCache = System.nanoTime() >= nextMotionCacheRefreshAtNanos
+            val refreshMotionCache = System.nanoTime() >= nextDiskCacheRefreshAtNanos
             val next = withContext(Dispatchers.IO) {
                 readDesktopResourceSample(
                     previousCpuNanos = previousCpuNanos,
                     previousSampleNanos = previousSampleNanos,
                     previousMotionCacheBytes = previousMotionCacheBytes,
+                    previousArtworkDiskCacheBytes = previousArtworkDiskCacheBytes,
                     refreshMotionCache = refreshMotionCache,
                 )
             }
@@ -140,8 +151,9 @@ internal fun DesktopResourceDiagnosticsPanel() {
             previousCpuNanos = next.processCpuNanos
             previousSampleNanos = next.sampledAtNanos
             previousMotionCacheBytes = next.motionCacheUsedBytes
+            previousArtworkDiskCacheBytes = next.artworkDiskCacheUsedBytes
             if (refreshMotionCache) {
-                nextMotionCacheRefreshAtNanos = next.sampledAtNanos + MOTION_CACHE_REFRESH_INTERVAL_NANOS
+                nextDiskCacheRefreshAtNanos = next.sampledAtNanos + DISK_CACHE_REFRESH_INTERVAL_NANOS
             }
             delay(RESOURCE_SAMPLE_INTERVAL_MS)
         }
@@ -192,12 +204,17 @@ internal fun DesktopResourceDiagnosticsPanel() {
                 limit = current?.artworkCacheBudgetBytes,
             )
             ResourceCacheRow(
+                label = "Album artwork disk cache",
+                used = current?.artworkDiskCacheUsedBytes,
+                limit = current?.artworkDiskCacheBudgetBytes,
+            )
+            ResourceCacheRow(
                 label = "Motion artwork disk cache",
                 used = current?.motionCacheUsedBytes,
                 limit = current?.motionCacheLimitBytes,
             )
             Text(
-                "CPU, RAM, heap and decoded-artwork cache update every 3 seconds; motion-artwork disk cache updates every 30 seconds. CPU is the BitChord process share of total logical-processor capacity.",
+                "CPU, RAM, heap and decoded-artwork cache update every 3 seconds; both disk-cache sizes update every 30 seconds. CPU is the BitChord process share of total logical-processor capacity.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

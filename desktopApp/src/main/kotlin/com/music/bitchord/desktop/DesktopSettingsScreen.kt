@@ -840,13 +840,27 @@ internal fun DesktopSettingsScreen(
             }
         }
         var imagesCleared by remember { mutableStateOf(false) }
+        var imagesClearing by remember { mutableStateOf(false) }
         iconRow(
             DesktopIcons.Actions.Delete,
             "Clear image cache",
-            if (imagesCleared) "Image cache cleared" else "Frees space used by album artwork",
+            when {
+                imagesClearing -> "Clearing image cache…"
+                imagesCleared -> "Image cache cleared"
+                else -> "Frees space used by album artwork"
+            },
         ) {
-            DesktopArtworkCache.clear()
-            imagesCleared = true
+            if (!imagesClearing) {
+                imagesClearing = true
+                imagesCleared = false
+                cacheScope.launch(Dispatchers.IO) {
+                    DesktopArtworkCache.clear()
+                    withContext(Dispatchers.Main) {
+                        imagesClearing = false
+                        imagesCleared = true
+                    }
+                }
+            }
         }
     }
 

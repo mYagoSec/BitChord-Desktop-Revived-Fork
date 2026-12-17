@@ -53,6 +53,16 @@ class DesktopArtworkDiskCacheTest {
     }
 
     @Test
+    fun sizeBytesCountsPersistedArtworkAndIgnoresTemporaryFiles() = withDirectory { directory ->
+        val cache = DesktopArtworkDiskCache(directory, budgetBytes = 32)
+        assertTrue(cache.write("first", byteArrayOf(1, 2, 3)))
+        assertTrue(cache.write("second", byteArrayOf(4, 5)))
+        Files.write(directory.resolve("interrupted.tmp"), byteArrayOf(6, 7, 8, 9))
+
+        assertEquals(5L, cache.sizeBytes())
+    }
+
+    @Test
     fun rejectsAnEntryLargerThanItsBudget() = withDirectory { directory ->
         val cache = DesktopArtworkDiskCache(directory, budgetBytes = 4)
         assertFalse(cache.write("large", byteArrayOf(1, 2, 3, 4, 5)))

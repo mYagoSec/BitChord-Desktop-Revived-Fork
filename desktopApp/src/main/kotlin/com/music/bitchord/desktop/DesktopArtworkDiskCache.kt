@@ -91,6 +91,11 @@ internal class DesktopArtworkDiskCache(
         freed
     }
 
+    /** Current size of persisted artwork entries; temporary files are excluded. */
+    fun sizeBytes(): Long = synchronized(lock) {
+        filesLocked().sumOf { path -> runCatching { Files.size(path) }.getOrDefault(0L) }
+    }
+
     private fun trimLocked() {
         var total = filesLocked().sumOf { path -> runCatching { Files.size(path) }.getOrDefault(0L) }
         if (total <= budgetBytes) return

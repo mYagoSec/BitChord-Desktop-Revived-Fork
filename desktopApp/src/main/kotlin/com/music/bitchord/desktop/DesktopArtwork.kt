@@ -72,6 +72,8 @@ internal object DesktopArtworkCache {
     }
 
     val heldBytes: Long get() = if (images.isInitialized()) images.value.heldBytes else 0
+    val diskHeldBytes: Long get() = diskCache.sizeBytes()
+    val diskBudgetBytes: Long get() = DesktopArtworkDiskCache.DEFAULT_BUDGET_BYTES
 
     /** Everything held, dropped — what the Storage settings' "Clear image cache" does. */
     fun clear() {
