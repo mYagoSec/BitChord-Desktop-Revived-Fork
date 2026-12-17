@@ -3124,7 +3124,7 @@ fun NowPlayingScreen(
                             // on the square's slot — the frame the sleeve flies
                             // to and from the mini player, and morphs from into
                             // the square header thumbnail as the player collapses.
-                            val height = boxWidthPx / videoAspectState.value.coerceIn(1f, 2.4f)
+                            val height = boxWidthPx / videoAspectState.value.coerceIn(16f / 9f, 2.4f)
                             val video = Rect(
                                 offset = Offset(0f, square.center.y - height / 2f),
                                 size = Size(boxWidthPx.toFloat(), height),
@@ -3561,7 +3561,9 @@ fun NowPlayingScreen(
                             WhileShown({ !collapsePastHalf && !docking() }) {
                                 val videoAspect by PlayerPlatform.host.musicVideoAspect
                                     .collectAsStateWithLifecycle()
-                                val aspect = if (com.music.bitchord.ui.components.VideoThumbnails.square) 1f else videoAspect.coerceIn(1f, 2.4f)
+                                // The square-thumbnail preference is for browse cards, not the
+                                // expanded player: a music video keeps its horizontal 16:9 stage.
+                                val aspect = videoAspect.coerceIn(16f / 9f, 2.4f)
                                 Box(
                                     modifier = Modifier
                                         .offset {

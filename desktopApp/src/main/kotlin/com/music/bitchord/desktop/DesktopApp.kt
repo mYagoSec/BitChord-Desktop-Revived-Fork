@@ -5444,6 +5444,8 @@ internal fun BitChordDesktopApp(
                 openedLocalShelf == null
             val artistPageVisible = openedArtist != null &&
                 overlays.settingsPage == null && !overlays.replay && openedBrowse == null
+            val releaseCollectionPageVisible = openedCollection?.type in setOf(BrowseType.PLAYLIST, BrowseType.ALBUM) &&
+                overlays.settingsPage == null && !overlays.replay && openedBrowse == null
             val appWideArtworkAmbience by DesktopArtworkAmbienceSettings.appWideEnabled.collectAsState()
             val ambientArtworkUrl = LocalDesktopAmbientArtworkUrl.current
                 .takeIf { appWideArtworkAmbience && !overlays.replay }
@@ -5458,7 +5460,7 @@ internal fun BitChordDesktopApp(
                 },
                 onSidebarDrawerOpenChange = { sidebarDrawerOpen = it },
                 hasFloatingPlayer = !oldTopPlayerEnabled,
-                fullBleedTop = artistPageVisible,
+                fullBleedTop = artistPageVisible || releaseCollectionPageVisible,
                 menuPortal = menuPortal,
                 onMenuClosed = { runCatching { shortcutRootFocusRequester.requestFocus() } },
                 // Only Replay dresses itself; everywhere else the chrome sits on the plain surface.
@@ -9492,10 +9494,11 @@ private fun DesktopArtistBanner(
             Box(
                 Modifier.matchParentSize().background(
                     Brush.verticalGradient(
-                        0f to background.copy(alpha = 0.14f),
-                        0.55f to background.copy(alpha = 0.48f),
-                        0.86f to background.copy(alpha = 0.80f),
-                        1f to background.copy(alpha = 0.96f),
+                        0f to background.copy(alpha = 0.18f),
+                        0.42f to background.copy(alpha = 0.40f),
+                        0.68f to background.copy(alpha = 0.70f),
+                        0.86f to background.copy(alpha = 0.92f),
+                        1f to background,
                     ),
                 ),
             )
@@ -12016,11 +12019,11 @@ private fun DesktopCollectionPage(
                             drawRect(
                                 Brush.verticalGradient(
                                     colorStops = arrayOf(
-                                        0f to Color.Transparent,
-                                        0.08f to animatedGlowColor.copy(alpha = 0.035f),
-                                        0.24f to animatedGlowColor.copy(alpha = 0.085f),
-                                        0.48f to animatedGlowColor.copy(alpha = 0.075f),
-                                        0.72f to animatedGlowColor.copy(alpha = 0.035f),
+                                        0f to animatedGlowColor.copy(alpha = 0.055f),
+                                        0.08f to animatedGlowColor.copy(alpha = 0.095f),
+                                        0.24f to animatedGlowColor.copy(alpha = 0.145f),
+                                        0.48f to animatedGlowColor.copy(alpha = 0.135f),
+                                        0.72f to animatedGlowColor.copy(alpha = 0.075f),
                                         1f to Color.Transparent,
                                     ),
                                     startY = 0f,
@@ -12030,10 +12033,10 @@ private fun DesktopCollectionPage(
                             drawRect(
                                 Brush.radialGradient(
                                     colorStops = arrayOf(
-                                        0f to animatedGlowColor.copy(alpha = 0.075f),
-                                        0.30f to animatedGlowColor.copy(alpha = 0.055f),
-                                        0.62f to animatedGlowColor.copy(alpha = 0.026f),
-                                        0.88f to animatedGlowColor.copy(alpha = 0.008f),
+                                        0f to animatedGlowColor.copy(alpha = 0.15f),
+                                        0.30f to animatedGlowColor.copy(alpha = 0.105f),
+                                        0.62f to animatedGlowColor.copy(alpha = 0.05f),
+                                        0.88f to animatedGlowColor.copy(alpha = 0.012f),
                                         1f to Color.Transparent,
                                     ),
                                     center = Offset(size.width * 0.38f, size.height * 0.18f),
@@ -12402,7 +12405,7 @@ private fun DesktopCollectionPage(
                     }
                     val description = collection.description?.trim()?.takeIf { it.isNotBlank() }
                     val blurb: @Composable () -> Unit = {
-                        if (compactCollectionHeader && description != null) {
+                        if (description != null) {
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     description,
@@ -12768,12 +12771,10 @@ private fun DesktopCollectionPage(
                                     headline()
                                 }
                                 Column {
-                                    if (compactCollectionHeader) {
-                                        if (description != null) {
-                                            blurb()
-                                            Spacer(Modifier.height(8.dp))
-                                        }
-                                    } else {
+                                    if (description != null) {
+                                        blurb()
+                                        Spacer(Modifier.height(if (compactCollectionHeader) 8.dp else 14.dp))
+                                    } else if (!compactCollectionHeader) {
                                         Spacer(Modifier.height(24.dp))
                                     }
                                     actions()

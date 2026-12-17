@@ -519,10 +519,14 @@ private fun RecentShelf(
                     horizontalArrangement = Arrangement.spacedBy(if (desktop) DESKTOP_SHELF_SPACING else 14.dp),
                 ) {
                     items(shelf.items) { item ->
-                        if (item.isVideo) VideoShelfCard(item, onClick = { onItemClick(item) },
+                        if (item.isVideo) VideoShelfCard(
+                            item = item,
+                            onClick = { onItemClick(item) },
                             onLongPress = onItemLongPress?.let { { it(item) } },
+                            modifier = Modifier.width(cardWidth),
                             isCurrent = item.matchesCurrentlyPlaying(currentSong),
-                            isPlaying = item.matchesCurrentlyPlaying(currentSong) && isPlaying)
+                            isPlaying = item.matchesCurrentlyPlaying(currentSong) && isPlaying,
+                        )
                         else HeroCard(
                             item = item,
                             onClick = { onItemClick(item) },
@@ -1196,6 +1200,7 @@ internal fun Shelf(
                             item = item,
                             onClick = { onItemClick(item) },
                             onLongPress = onItemLongPress?.let { { it(item) } },
+                            modifier = Modifier.width(cardWidth),
                             isCurrent = item.matchesCurrentlyPlaying(currentSong),
                             isPlaying = item.matchesCurrentlyPlaying(currentSong) && isPlaying,
                         )
