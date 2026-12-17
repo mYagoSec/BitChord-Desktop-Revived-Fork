@@ -760,7 +760,7 @@ object StreamResolver {
      * [PlayerClient.forStreamUrl] — so this tests the request that matters
      * rather than a more favourable version of it.
      */
-    internal fun probe(url: String, client: OkHttpClient = prober): Probe {
+    internal suspend fun probe(url: String, client: OkHttpClient = prober): Probe {
         val length = url.toHttpUrlOrNull()?.queryParameter("clen")?.toLongOrNull()
         val start = if (length != null && length > AUTH_BOUNDARY_BYTES + PROBE_READ_BYTES) AUTH_BOUNDARY_BYTES else 0L
         val end = minOf(start + PlayerClient.rangeBytesFor(url), length ?: Long.MAX_VALUE) - 1
@@ -768,7 +768,7 @@ object StreamResolver {
             .header("Range", "bytes=$start-$end")
         mediaHeadersFor(url).forEach { (name, value) -> builder.header(name, value) }
         return try {
-            client.newCall(builder.build()).execute().use { response ->
+            client.executeCancellable(builder.build()) { response ->
                 when {
                     response.code in REFUSAL_CODES -> Probe.REFUSED
                     response.code !in 200..299 && response.code != 416 -> Probe.UNREACHABLE
@@ -783,8 +783,10 @@ object StreamResolver {
                     else -> Probe.OK
                 }
             }
-        } catch (e: Exception) {
-            TrackLog.w(TAG, "probe failed: ${e.message}")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            TrackLog.w(TAG, "probe failed: ${failure.message}")
             Probe.UNREACHABLE
         }
     }

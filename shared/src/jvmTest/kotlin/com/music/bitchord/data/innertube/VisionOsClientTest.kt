@@ -1,9 +1,14 @@
 package com.music.bitchord.data.innertube
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -18,6 +23,39 @@ class VisionOsClientTest {
         VisionOsClient.clearCache()
         VisionOsClient.playerEndpoint = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false"
         VisionOsClient.httpClientProvider = { OkHttpClient() }
+    }
+
+    @Test
+    fun `cancelling a stalled VISIONOS request aborts the HTTP call promptly`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[]}}""")
+                .setBodyDelay(10, TimeUnit.SECONDS),
+        )
+        server.start()
+        try {
+            VisionOsClient.playerEndpoint = server.url("/youtubei/v1/player").toString()
+            VisionOsClient.httpClientProvider = {
+                OkHttpClient.Builder()
+                    .callTimeout(30, TimeUnit.SECONDS)
+                    .readTimeout(30, TimeUnit.SECONDS)
+                    .build()
+            }
+            val pending = async(Dispatchers.IO) {
+                VisionOsClient.resolveAudio("vidCancel", Int.MAX_VALUE, false, null, "en", "US")
+            }
+            assertNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+            delay(100)
+            val startedAt = System.nanoTime()
+            pending.cancelAndJoin()
+            val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
+            assertTrue(elapsedMs < 3_000L, "VISIONOS cancellation took ${elapsedMs}ms")
+        } finally {
+            server.shutdown()
+        }
     }
 
     @Test

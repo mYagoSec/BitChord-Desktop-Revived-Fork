@@ -3,8 +3,7 @@ package com.music.bitchord.data.innertube
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.MonotonicClock
 import com.music.bitchord.data.TrackLog
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -195,7 +194,7 @@ internal object VisionOsClient {
         visitorData: String?,
         hl: String,
         gl: String,
-    ): ParsedPlayer? = withContext(Dispatchers.IO) {
+    ): ParsedPlayer? {
         val bodyJson = buildJsonObject {
             putJsonObject("context") {
                 putJsonObject("client") {
@@ -226,19 +225,22 @@ internal object VisionOsClient {
             .header("Accept-Language", if (hl == "en") "en-US,en;q=0.9" else "$hl,en-US;q=0.8,en;q=0.7")
             .build()
 
-        runCatching {
-            httpClientProvider().newCall(request).execute().use { response ->
+        return try {
+            httpClientProvider().executeCancellable(request) { response ->
                 if (!response.isSuccessful) {
                     TrackLog.w(TAG, "$CLIENT_NAME HTTP ${response.code} for $videoId", about = videoId)
-                    return@use null
+                    null
+                } else {
+                    val raw = response.body?.string().orEmpty()
+                    if (raw.isBlank()) null else parsePlayerResponse(videoId, raw)
                 }
-                val raw = response.body?.string().orEmpty()
-                if (raw.isBlank()) return@use null
-                parsePlayerResponse(videoId, raw)
             }
-        }.onFailure { error ->
-            TrackLog.w(TAG, "$CLIENT_NAME request failed for $videoId: ${error.message}", about = videoId)
-        }.getOrNull()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            TrackLog.w(TAG, "$CLIENT_NAME request failed for $videoId: ${failure.message}", about = videoId)
+            null
+        }
     }
 
     internal fun parsePlayerResponse(

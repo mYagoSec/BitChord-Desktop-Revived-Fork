@@ -1,16 +1,24 @@
 package com.music.bitchord.data.innertube
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import java.net.InetAddress
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class StreamResolverProbeTest {
 
     @Test
-    fun `probe rejects a CDN refusal beyond the first megabyte`() {
+    fun `probe rejects a CDN refusal beyond the first megabyte`() = runBlocking {
         val server = MockWebServer()
         server.enqueue(MockResponse().setResponseCode(403).setBody("forbidden"))
         server.start()
@@ -28,7 +36,7 @@ class StreamResolverProbeTest {
     }
 
     @Test
-    fun `probe accepts audio bytes beyond the first megabyte`() {
+    fun `probe accepts audio bytes beyond the first megabyte`() = runBlocking {
         val server = MockWebServer()
         server.enqueue(
             MockResponse()
@@ -51,7 +59,41 @@ class StreamResolverProbeTest {
     }
 
     @Test
-    fun `probe starts at the beginning when the media is shorter than the boundary`() {
+    fun `cancelling a stalled probe aborts the HTTP request promptly`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(206)
+                .setHeader("Content-Type", "audio/webm")
+                .setBody("a".repeat(16 * 1024))
+                .setBodyDelay(10, TimeUnit.SECONDS),
+        )
+        server.start()
+        val client = localClient().newBuilder()
+            .callTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build()
+        val pending = async(Dispatchers.IO) {
+            StreamResolver.probe(
+                url = mediaUrl(server, contentLength = 4L * 1024 * 1024),
+                client = client,
+            )
+        }
+        try {
+            assertNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+            delay(100)
+            val startedAt = System.nanoTime()
+            pending.cancelAndJoin()
+            val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
+            assertTrue(elapsedMs < 3_000L, "probe cancellation took ${elapsedMs}ms")
+        } finally {
+            pending.cancelAndJoin()
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `probe starts at the beginning when the media is shorter than the boundary`() = runBlocking {
         val server = MockWebServer()
         server.enqueue(
             MockResponse()
