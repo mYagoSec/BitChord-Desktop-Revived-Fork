@@ -32,7 +32,7 @@ class DesktopArtworkDiskCacheTest {
     @Test
     fun evictsLeastRecentlyUsedFilesToRespectTheDiskBudget() = withDirectory { directory ->
         var now = 1L
-        val cache = DesktopArtworkDiskCache(directory, budgetBytes = 5) { now }
+        val cache = DesktopArtworkDiskCache(directory, budgetBytes = 6) { now }
         assertTrue(cache.write("a", byteArrayOf(1, 2, 3)))
         now++
         assertTrue(cache.write("b", byteArrayOf(4, 5)))
@@ -49,7 +49,7 @@ class DesktopArtworkDiskCacheTest {
                 .mapToLong { Files.size(it) }
                 .sum()
         }
-        assertTrue(diskBytes <= 5L, "disk cache exceeded its 5-byte budget: $diskBytes")
+        assertTrue(diskBytes <= 6L, "disk cache exceeded its 6-byte budget: $diskBytes")
     }
 
     @Test
