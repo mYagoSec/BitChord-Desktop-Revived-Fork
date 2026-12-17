@@ -5937,6 +5937,7 @@ internal fun BitChordDesktopApp(
                         },
                     ) { windowWidth, windowHeight ->
                         val current = selectedSong ?: return@DesktopPlayerSheet
+                        val continuousBackdropMotion by DesktopPlayerThemeSettings.continuousBackdropMotion.collectAsState()
                         val playerSong = playerSongWithLinks(current)
                         val bestPartTrack = current.videoId to current.queueEntryId
                         val bestPartDuration = playback.song?.takeIf {
@@ -6063,6 +6064,11 @@ internal fun BitChordDesktopApp(
                             onDismissLyricsOffset = {},
                             windowWidth = windowWidth,
                             windowHeight = windowHeight,
+                            continuousLegacyBackdropMotionEnabled = continuousBackdropMotion,
+                            legacyBackdropMotionVisible = overlays.nowPlaying &&
+                                shortcutWindowInfo.isWindowFocused &&
+                                overlays.settingsPage == null &&
+                                !shortcutBlockedByModal,
                             bestPartStartMs = bestPartStart,
                             onBestPartSeek = { target ->
                                 val active = playbackEngine.state.value.song
