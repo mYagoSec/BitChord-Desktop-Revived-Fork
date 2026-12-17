@@ -8845,6 +8845,7 @@ internal fun DesktopFrame(
     val haze = remember { HazeState() }
     val menuHaze = remember { HazeState() }
     val globalScrollbarRegistry = remember { DesktopGlobalScrollbarRegistry() }
+    DesktopFramePerformanceDiagnostics()
     menuPortal.onClosed = onMenuClosed
     val oldTopPlayerEnabled by DesktopAppearanceSettings.enableOldTopMusicPlayerStyle.collectAsState()
     val fullScreen by DesktopWindowMode.fullScreen.collectAsState()
