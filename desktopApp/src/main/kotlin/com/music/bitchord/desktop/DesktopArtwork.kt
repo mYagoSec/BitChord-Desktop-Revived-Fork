@@ -1,6 +1,7 @@
 package com.music.bitchord.desktop
 
 import com.music.bitchord.data.Http
+import com.music.bitchord.data.innertube.executeCancellable
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.ui.components.ArtworkHover
 import com.music.bitchord.ui.components.ArtworkHoverMode
@@ -28,6 +29,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.decodeToImageBitmap
 import com.music.bitchord.desktop.runtime.SharedLoadCache
 import kotlinx.coroutines.CancellationException
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
@@ -98,7 +100,7 @@ internal object DesktopArtworkCache {
                     disk.remove(url)
                 }
 
-                val encoded = fetchEncodedArtwork(url) ?: return@load null
+                val encoded = fetchEncodedArtwork(artworkHttp, url) ?: return@load null
                 val bitmap = encoded.decodeToImageBitmap()
                 // Only persist data which successfully decoded into a usable image.
                 disk.write(url, encoded)
@@ -107,22 +109,6 @@ internal object DesktopArtworkCache {
                 throw cancelled
             } catch (_: Exception) {
                 null
-            }
-        }
-    }
-
-    private fun fetchEncodedArtwork(url: String): ByteArray? {
-        val request = Request.Builder().url(url).build()
-        return artworkHttp.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                null
-            } else {
-                response.body?.byteStream()?.use { stream ->
-                    // Bound the temporary compressed allocation even if a server returns an
-                    // unexpectedly large body for a thumbnail URL.
-                    stream.readNBytes(MAX_ENCODED_ARTWORK_BYTES + 1)
-                        .takeIf { it.isNotEmpty() && it.size <= MAX_ENCODED_ARTWORK_BYTES }
-                }
             }
         }
     }
@@ -196,3 +182,20 @@ fun DesktopArtwork(
 private const val MAX_ENCODED_ARTWORK_BYTES = 12 * 1024 * 1024
 private const val ARTWORK_UI_RETRIES = 2
 private val ARTWORK_UI_RETRY_DELAYS_MS = longArrayOf(350L, 900L)
+
+/** A cancellable, size-bounded download of one encoded thumbnail. */
+internal suspend fun fetchEncodedArtwork(client: OkHttpClient, url: String): ByteArray? {
+    val request = Request.Builder().url(url).build()
+    return client.executeCancellable(request) { response ->
+        if (!response.isSuccessful) {
+            null
+        } else {
+            response.body?.byteStream()?.use { stream ->
+                // Bound the temporary compressed allocation even if a server returns an
+                // unexpectedly large body for a thumbnail URL.
+                stream.readNBytes(MAX_ENCODED_ARTWORK_BYTES + 1)
+                    .takeIf { it.isNotEmpty() && it.size <= MAX_ENCODED_ARTWORK_BYTES }
+            }
+        }
+    }
+}

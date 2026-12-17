@@ -210,6 +210,7 @@ dependencies {
 
     testImplementation(kotlin("test"))
     testImplementation(compose.desktop.uiTestJUnit4)
+    testImplementation("com.squareup.okhttp3:mockwebserver:5.3.2")
 }
 
 kotlin {
