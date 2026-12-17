@@ -1251,7 +1251,7 @@ fun VideoShelfCard(
                 // Video stills are not resizable googleusercontent art; the
                 // largest the row listed is already about card size.
                 url = item.thumbnailUrl,
-                contentScale = ContentScale.Crop,
+                contentScale = if (VideoThumbnails.square) ContentScale.Crop else ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
             )
             if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))

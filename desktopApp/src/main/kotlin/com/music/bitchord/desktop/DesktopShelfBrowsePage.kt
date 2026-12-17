@@ -43,6 +43,7 @@ import com.music.bitchord.data.model.UiState
 import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
 import com.music.bitchord.ui.components.DESKTOP_SHELF_SPACING
 import com.music.bitchord.ui.components.desktopShelfCardCount
+import com.music.bitchord.ui.components.VideoThumbnails
 import com.music.bitchord.ui.screens.desktopTopScrollFade
 
 /** Full grid opened by a shelf's chevron; playlist see-all targets use the collection page instead. */
@@ -176,6 +177,11 @@ internal fun DesktopShelfBrowsePage(
                     items(
                         items = shelfItems,
                         key = { it.browseId ?: it.videoId ?: "${it.title}-${it.subtitle}" },
+                        span = { item ->
+                            GridItemSpan(
+                                desktopShelfMediaPresentation(item, VideoThumbnails.square).gridSpan,
+                            )
+                        },
                     ) { item ->
                         DesktopBrowseGridCard(
                             item = item,
@@ -197,7 +203,7 @@ private fun DesktopBrowseGridCard(
     onClick: () -> Unit,
     onLongPress: (() -> Unit)?,
 ) {
-    val video = item.videoId != null && item.browseId == null
+    val media = desktopShelfMediaPresentation(item, VideoThumbnails.square)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -207,14 +213,14 @@ private fun DesktopBrowseGridCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(if (video) 16f / 9f else 1f)
+                .aspectRatio(media.aspectRatio)
                 .clip(RoundedCornerShape(9.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
         ) {
             AsyncImage(
                 model = item.thumbnailUrl,
                 contentDescription = item.title,
-                contentScale = ContentScale.Crop,
+                contentScale = media.contentScale,
                 modifier = Modifier.fillMaxSize(),
             )
         }

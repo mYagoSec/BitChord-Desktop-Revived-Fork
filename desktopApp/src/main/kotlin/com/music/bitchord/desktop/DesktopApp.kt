@@ -13862,7 +13862,8 @@ internal fun DesktopShelfCard(
     cardWidth: Dp? = null,
     onClick: (ShelfItem) -> Unit,
 ) {
-    val width = cardWidth ?: if (item.isVideo && !DesktopContentPreferences.squareVideos) 252.dp else 184.dp
+    val media = desktopShelfMediaPresentation(item, DesktopContentPreferences.squareVideos)
+    val width = cardWidth ?: if (media.isWidescreen) 252.dp else 184.dp
     val shape = RoundedCornerShape(10.dp)
     val artworkHoverInteraction = remember { MutableInteractionSource() }
     val artworkHovered by artworkHoverInteraction.collectIsHoveredAsState()
@@ -13878,7 +13879,7 @@ internal fun DesktopShelfCard(
     ) {
         Box(
             Modifier
-                .width(width).aspectRatio(if (item.isVideo && !DesktopContentPreferences.squareVideos) 16f / 9f else 1f)
+                .width(width).aspectRatio(media.aspectRatio)
                 .testTag("shelf-art-${item.videoId ?: item.browseId}")
                 .clip(shape)
                 .background(DesktopGlass)
@@ -13887,6 +13888,7 @@ internal fun DesktopShelfCard(
             DesktopArtwork(
                 item.thumbnailUrl,
                 Modifier.fillMaxSize(),
+                contentScale = media.contentScale,
                 hoverMode = ArtworkHoverMode.DARKEN_ONLY,
                 hovered = artworkHovered,
             )

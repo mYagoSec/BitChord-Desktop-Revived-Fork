@@ -63,6 +63,26 @@ internal fun classifyPlaylistOwnership(
     )
 }
 
+
+/**
+ * The Home recap stays a shelf rather than duplicating the full History page.
+ * Keep more of the account's recent listening visible while preserving newest-first order.
+ */
+internal const val HOME_RECENTLY_PLAYED_SHELF_LIMIT = 72
+
+internal fun homeRecentlyPlayedShelfItems(songs: List<Song>): List<ShelfItem> =
+    songs.distinctBy(Song::videoId)
+        .take(HOME_RECENTLY_PLAYED_SHELF_LIMIT)
+        .map { song ->
+            ShelfItem(
+                title = song.title,
+                subtitle = song.artist,
+                thumbnailUrl = song.thumbnailUrl,
+                videoId = song.videoId,
+                browseId = null,
+            )
+        }
+
 /** Suspend API over Innertube. Every call returns a Result so the UI can show a real error. */
 object YtMusicRepository {
 
@@ -140,19 +160,11 @@ object YtMusicRepository {
             emptyList()
         }
 
-        val allSongs = ytSongs.distinctBy { it.videoId }.take(RECENT_LIMIT)
-        if (allSongs.isEmpty()) return null
+        val recentItems = homeRecentlyPlayedShelfItems(ytSongs)
+        if (recentItems.isEmpty()) return null
         return HomeShelf(
             title = RECENT_TITLE,
-            items = allSongs.map {
-                ShelfItem(
-                    title = it.title,
-                    subtitle = it.artist,
-                    thumbnailUrl = it.thumbnailUrl,
-                    videoId = it.videoId,
-                    browseId = null,
-                )
-            },
+            items = recentItems,
         )
     }
 
@@ -303,7 +315,6 @@ object YtMusicRepository {
     private const val RECENT_TITLE = "Recents"
 
     /** Enough to scroll through, short of turning the shelf into the history page. */
-    private const val RECENT_LIMIT = 48
 
     private suspend fun shelvesOf(browseId: String): List<HomeShelf> =
         InnertubeParser.parseHome(Innertube.browse(browseId))
