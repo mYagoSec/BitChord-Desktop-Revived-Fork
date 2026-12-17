@@ -264,10 +264,12 @@ fun SearchScreen(
             val layout = listState.layoutInfo
             (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) to layout.totalItemsCount
         }.collect { (lastVisible, total) ->
-            // Start a few rows before the end: short All pages otherwise stop at the
-            // bottom while the next network request only begins after the user reaches it.
-            // This also fills a short first page that fits entirely in the viewport.
-            if (total > 0 && lastVisible >= total - 3) onLoadMore()
+            // All is split into multiple shelf/list items, so prefetch a few entries
+            // before the end. A filtered artist/album/playlist grid is one large LazyColumn
+            // item plus this sentinel; prefetching three items early would fire immediately
+            // and drain every continuation without the user scrolling.
+            val prefetchDistance = if (filter == SearchFilter.ALL && total > 4) 3 else 1
+            if (total > 0 && lastVisible >= total - prefetchDistance) onLoadMore()
         }
     }
     Column(modifier = modifier.fillMaxSize()) {
