@@ -66,8 +66,14 @@ object DesktopSearchClient {
     suspend fun homeSupplement(browseId: String): Result<List<HomeShelf>> =
         YtMusicRepository.homeSupplement(browseId)
 
-    suspend fun newPageShelves(): Result<List<HomeShelf>> =
-        YtMusicRepository.newPageShelves()
+    /** Optional personalized shelf, fetched after the regional New feed appears. */
+    suspend fun followedArtistsForNew(): Result<HomeShelf?> =
+        YtMusicRepository.followedArtistsForNew()
+
+    fun appendFollowedArtistsShelf(
+        existing: List<HomeShelf>,
+        followed: HomeShelf?,
+    ): List<HomeShelf> = com.music.bitchord.data.appendFollowedArtistsShelf(existing, followed)
 
     suspend fun browseShelves(browseId: String, params: String? = null): Result<List<HomeShelf>> =
         YtMusicRepository.browseShelves(browseId, params)

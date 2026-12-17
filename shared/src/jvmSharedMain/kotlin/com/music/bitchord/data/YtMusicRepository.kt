@@ -101,6 +101,26 @@ internal fun homeFollowedArtistShelfItems(items: List<ShelfItem>): List<ShelfIte
         .take(NEW_FOLLOWED_ARTISTS_SHELF_LIMIT)
         .toList()
 
+/**
+ * Appends the optional followed-artists shelf after the primary feed is visible.
+ * Browse IDs provide the stable identity shared by provider cards.
+ */
+fun appendFollowedArtistsShelf(
+    existing: List<HomeShelf>,
+    followed: HomeShelf?,
+): List<HomeShelf> {
+    if (followed == null || followed.items.isEmpty()) return existing
+
+    val seenBrowseIds = existing.asSequence()
+        .flatMap { it.items.asSequence() }
+        .mapNotNullTo(HashSet()) { it.browseId }
+    val uniqueItems = followed.items.filter { item ->
+        val browseId = item.browseId
+        browseId == null || seenBrowseIds.add(browseId)
+    }
+    return if (uniqueItems.isEmpty()) existing else existing + followed.copy(items = uniqueItems)
+}
+
 /** Suspend API over Innertube. Every call returns a Result so the UI can show a real error. */
 object YtMusicRepository {
 
@@ -138,35 +158,6 @@ object YtMusicRepository {
     /** Extra Play shelves are independently fetchable so each can appear as soon as it arrives. */
     suspend fun homeSupplement(browseId: String): Result<List<HomeShelf>> = call("home:$browseId") {
         shelvesOf(browseId)
-    }
-
-    /**
-     * The New page keeps YouTube's regional Explore feed and adds the active
-     * account's own subscribed artists. Both sources load concurrently; an
-     * unavailable subscriptions feed must not break New.
-     */
-    suspend fun newPageShelves(): Result<List<HomeShelf>> = coroutineScope {
-        val explore = async { homeSupplement("FEmusic_explore") }
-        val followedArtists = async { followedArtistsForNew() }
-        val exploreResult = explore.await()
-        val followedResult = followedArtists.await()
-
-        exploreResult.map { feed ->
-            val shelves = feed.filter { shelf ->
-                shelf.items.isNotEmpty() &&
-                    !shelf.title.contains("episode", ignoreCase = true) &&
-                    !shelf.title.contains("podcast", ignoreCase = true)
-            }
-            val alreadyShown = shelves.flatMap { shelf -> shelf.items }
-                .mapNotNullTo(HashSet()) { it.browseId }
-            val followedShelf = followedResult.getOrNull()?.let { shelf ->
-                val uniqueItems = shelf.items.filterNot { item ->
-                    item.browseId != null && item.browseId in alreadyShown
-                }
-                shelf.copy(items = uniqueItems).takeIf { it.items.isNotEmpty() }
-            }
-            shelves + listOfNotNull(followedShelf)
-        }
     }
 
     /** Only the first provider page is needed for a compact New-page artist row. */

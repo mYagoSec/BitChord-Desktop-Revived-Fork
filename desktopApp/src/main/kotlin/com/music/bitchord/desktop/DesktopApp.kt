@@ -4294,18 +4294,31 @@ internal fun BitChordDesktopApp(
             newState = UiState.Error("YouTube Music is disabled")
             return
         }
+        val requestedReload = newReloads
         newState = UiState.Loading
-        // Explore is the country-aware New page feed: its Trending shelf links to
-        // YouTube Music's own regional chart playlist instead of a guessed playlist.
-        DesktopSearchClient.newPageShelves().fold(
+        // Publish the country-aware Explore feed as soon as it arrives. Followed
+        // artists are optional enrichment and must not hold the page open.
+        DesktopSearchClient.homeSupplement("FEmusic_explore").fold(
             onSuccess = { feed ->
                 val shelves = feed.filter { shelf ->
                     shelf.items.isNotEmpty() &&
                         !shelf.title.contains("episode", ignoreCase = true) &&
                         !shelf.title.contains("podcast", ignoreCase = true)
                 }
-                newState = if (shelves.isNotEmpty()) UiState.Success(shelves)
-                else UiState.Error("Nothing new to show right now")
+                newState = UiState.Success(shelves)
+
+                // Start the optional request only after Explore has been published.
+                // Ignore stale results when the user navigates or reloads New.
+                val followed = DesktopSearchClient.followedArtistsForNew().getOrNull()
+                if (followed != null && destination == DesktopDestination.NEW &&
+                    newReloads == requestedReload
+                ) {
+                    val current = (newState as? UiState.Success)?.data
+                    if (current != null) {
+                        val enriched = DesktopSearchClient.appendFollowedArtistsShelf(current, followed)
+                        if (enriched != current) newState = UiState.Success(enriched)
+                    }
+                }
             },
             onFailure = { failure ->
                 newState = UiState.Error(failure.message ?: "Could not load new music")
