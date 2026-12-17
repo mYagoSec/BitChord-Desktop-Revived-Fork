@@ -66,6 +66,9 @@ object DesktopSearchClient {
     suspend fun homeSupplement(browseId: String): Result<List<HomeShelf>> =
         YtMusicRepository.homeSupplement(browseId)
 
+    suspend fun newPageShelves(): Result<List<HomeShelf>> =
+        YtMusicRepository.newPageShelves()
+
     suspend fun browseShelves(browseId: String, params: String? = null): Result<List<HomeShelf>> =
         YtMusicRepository.browseShelves(browseId, params)
 

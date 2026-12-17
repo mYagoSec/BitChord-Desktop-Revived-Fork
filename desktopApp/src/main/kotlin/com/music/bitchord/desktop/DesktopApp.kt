@@ -4297,7 +4297,7 @@ internal fun BitChordDesktopApp(
         newState = UiState.Loading
         // Explore is the country-aware New page feed: its Trending shelf links to
         // YouTube Music's own regional chart playlist instead of a guessed playlist.
-        DesktopSearchClient.homeSupplement("FEmusic_explore").fold(
+        DesktopSearchClient.newPageShelves().fold(
             onSuccess = { feed ->
                 val shelves = feed.filter { shelf ->
                     shelf.items.isNotEmpty() &&

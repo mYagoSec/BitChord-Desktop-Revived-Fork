@@ -83,6 +83,24 @@ internal fun homeRecentlyPlayedShelfItems(songs: List<Song>): List<ShelfItem> =
             )
         }
 
+/**
+ * Artist cards from the active account's actual YouTube Music subscriptions.
+ * The UC channel-id check matches the desktop's artist browse-id classification.
+ */
+internal const val NEW_FOLLOWED_ARTISTS_SHELF_LIMIT = 18
+
+internal fun homeFollowedArtistShelfItems(items: List<ShelfItem>): List<ShelfItem> =
+    items.asSequence()
+        .filter { item ->
+            item.videoId == null &&
+                !item.isVideo &&
+                item.title.isNotBlank() &&
+                item.browseId?.startsWith("UC") == true
+        }
+        .distinctBy(ShelfItem::browseId)
+        .take(NEW_FOLLOWED_ARTISTS_SHELF_LIMIT)
+        .toList()
+
 /** Suspend API over Innertube. Every call returns a Result so the UI can show a real error. */
 object YtMusicRepository {
 
@@ -120,6 +138,46 @@ object YtMusicRepository {
     /** Extra Play shelves are independently fetchable so each can appear as soon as it arrives. */
     suspend fun homeSupplement(browseId: String): Result<List<HomeShelf>> = call("home:$browseId") {
         shelvesOf(browseId)
+    }
+
+    /**
+     * The New page keeps YouTube's regional Explore feed and adds the active
+     * account's own subscribed artists. Both sources load concurrently; an
+     * unavailable subscriptions feed must not break New.
+     */
+    suspend fun newPageShelves(): Result<List<HomeShelf>> = coroutineScope {
+        val explore = async { homeSupplement("FEmusic_explore") }
+        val followedArtists = async { followedArtistsForNew() }
+        val exploreResult = explore.await()
+        val followedResult = followedArtists.await()
+
+        exploreResult.map { feed ->
+            val shelves = feed.filter { shelf ->
+                shelf.items.isNotEmpty() &&
+                    !shelf.title.contains("episode", ignoreCase = true) &&
+                    !shelf.title.contains("podcast", ignoreCase = true)
+            }
+            val alreadyShown = shelves.flatMap { shelf -> shelf.items }
+                .mapNotNullTo(HashSet()) { it.browseId }
+            val followedShelf = followedResult.getOrNull()?.let { shelf ->
+                val uniqueItems = shelf.items.filterNot { item ->
+                    item.browseId != null && item.browseId in alreadyShown
+                }
+                shelf.copy(items = uniqueItems).takeIf { it.items.isNotEmpty() }
+            }
+            shelves + listOfNotNull(followedShelf)
+        }
+    }
+
+    /** Only the first provider page is needed for a compact New-page artist row. */
+    suspend fun followedArtistsForNew(): Result<HomeShelf?> = call("new:followed-artists") {
+        if (Innertube.cookie == null) return@call null
+        val artists = homeFollowedArtistShelfItems(
+            InnertubeParser.parseLibraryItems(Innertube.browse(SUBSCRIPTIONS_BROWSE_ID)),
+        )
+        artists.takeIf { it.isNotEmpty() }?.let { items ->
+            HomeShelf(title = "Artists you follow", items = items)
+        }
     }
 
     val HOME_SUPPLEMENT_BROWSE_IDS = listOf(
@@ -887,6 +945,7 @@ object YtMusicRepository {
 
     /** Saved and own playlists; also what the "add to playlist" picker lists. */
     private const val LIBRARY_PLAYLISTS = "FEmusic_liked_playlists"
+    private const val SUBSCRIPTIONS_BROWSE_ID = "FEmusic_library_corpus_artists"
 
     /**
      * What the playlists shelf is called in a [LibraryPage].
@@ -904,7 +963,7 @@ object YtMusicRepository {
         PLAYLISTS_SHELF to LIBRARY_PLAYLISTS,
         "Albums" to "FEmusic_liked_albums",
         "Artists" to "FEmusic_library_corpus_track_artists",
-        "Subscriptions" to "FEmusic_library_corpus_artists",
+        "Subscriptions" to SUBSCRIPTIONS_BROWSE_ID,
         "Podcasts" to "FEmusic_library_non_music_audio_list",
     )
 
