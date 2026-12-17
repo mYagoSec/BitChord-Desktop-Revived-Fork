@@ -10881,6 +10881,7 @@ private fun DesktopLibrarySongContent(
                             DesktopArtwork(
                                 song.thumbnailUrl,
                                 Modifier.fillMaxSize(),
+                                px = CARD_ART_PX,
                                 hoverMode = ArtworkHoverMode.DARKEN_ONLY,
                                 hovered = artworkHovered,
                             )
@@ -10979,6 +10980,7 @@ private fun DesktopLibraryGroupingContent(
                         DesktopArtwork(
                             group.value.firstOrNull()?.thumbnailUrl,
                             Modifier.fillMaxWidth().aspectRatio(1f).clip(CircleShape),
+                            px = CARD_ART_PX,
                             hoverMode = ArtworkHoverMode.DARKEN_ONLY,
                             hovered = artworkHovered,
                         )
@@ -11006,6 +11008,7 @@ private fun DesktopLibraryGroupingContent(
                     DesktopArtwork(
                         group.value.firstOrNull()?.thumbnailUrl,
                         Modifier.size(54.dp).clip(CircleShape),
+                        px = ROW_ART_PX,
                         hoverMode = ArtworkHoverMode.DARKEN_ONLY,
                         hovered = artworkHovered,
                     )
@@ -13902,6 +13905,7 @@ internal fun DesktopShelfCard(
                 item.thumbnailUrl,
                 Modifier.fillMaxSize(),
                 contentScale = media.contentScale,
+                px = CARD_ART_PX,
                 hoverMode = ArtworkHoverMode.DARKEN_ONLY,
                 hovered = artworkHovered,
             )

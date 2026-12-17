@@ -74,6 +74,11 @@ internal object DesktopArtworkCache {
     }
 
     val heldBytes: Long get() = if (images.isInitialized()) images.value.heldBytes else 0
+    /** Fast, non-blocking lookup used to paint a warm cover on the first composition frame. */
+    fun peek(url: String?): ImageBitmap? {
+        if (url.isNullOrBlank() || !images.isInitialized()) return null
+        return images.value.getIfPresent(url)
+    }
     val diskHeldBytes: Long get() = diskCache.sizeBytes()
     val diskBudgetBytes: Long get() = DesktopArtworkDiskCache.DEFAULT_BUDGET_BYTES
 
@@ -128,7 +133,7 @@ fun DesktopArtwork(
 ) {
     val sized = if (px != null) url.artworkAt(px) else url
     var attempt by remember(sized, url) { mutableIntStateOf(0) }
-    var bitmap by remember(sized, url) { mutableStateOf<ImageBitmap?>(null) }
+    var bitmap by remember(sized, url) { mutableStateOf(DesktopArtworkCache.peek(sized)) }
 
     LaunchedEffect(sized, url, attempt) {
         val target = if (attempt >= ARTWORK_UI_RETRIES && !url.isNullOrBlank() && url != sized) url else sized
