@@ -3394,9 +3394,9 @@ fun NowPlayingScreen(
                                 // with nothing to upscale between them.
                                 model = art.request,
                                 contentDescription = null,
-                                // Video thumbnails are 16:9; letterboxing them inside
-                                // the square sleeve looks like a broken frame.
-                                contentScale = ContentScale.Crop,
+                                // Keep the full 16:9 frame visible for music videos in
+                                // the existing square sleeve; ordinary album artwork still fills it.
+                                contentScale = if (song.isVideo) ContentScale.Fit else ContentScale.Crop,
                                 onState = art::onState,
                                 // TextureView-backed canvas frames can arrive
                                 // before Coil has decoded the sleeve. Alpha alone
