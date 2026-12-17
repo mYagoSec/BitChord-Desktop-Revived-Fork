@@ -281,7 +281,7 @@ private class DesktopSongDragSourceNode(
             }
         },
     )
-    private var pointerNode: DelegatableNode? = null
+    private var pointerNode: SuspendingPointerInputModifierNode? = null
 
     fun update(
         decorationSize: Size,
