@@ -1252,6 +1252,29 @@ class DesktopPlaybackEngine internal constructor(
                 Thread.sleep(DECODE_POLL_SLEEP_MS)
                 return
             }
+
+            // A truncated response can look like a clean EOF to FFmpeg. Check it before the
+            // crossfade's normal end-padding path, using the heard playhead rather than decoder
+            // read-ahead. Live HLS windows are intentionally excluded.
+            if (decodeState == DesktopDecodeState.EOF) {
+                val earlyEofRemainingUs = desktopPrematureEofRemainingUs(
+                    durationUs = track.decoder.durationUs,
+                    heardPositionUs = playhead.at(sink.framesPlayed()),
+                    isLiveOrUnbounded = desktopStreamUsesLiveWindow(
+                        url = track.stream.url,
+                        transport = track.stream.transport,
+                    ),
+                )
+                if (earlyEofRemainingUs != null) {
+                    requestDecoderRecovery(
+                        track,
+                        "decoder reached EOF ${earlyEofRemainingUs / 1_000}ms before the advertised track end",
+                    )
+                    Thread.sleep(DECODE_POLL_SLEEP_MS)
+                    return
+                }
+            }
+
             if (fadeRemaining > 0 && upcoming != null) {
                 val channels = sink.format.channels.coerceAtLeast(1)
                 val wanted = MIX_END_PADDING_FRAMES * channels
@@ -1273,6 +1296,7 @@ class DesktopPlaybackEngine internal constructor(
                 Thread.sleep(DECODE_POLL_SLEEP_MS)
                 return
             }
+
             finishTrack(track)
             return
         }
