@@ -7028,6 +7028,7 @@ internal fun BitChordDesktopApp(
                             onOpenIntegrations = { openSettingsPage(DesktopSettingsPage.INTEGRATIONS) },
                             onOpenPlaylistAuthor = ::openPlaylistAuthor,
                             onOpenArtist = ::openArtist,
+                            onOpenAlbum = ::openAlbum,
                             onRename = { overlays.rename = true }.takeIf { openedCollection?.owned == true },
                             onShare = openedCollection
                                 ?.takeIf { it.type == BrowseType.ALBUM || it.type == BrowseType.PLAYLIST }
@@ -7931,51 +7932,17 @@ internal fun DesktopTopBar(
 }
 
 @Composable
-private fun DesktopPlaylistReorderHandle(
-    songKey: String,
-    index: Int,
-    itemCount: Int,
-    rowHeightPx: Float,
-    onMove: (Int, Int) -> Unit,
-) {
-    val currentOnMove by rememberUpdatedState(onMove)
-    val currentIndex by rememberUpdatedState(index)
-    val currentItemCount by rememberUpdatedState(itemCount)
-    val fallbackRowHeightPx = with(LocalDensity.current) { 56.dp.toPx() }
-    val rowStepPx = rowHeightPx.takeIf { it > 0f } ?: fallbackRowHeightPx
-    val currentRowStepPx by rememberUpdatedState(rowStepPx)
+private fun DesktopPlaylistReorderHandle() {
     Box(
-        Modifier.size(34.dp)
-            .clip(RoundedCornerShape(7.dp))
-            .pointerInput(songKey) {
-                var activeIndex = currentIndex
-                var accumulated = 0f
-                detectDragGestures(
-                    onDragStart = {
-                        activeIndex = currentIndex
-                        accumulated = 0f
-                    },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        val next = advanceDesktopPlaylistReorder(
-                            currentIndex = activeIndex,
-                            itemCount = currentItemCount,
-                            accumulatedOffsetPx = accumulated + dragAmount.y,
-                            rowStepPx = currentRowStepPx,
-                        )
-                        next.moves.forEach { (from, to) -> currentOnMove(from, to) }
-                        activeIndex = next.index
-                        accumulated = next.remainingOffsetPx
-                    },
-                )
-            },
+        Modifier.size(44.dp)
+            .clip(RoundedCornerShape(7.dp)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             DesktopIcons.Actions.DragHandle,
-            contentDescription = "Reorder playlist track",
+            contentDescription = "Hold and drag to reorder playlist track",
             tint = DesktopAccent.copy(alpha = 0.92f),
-            modifier = Modifier.size(19.dp),
+            modifier = Modifier.size(21.dp),
         )
     }
 }
@@ -11051,6 +11018,7 @@ private fun DesktopCollectionPage(
     onOpenIntegrations: () -> Unit,
     onOpenPlaylistAuthor: (String, String, String?) -> Unit,
     onOpenArtist: (String, String) -> Unit,
+    onOpenAlbum: (String) -> Unit,
 ) {
     var reorderMode by remember(collection.browseId) { mutableStateOf(false) }
     var reorderLoading by remember(collection.browseId) { mutableStateOf(false) }
@@ -12946,6 +12914,8 @@ private fun DesktopCollectionPage(
                     reorderIndex = position,
                     reorderItemCount = songs.size,
                     onMove = ::movePlaylistSong,
+                    onOpenArtist = onOpenArtist,
+                    onOpenAlbum = onOpenAlbum,
                     onRemove = onRemoveFromPlaylist?.takeIf { !reorderMode && song.setVideoId != null },
                     onFindReplacement = if (
                         !reorderMode &&
@@ -13324,6 +13294,8 @@ private fun DesktopCollectionSongRow(
     reorderIndex: Int = number - 1,
     reorderItemCount: Int = 0,
     onMove: (Int, Int) -> Unit = { _, _ -> },
+    onOpenArtist: (String, String) -> Unit = { _, _ -> },
+    onOpenAlbum: (String) -> Unit = {},
     /** Every other row is shaded, so a wide row can be followed across to its buttons. */
     striped: Boolean,
     /** Takes this row out of the playlist being read. */
@@ -13339,10 +13311,42 @@ private fun DesktopCollectionSongRow(
     val rowHoverInteraction = remember { MutableInteractionSource() }
     val rowHovered by rowHoverInteraction.collectIsHoveredAsState()
     var measuredRowHeightPx by remember(song.setVideoId) { mutableStateOf(0f) }
+    val currentReorderMove by rememberUpdatedState(onMove)
+    val currentReorderIndex by rememberUpdatedState(reorderIndex)
+    val currentReorderCount by rememberUpdatedState(reorderItemCount)
+    val currentReorderRowHeight by rememberUpdatedState(measuredRowHeightPx)
+    val reorderGestureModifier = if (reorderable) {
+        Modifier.pointerInput(song.setVideoId ?: song.videoId) {
+            var activeIndex = currentReorderIndex
+            var accumulatedOffsetPx = 0f
+            detectDragGesturesAfterLongPress(
+                onDragStart = {
+                    activeIndex = currentReorderIndex
+                    accumulatedOffsetPx = 0f
+                },
+                onDrag = { change, dragAmount ->
+                    change.consume()
+                    val rowStepPx = currentReorderRowHeight.takeIf { it > 0f } ?: 56.dp.toPx()
+                    val next = advanceDesktopPlaylistReorder(
+                        currentIndex = activeIndex,
+                        itemCount = currentReorderCount,
+                        accumulatedOffsetPx = accumulatedOffsetPx + dragAmount.y,
+                        rowStepPx = rowStepPx,
+                    )
+                    next.moves.forEach { (from, to) -> currentReorderMove(from, to) }
+                    activeIndex = next.index
+                    accumulatedOffsetPx = next.remainingOffsetPx
+                },
+            )
+        }
+    } else {
+        Modifier
+    }
     Row(
         Modifier
             .fillMaxWidth()
             .onSizeChanged { measuredRowHeightPx = it.height.toFloat() }
+            .then(reorderGestureModifier)
             .hoverable(rowHoverInteraction)
             .clip(RoundedCornerShape(6.dp))
             .background(
@@ -13438,10 +13442,19 @@ private fun DesktopCollectionSongRow(
                 )
             }
         }
+        val artistBrowseId = song.artistId
+            ?: song.artists.firstOrNull { !it.browseId.isNullOrBlank() }?.browseId
+        val artistDisplayName = song.artists.firstOrNull { it.browseId == artistBrowseId }?.name
+            ?: song.artist
         Text(
             listOfNotNull(song.artist.takeIf(String::isNotBlank), song.viewCountText).joinToString(" · "),
-            Modifier.weight(0.20f).padding(horizontal = 8.dp),
-            color = DesktopSecondary,
+            Modifier
+                .weight(0.20f)
+                .padding(horizontal = 8.dp)
+                .clickable(enabled = !reorderable && artistBrowseId != null) {
+                    artistBrowseId?.let { onOpenArtist(it, artistDisplayName) }
+                },
+            color = if (artistBrowseId != null && !reorderable) DesktopAccent else DesktopSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -13449,8 +13462,13 @@ private fun DesktopCollectionSongRow(
         if (collectionType != BrowseType.ALBUM) {
             Text(
                 song.albumName ?: "—",
-                Modifier.weight(0.25f).padding(horizontal = 8.dp),
-                color = DesktopSecondary,
+                Modifier
+                    .weight(0.25f)
+                    .padding(horizontal = 8.dp)
+                    .clickable(enabled = !reorderable && song.albumId != null) {
+                        song.albumId?.let(onOpenAlbum)
+                    },
+                color = if (song.albumId != null && !reorderable) DesktopAccent else DesktopSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -13464,19 +13482,13 @@ private fun DesktopCollectionSongRow(
         )
         Row(
             Modifier.width(
-                if (reorderable) 34.dp
+                if (reorderable) 44.dp
                 else collectionActionsWidth(onRemove != null, onFindReplacement != null),
             ),
             horizontalArrangement = Arrangement.End,
         ) {
             if (reorderable) {
-                DesktopPlaylistReorderHandle(
-                    songKey = song.setVideoId ?: song.videoId,
-                    index = reorderIndex,
-                    itemCount = reorderItemCount,
-                    rowHeightPx = measuredRowHeightPx,
-                    onMove = onMove,
-                )
+                DesktopPlaylistReorderHandle()
             } else {
             onRemove?.let { remove ->
                 IconButton(onClick = { remove(song) }, modifier = Modifier.size(34.dp)) {

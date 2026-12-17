@@ -264,9 +264,10 @@ fun SearchScreen(
             val layout = listState.layoutInfo
             (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) to layout.totalItemsCount
         }.collect { (lastVisible, total) ->
-            // Filtered browse grids are a single LazyColumn item. The sentinel at the
-            // very end only becomes visible after the whole grid has actually been scrolled.
-            if (total > 0 && lastVisible >= total - 1) onLoadMore()
+            // Start a few rows before the end: short All pages otherwise stop at the
+            // bottom while the next network request only begins after the user reaches it.
+            // This also fills a short first page that fits entirely in the viewport.
+            if (total > 0 && lastVisible >= total - 3) onLoadMore()
         }
     }
     Column(modifier = modifier.fillMaxSize()) {
