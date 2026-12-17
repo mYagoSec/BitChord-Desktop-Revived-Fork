@@ -1,5 +1,6 @@
 package com.music.bitchord.data.innertube.potoken
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
@@ -89,7 +90,7 @@ class PoTokenGeneratorTest {
             },
         )
 
-        val pending = async {
+        val pending = async(Dispatchers.Default) {
             generator.getWebClientPoToken(videoId = "video789", sessionId = "session123")
         }
         try {
