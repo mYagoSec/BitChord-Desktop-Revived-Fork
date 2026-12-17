@@ -137,7 +137,7 @@ fun MeshGradientBackground(
     // Each colour slot crossfades independently when the track (palette) changes,
     // unless "reduce animation" is on, in which case colours snap straight to target.
     val colorSpec: AnimationSpec<Color> = if (reduceAnimation || !animated) snap() else tween(1400)
-    val amplitudeSpec =
+    val amplitudeSpec: AnimationSpec<Float> =
         if (reduceAnimation || !animated) snap() else tween(900, easing = FastOutSlowInEasing)
     val orbitAmplitude by animateFloatAsState(
         targetValue = driftAmplitude.coerceIn(0f, 0.24f),
