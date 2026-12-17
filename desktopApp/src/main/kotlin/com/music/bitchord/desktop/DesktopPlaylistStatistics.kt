@@ -34,7 +34,7 @@ import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.desktop.icons.DesktopIcons
 import java.util.Locale
 
-internal const val DESKTOP_PLAYLIST_STATS_MIN_WIDTH_DP = 850f
+internal const val DESKTOP_PLAYLIST_STATS_MIN_WIDTH_DP = 1_280f
 
 internal fun shouldShowDesktopPlaylistStatistics(widthDp: Float): Boolean =
     widthDp >= DESKTOP_PLAYLIST_STATS_MIN_WIDTH_DP

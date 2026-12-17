@@ -25,7 +25,7 @@ class DesktopCollectionHeaderWashTest {
 
     @Test
     fun `wash follows the header as it scrolls through the first item`() {
-        assertEquals(32f, playlistHeaderWashTranslationY(topInsetPx = 32f, scrollOffsetPx = 0), 0.001f)
-        assertEquals(-68f, playlistHeaderWashTranslationY(topInsetPx = 32f, scrollOffsetPx = 100), 0.001f)
+        assertEquals(0f, playlistHeaderWashTranslationY(scrollOffsetPx = 0), 0.001f)
+        assertEquals(-100f, playlistHeaderWashTranslationY(scrollOffsetPx = 100), 0.001f)
     }
 }

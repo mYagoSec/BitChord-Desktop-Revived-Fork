@@ -10923,8 +10923,8 @@ internal fun shouldShowCollectionHeaderWash(
     (collectionType == BrowseType.PLAYLIST || collectionType == BrowseType.ALBUM) &&
         enabled && firstVisibleItemIndex == 0
 
-internal fun playlistHeaderWashTranslationY(topInsetPx: Float, scrollOffsetPx: Int): Float =
-    topInsetPx - scrollOffsetPx.toFloat()
+internal fun playlistHeaderWashTranslationY(scrollOffsetPx: Int): Float =
+    -scrollOffsetPx.toFloat()
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -11919,14 +11919,15 @@ private fun DesktopCollectionPage(
                 },
         ) {
             if (isReleaseCollection && playlistHeaderAmbience) {
-                val washTopPx = with(LocalDensity.current) { (DesktopPageGutter + 4.dp).toPx() }
                 Box(
                     Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .height(430.dp)
+                        .height(360.dp)
                         .graphicsLayer {
-                            translationY = playlistHeaderWashTranslationY(washTopPx, collectionListState.firstVisibleItemScrollOffset)
+                            // Start at the content's true top edge and follow the header's
+                            // scroll position; the top gradient itself fades in softly.
+                            translationY = playlistHeaderWashTranslationY(collectionListState.firstVisibleItemScrollOffset)
                             alpha = if (
                                 shouldShowCollectionHeaderWash(
                                     collectionType = collection.type,
@@ -11934,14 +11935,20 @@ private fun DesktopCollectionPage(
                                     firstVisibleItemIndex = collectionListState.firstVisibleItemIndex,
                                 )
                             ) 1f else 0f
+                            // Mask both ambience layers together so neither can end in a visible band.
+                            compositingStrategy = CompositingStrategy.Offscreen
                         }
-                        .drawBehind {
+                        .drawWithContent {
+                            // Draw both ambience layers in the same offscreen surface, then
+                            // mask their combined result so the bottom fade cannot be bypassed.
                             drawRect(
                                 Brush.verticalGradient(
                                     colorStops = arrayOf(
-                                        0f to animatedGlowColor.copy(alpha = 0.10f),
-                                        0.36f to animatedGlowColor.copy(alpha = 0.065f),
-                                        0.76f to animatedGlowColor.copy(alpha = 0.022f),
+                                        0f to Color.Transparent,
+                                        0.08f to animatedGlowColor.copy(alpha = 0.035f),
+                                        0.24f to animatedGlowColor.copy(alpha = 0.085f),
+                                        0.48f to animatedGlowColor.copy(alpha = 0.075f),
+                                        0.72f to animatedGlowColor.copy(alpha = 0.035f),
                                         1f to Color.Transparent,
                                     ),
                                     startY = 0f,
@@ -11951,13 +11958,30 @@ private fun DesktopCollectionPage(
                             drawRect(
                                 Brush.radialGradient(
                                     colorStops = arrayOf(
-                                        0f to animatedGlowColor.copy(alpha = 0.09f),
-                                        0.48f to animatedGlowColor.copy(alpha = 0.04f),
+                                        0f to animatedGlowColor.copy(alpha = 0.075f),
+                                        0.30f to animatedGlowColor.copy(alpha = 0.055f),
+                                        0.62f to animatedGlowColor.copy(alpha = 0.026f),
+                                        0.88f to animatedGlowColor.copy(alpha = 0.008f),
                                         1f to Color.Transparent,
                                     ),
-                                    center = Offset(size.width * 0.37f, size.height * 0.14f),
-                                    radius = size.width * 1.05f,
+                                    center = Offset(size.width * 0.38f, size.height * 0.18f),
+                                    radius = size.width * 0.98f,
                                 ),
+                            )
+                            drawContent()
+                            drawRect(
+                                Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0f to Color.White,
+                                        0.58f to Color.White,
+                                        0.76f to Color.White.copy(alpha = 0.92f),
+                                        0.90f to Color.White.copy(alpha = 0.48f),
+                                        1f to Color.Transparent,
+                                    ),
+                                    startY = 0f,
+                                    endY = size.height,
+                                ),
+                                blendMode = BlendMode.DstIn,
                             )
                         },
                 )
@@ -12310,10 +12334,19 @@ private fun DesktopCollectionPage(
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     description,
-                                    color = DesktopForeground.copy(alpha = 0.84f),
+                                    color = if (collection.type == BrowseType.PLAYLIST) {
+                                        DesktopAccent
+                                    } else {
+                                        DesktopForeground.copy(alpha = 0.84f)
+                                    },
                                     style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = 13.sp,
-                                        lineHeight = 18.sp,
+                                        fontSize = if (collection.type == BrowseType.PLAYLIST) 14.sp else 13.sp,
+                                        lineHeight = if (collection.type == BrowseType.PLAYLIST) 20.sp else 18.sp,
+                                        fontWeight = if (collection.type == BrowseType.PLAYLIST) {
+                                            FontWeight.Medium
+                                        } else {
+                                            FontWeight.Normal
+                                        },
                                     ),
                                     maxLines = if (descriptionExpanded) Int.MAX_VALUE else 3,
                                     overflow = TextOverflow.Ellipsis,
