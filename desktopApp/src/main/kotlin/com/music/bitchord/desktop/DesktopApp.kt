@@ -11701,35 +11701,11 @@ private fun DesktopCollectionPage(
     val activePlaylistProfile = remember(activeAccount?.accountId, activeProfileId, activeAccount?.profiles) {
         activeAccount?.let { account -> desktopYouTubeProfileForSelection(account, activeProfileId) }
     }
-    val matchingActiveProfileAuthor = collection.authorName?.equals(
-        activePlaylistProfile?.name,
-        ignoreCase = true,
-    ) == true
-    val playlistAuthorName = when {
-        collection.type != BrowseType.PLAYLIST || collection.collaborative -> null
-        collection.owned == true -> activePlaylistProfile?.name?.takeIf(String::isNotBlank)
-            ?: collection.authorName
-        else -> collection.authorName
-    }
-    val playlistAuthorAvatar = when {
-        collection.type != BrowseType.PLAYLIST || collection.collaborative -> null
-        collection.owned == true -> activePlaylistProfile?.avatar?.takeIf(String::isNotBlank)
-            ?: collection.authorThumbnailUrl.takeIf { matchingActiveProfileAuthor }
-        else -> collection.authorThumbnailUrl
-    }
-    val playlistAuthorBrowseId = when {
-        collection.type != BrowseType.PLAYLIST || collection.collaborative -> null
-        collection.owned == true -> activePlaylistProfile?.pageId?.takeIf(String::isNotBlank)
-            ?: collection.authorBrowseId.takeIf { matchingActiveProfileAuthor }
-        else -> collection.authorBrowseId
-    }
-    // Account-switcher subtitles can be a handle or an account byline/email. Only a
-    // well-formed @handle is eligible; the API result must still pass the same-account
-    // ownership check before it becomes a channel browse ID.
-    val activeProfileHandle = activePlaylistProfile?.handle?.trim()?.takeIf { handle ->
-        handle.startsWith("@") && handle.length > 1 &&
-            !handle.any(Char::isWhitespace) && '/' !in handle
-    }
+    val playlistAuthor = desktopPlaylistAuthorPresentation(collection, activePlaylistProfile)
+    val playlistAuthorName = playlistAuthor?.name
+    val playlistAuthorAvatar = playlistAuthor?.avatarUrl
+    val playlistAuthorBrowseId = playlistAuthor?.browseId
+    val activeProfileHandle = playlistAuthor?.handle
     val canResolvePlaylistAuthorHandle =
         collection.type == BrowseType.PLAYLIST &&
             collection.owned == true &&
