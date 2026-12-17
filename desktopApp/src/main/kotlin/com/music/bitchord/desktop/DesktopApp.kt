@@ -13330,6 +13330,7 @@ private fun DesktopCollectionSongRow(
                 Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)),
                 px = ROW_ART_PX,
                 hoverMode = ArtworkHoverMode.DARKEN_AND_PLAY,
+                hovered = rowHovered,
             )
             Spacer(Modifier.width(12.dp))
         }
@@ -14005,6 +14006,7 @@ private fun DesktopSongRow(
             Modifier.trackArtSize(52.dp, song.isVideo).clip(RoundedCornerShape(8.dp)),
             px = ROW_ART_PX,
             hoverMode = ArtworkHoverMode.DARKEN_AND_PLAY,
+            hovered = rowHovered,
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
