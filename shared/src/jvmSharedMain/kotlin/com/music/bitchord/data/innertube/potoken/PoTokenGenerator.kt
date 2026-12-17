@@ -5,9 +5,11 @@ import com.metrolist.innertubex.extraction.TokenProviderCapabilities
 import com.metrolist.innertubex.extraction.strategy.PoTokenProviderKind
 import com.music.bitchord.data.TrackLog
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeout
 
 /**
@@ -60,15 +62,19 @@ class PoTokenGenerator(
             TrackLog.d(TAG, "Skipping PoToken generation for blank videoId")
             return null
         }
-        val supported = available()
-        TrackLog.d(TAG, "WebView state: supported=$supported, badImpl=$webViewBadImpl")
-        if (!supported || webViewBadImpl) {
-            TrackLog.d(TAG, "WebView not available: supported=$supported, badImpl=$webViewBadImpl")
-            return null
-        }
         return try {
             withTimeout(POTOKEN_TIMEOUT_MS) {
-                getWebClientPoToken(videoId, sessionId, forceRecreate = false)
+                // Desktop availability may start JavaFX and wait for its toolkit thread.
+                // Keep that blocking platform probe off the caller (and audio) thread, and
+                // include it in the same deadline as BotGuard initialization and token minting.
+                val supported = runInterruptible(Dispatchers.IO) { available() }
+                TrackLog.d(TAG, "WebView state: supported=$supported, badImpl=$webViewBadImpl")
+                if (!supported || webViewBadImpl) {
+                    TrackLog.d(TAG, "WebView not available: supported=$supported, badImpl=$webViewBadImpl")
+                    null
+                } else {
+                    getWebClientPoToken(videoId, sessionId, forceRecreate = false)
+                }
             }
         } catch (e: TimeoutCancellationException) {
             TrackLog.w(TAG, "poToken generation timed out after ${POTOKEN_TIMEOUT_MS}ms; proceeding without PoToken")
