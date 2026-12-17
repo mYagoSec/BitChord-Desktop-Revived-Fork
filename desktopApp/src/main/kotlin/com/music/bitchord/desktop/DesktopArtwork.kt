@@ -51,6 +51,16 @@ internal object DesktopArtworkCache {
             .build()
     }
 
+    /**
+     * Compressed originals survive decoded-bitmap eviction. This is deliberately a disk cache:
+     * increasing the native bitmap budget would make the user's memory-pressure report worse.
+     */
+    private val diskCache by lazy {
+        DesktopArtworkDiskCache(
+            directory = DesktopMediaCache.directory.resolve("artwork"),
+        )
+    }
+
     /** Four bytes a pixel, which is what every format here decodes to. */
     private val images = lazy {
         val owner = DesktopApplicationResources.owner
@@ -64,21 +74,53 @@ internal object DesktopArtworkCache {
     val heldBytes: Long get() = if (images.isInitialized()) images.value.heldBytes else 0
 
     /** Everything held, dropped — what the Storage settings' "Clear image cache" does. */
-    fun clear() { if (images.isInitialized()) images.value.clear() }
+    fun clear() {
+        if (images.isInitialized()) images.value.clear()
+        diskCache.clear()
+    }
 
     suspend fun load(url: String?): ImageBitmap? {
         if (url.isNullOrBlank()) return null
         return images.value.load(url) {
             try {
-                val request = Request.Builder().url(url).build()
-                artworkHttp.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) null
-                    else response.body?.bytes()?.decodeToImageBitmap()
+                val disk = diskCache
+                val cachedBytes = disk.read(url)
+                if (cachedBytes != null) {
+                    val cachedBitmap = try {
+                        cachedBytes.decodeToImageBitmap()
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (cachedBitmap != null) return@load cachedBitmap
+                    // A partial write, stale file or invalid response must not poison future loads.
+                    disk.remove(url)
                 }
+
+                val encoded = fetchEncodedArtwork(url) ?: return@load null
+                val bitmap = encoded.decodeToImageBitmap()
+                // Only persist data which successfully decoded into a usable image.
+                disk.write(url, encoded)
+                bitmap
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 null
+            }
+        }
+    }
+
+    private fun fetchEncodedArtwork(url: String): ByteArray? {
+        val request = Request.Builder().url(url).build()
+        return artworkHttp.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                null
+            } else {
+                response.body?.byteStream()?.use { stream ->
+                    // Bound the temporary compressed allocation even if a server returns an
+                    // unexpectedly large body for a thumbnail URL.
+                    stream.readNBytes(MAX_ENCODED_ARTWORK_BYTES + 1)
+                        .takeIf { it.isNotEmpty() && it.size <= MAX_ENCODED_ARTWORK_BYTES }
+                }
             }
         }
     }
@@ -149,5 +191,6 @@ fun DesktopArtwork(
     }
 }
 
+private const val MAX_ENCODED_ARTWORK_BYTES = 12 * 1024 * 1024
 private const val ARTWORK_UI_RETRIES = 2
 private val ARTWORK_UI_RETRY_DELAYS_MS = longArrayOf(350L, 900L)
