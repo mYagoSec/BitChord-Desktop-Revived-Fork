@@ -35,10 +35,8 @@ import io.ktor.serialization.kotlinx.json.json
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -126,16 +124,19 @@ internal object DesktopListenTogether {
             .orEmpty()
     }
 
-    private val http = HttpClient(CIO) {
-        install(ContentNegotiation) { json(json) }
-        install(WebSockets)
-        install(HttpTimeout) {
-            requestTimeoutMillis = 20_000
-            connectTimeoutMillis = 15_000
+    // The party client and its long-lived socket jobs belong to the app, not the window.
+    private val resources = DesktopApplicationResources.owner
+    private val scope = resources.scope
+    private val http = resources.own("listen-together-http-client") {
+        HttpClient(CIO) {
+            install(ContentNegotiation) { json(json) }
+            install(WebSockets)
+            install(HttpTimeout) {
+                requestTimeoutMillis = 20_000
+                connectTimeoutMillis = 15_000
+            }
         }
     }
-
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val clock = ServerClock()
     private val persistence by lazy { DesktopPersistence() }
 

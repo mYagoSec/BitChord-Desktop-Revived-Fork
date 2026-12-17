@@ -32,9 +32,7 @@ import com.music.bitchord.ui.player.PlayerHost
 import com.music.bitchord.ui.player.PlayerSettingsSource
 import com.music.bitchord.ui.player.SystemVolume
 import dev.chrisbanes.haze.HazeState
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -53,7 +51,8 @@ import java.util.Locale
  * pieces of live state it owns ([volumeLevel], [pipelineDialog]) up to date.
  */
 internal object DesktopPlayerHost : PlayerHost {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // This host is process-wide, so its flows must share the application lifetime.
+    private val scope = DesktopApplicationResources.owner.scope
 
     override val settings: DesktopPlayerSettings = DesktopPlayerSettings
     override val mobileTextChrome: Boolean = true
