@@ -11125,14 +11125,14 @@ private fun DesktopCollectionPage(
     // Typing into the filter now scans the prebuilt index instead of lowercasing every row again.
     // Reorder mode skips the index entirely, because each drag intentionally replaces the list.
     val playlistSearchIndex = remember(songs, reorderMode) {
-        if (reorderMode) emptyList() else buildDesktopPlaylistSearchIndex(songs)
+        if (reorderMode) null else buildDesktopPlaylistSearchIndex(songs)
     }
     val shownSongs = remember(songs, playlistSearchIndex, listQuery, sortMode, reorderMode) {
         if (reorderMode) {
             songs.withIndex().toList()
         } else {
             filterDesktopPlaylistSearchIndex(
-                index = playlistSearchIndex,
+                index = checkNotNull(playlistSearchIndex),
                 query = listQuery,
                 sortMode = sortMode,
             )

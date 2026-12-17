@@ -10,36 +10,54 @@ internal data class DesktopPlaylistSearchEntry(
     val normalizedTitle: String,
 )
 
-internal fun buildDesktopPlaylistSearchIndex(songs: List<Song>): List<DesktopPlaylistSearchEntry> =
-    songs.mapIndexed { index, song ->
-        DesktopPlaylistSearchEntry(
-            indexedSong = IndexedValue(index, song),
-            normalizedSearchText = listOf(song.title, song.artist, song.albumName.orEmpty())
-                .joinToString(" ")
-                .lowercase(Locale.ROOT),
-            normalizedTitle = song.title.lowercase(Locale.ROOT),
-        )
+internal class DesktopPlaylistSearchIndex internal constructor(
+    private val entries: List<DesktopPlaylistSearchEntry>,
+) {
+    // Title order is needed only when the user selects it. Compute each direction once
+    // per playlist snapshot, then reuse that ordering for every subsequent keystroke.
+    private val titleAscending by lazy {
+        entries.sortedBy(DesktopPlaylistSearchEntry::normalizedTitle)
     }
+    private val titleDescending by lazy {
+        entries.sortedByDescending(DesktopPlaylistSearchEntry::normalizedTitle)
+    }
+
+    fun ordered(sortMode: String): List<DesktopPlaylistSearchEntry> = when (sortMode) {
+        "title-asc" -> titleAscending
+        "title-desc" -> titleDescending
+        else -> entries
+    }
+}
+
+internal fun buildDesktopPlaylistSearchIndex(songs: List<Song>): DesktopPlaylistSearchIndex =
+    DesktopPlaylistSearchIndex(
+        songs.mapIndexed { index, song ->
+            DesktopPlaylistSearchEntry(
+                indexedSong = IndexedValue(index, song),
+                normalizedSearchText = listOf(song.title, song.artist, song.albumName.orEmpty())
+                    .joinToString(" ")
+                    .lowercase(Locale.ROOT),
+                normalizedTitle = song.title.lowercase(Locale.ROOT),
+            )
+        },
+    )
 
 /**
  * Filters the already-normalized index. Original row positions are kept so playlist
  * actions and stable set-video IDs still address the same occurrence after filtering.
+ * Alphabetical orders are cached per index, so typing does not sort the matches again.
  */
 internal fun filterDesktopPlaylistSearchIndex(
-    index: List<DesktopPlaylistSearchEntry>,
+    index: DesktopPlaylistSearchIndex,
     query: String,
     sortMode: String,
 ): List<IndexedValue<Song>> {
     val needle = query.trim().lowercase(Locale.ROOT)
-    val filtered = if (needle.isBlank()) {
-        index
+    val ordered = index.ordered(sortMode)
+    val matches = if (needle.isBlank()) {
+        ordered.asSequence()
     } else {
-        index.filter { it.normalizedSearchText.contains(needle) }
+        ordered.asSequence().filter { it.normalizedSearchText.contains(needle) }
     }
-    val ordered = when (sortMode) {
-        "title-asc" -> filtered.sortedBy(DesktopPlaylistSearchEntry::normalizedTitle)
-        "title-desc" -> filtered.sortedByDescending(DesktopPlaylistSearchEntry::normalizedTitle)
-        else -> filtered
-    }
-    return ordered.map(DesktopPlaylistSearchEntry::indexedSong)
+    return matches.map(DesktopPlaylistSearchEntry::indexedSong).toList()
 }

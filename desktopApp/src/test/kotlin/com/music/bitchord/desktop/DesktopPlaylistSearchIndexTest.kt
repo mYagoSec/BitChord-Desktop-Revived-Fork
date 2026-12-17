@@ -43,6 +43,35 @@ class DesktopPlaylistSearchIndexTest {
     }
 
     @Test
+    fun titleSortKeepsDuplicateTitlesStableAndSearchUsesTheSameCachedOrder() {
+        val index = buildDesktopPlaylistSearchIndex(
+            listOf(
+                song("a", "Same title", "Nova"),
+                song("b", "alpha", "Nova"),
+                song("c", "ALPHA", "Nova"),
+                song("d", "Mellow", "Other"),
+            ),
+        )
+
+        assertEquals(
+            listOf(1, 2, 3, 0),
+            filterDesktopPlaylistSearchIndex(index, "", "title-asc").map { it.index },
+        )
+        assertEquals(
+            listOf(0, 3, 1, 2),
+            filterDesktopPlaylistSearchIndex(index, "", "title-desc").map { it.index },
+        )
+        assertEquals(
+            listOf(1, 2),
+            filterDesktopPlaylistSearchIndex(index, "NOVA", "title-asc").map { it.index },
+        )
+        assertEquals(
+            listOf(1, 2),
+            filterDesktopPlaylistSearchIndex(index, "nova", "title-desc").map { it.index },
+        )
+    }
+
+    @Test
     fun titleSortUsesPrecomputedKeysAndRetainsOriginalPositions() {
         val index = buildDesktopPlaylistSearchIndex(
             listOf(
