@@ -1404,3 +1404,11 @@ This section supersedes older "not pushed"/"next sequence" notes above where the
 - **Fix on branch:** `ba5d21fdab33b9f21a12e64e9e4277cf88eb523b` (`fix(player): type Legacy mesh amplitude animation spec`) explicitly declares `amplitudeSpec: AnimationSpec<Float>`. This is a type-only fix; timing, amplitude, 25-fps cap, default-off preference, visibility/transition pauses, and tests are unchanged.
 - **Validation pending:** [Windows workflow #244](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50012338266) is running on `ba5d21f`. Treat the Legacy motion feature as unvalidated until the full Windows test/build/Automix/ZIP/updater/upload workflow and job cleanup succeed.
 - **PR protection:** #11 remains open, draft, unmerged, and based on `custom`. No upstream or `custom` branch changes. Keep the consolidated portable build as the only final deliverable.
+
+
+## Latest CI #244 test correction and #245 rerun (2026-12-17)
+
+- **CI #244 progressed past compilation and ran all 118 desktopUi JVM tests**, but failed one newly added assertion in LegacyBackdropMotionPolicyTest: `paced mesh clamps negative and overrun elapsed time`. The test expected a negative elapsed duration to return phase `0f`, but `continuousMeshPhase(startPhase, negativeElapsed, duration)` correctly clamps elapsed progress to zero while preserving its input `startPhase`. The implementation was correct; the assertion was wrong. See [run #244](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50012338266).
+- **Test-only correction on the branch:** commit `de4afa77a68d9f37532d65d561837d6c648c47d1` changes that assertion from `0f` to `0.5f`; no production code changed.
+- **Exact-head rerun:** [Windows workflow #245](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50076257031) was created for `de4afa7` and is currently in progress. At the last check it was preparing Gradle cache; Windows desktop tests had not started yet. It must complete all stages and job cleanup before the Legacy-motion feature is considered validated.
+- **PR protection:** PR #11 remains open, draft, unmerged and based on `custom`. Do not merge, touch `custom`/upstream, or deliver an intermediate ZIP. Keep the single consolidated portable ZIP as final delivery.
