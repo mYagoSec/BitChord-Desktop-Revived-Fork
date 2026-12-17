@@ -1,39 +1,68 @@
 package com.music.bitchord.desktop
 
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.Modifier
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.composed
+import androidx.compose.ui.draganddrop.awtTransferable
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropSourceModifierNode
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.DragAndDropTransferable
+import androidx.compose.ui.draganddrop.DragAndDropTransferAction
+import androidx.compose.ui.draganddrop.DragAndDropTransferData
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.composed
-import androidx.compose.ui.draganddrop.DragAndDropEvent
-import androidx.compose.ui.draganddrop.DragAndDropTarget
-import androidx.compose.ui.draganddrop.DragAndDropTransferAction
-import androidx.compose.ui.draganddrop.DragAndDropTransferData
-import androidx.compose.ui.draganddrop.DragAndDropTransferable
-import androidx.compose.ui.draganddrop.awtTransferable
-import androidx.compose.foundation.draganddrop.dragAndDropSource
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.ui.input.pointer.PointerInputModifierNode
+import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.node.DelegatingNode
+import androidx.compose.ui.node.LayoutAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.semantics.onClick as semanticsOnClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.sp
 import com.music.bitchord.data.model.Song
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
 import java.awt.datatransfer.Transferable
 import java.util.UUID
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
 
 /**
  * Same-process payload registry: the native transfer carries only an opaque token,
@@ -88,6 +117,11 @@ internal object DesktopSongDragRegistry {
     }.getOrNull()
 }
 
+/**
+ * A song row/handle remains the small interactive drag target, but its OS drag shadow is a
+ * proper song card. This avoids turning the entire row into a draggable hit target just to get
+ * enough pixels for artwork, title and artist.
+ */
 @OptIn(ExperimentalComposeUiApi::class)
 internal fun Modifier.desktopSongDragSource(
     songs: List<Song>,
@@ -95,22 +129,195 @@ internal fun Modifier.desktopSongDragSource(
 ): Modifier = composed {
     val currentSongs by rememberUpdatedState(songs)
     val currentSource by rememberUpdatedState(source)
-    this.dragAndDropSource { offset ->
-        DesktopSongDragRegistry.setDragInProgress(true)
-        val payload = DesktopSongDragRegistry.register(currentSongs, currentSource)
-        DragAndDropTransferData(
-            transferable = DragAndDropTransferable(StringSelection(payload)),
-            supportedActions = if (currentSource != null) {
-                listOf(DragAndDropTransferAction.Move, DragAndDropTransferAction.Copy)
-            } else {
-                listOf(DragAndDropTransferAction.Copy)
-            },
-            dragDecorationOffset = offset,
-            onTransferCompleted = {
-                DesktopSongDragRegistry.discard(payload)
-                DesktopSongDragRegistry.setDragInProgress(false)
-            },
+    val previewSong = songs.firstOrNull()
+    var previewArtwork by remember(previewSong?.thumbnailUrl) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(previewSong?.thumbnailUrl) {
+        previewArtwork = withContext(Dispatchers.IO) {
+            DesktopArtworkCache.load(previewSong?.thumbnailUrl)
+        }
+    }
+
+    val textMeasurer = rememberTextMeasurer()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val selectedCount = songs.size
+    val previewTitle = if (selectedCount > 1) "$selectedCount songs selected" else previewSong?.title.orEmpty()
+    val previewArtist = if (selectedCount > 1) {
+        previewSong?.let { "${it.title} · ${it.artist}" }.orEmpty()
+    } else {
+        previewSong?.artist.orEmpty()
+    }
+    val titleLayout = remember(previewTitle, density) {
+        textMeasurer.measure(
+            text = previewTitle,
+            style = TextStyle(color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            constraints = Constraints(maxWidth = with(density) { 168.dp.roundToPx() }),
         )
+    }
+    val artistLayout = remember(previewArtist, density) {
+        textMeasurer.measure(
+            text = previewArtist,
+            style = TextStyle(color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            constraints = Constraints(maxWidth = with(density) { 168.dp.roundToPx() }),
+        )
+    }
+    val countLayout = remember(selectedCount, density) {
+        textMeasurer.measure(
+            text = selectedCount.toString(),
+            style = TextStyle(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold),
+            maxLines = 1,
+            overflow = TextOverflow.Clip,
+        )
+    }
+    val decorationSize = with(density) { Size(252.dp.toPx(), 68.dp.toPx()) }
+    val drawDecoration: DrawScope.() -> Unit = {
+        val radius = 11.dp.toPx()
+        drawRoundRect(
+            color = Color(0xF21C1D26),
+            size = size,
+            cornerRadius = CornerRadius(radius, radius),
+        )
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.12f),
+            size = size,
+            cornerRadius = CornerRadius(radius, radius),
+            style = Stroke(width = 1.dp.toPx()),
+        )
+        val imageLeft = 9.dp.toPx()
+        val imageTop = 9.dp.toPx()
+        val imageSize = 50.dp.toPx()
+        val bitmap = previewArtwork
+        if (bitmap != null) {
+            drawImage(
+                image = bitmap,
+                dstOffset = IntOffset(imageLeft.roundToInt(), imageTop.roundToInt()),
+                dstSize = IntSize(imageSize.roundToInt(), imageSize.roundToInt()),
+                filterQuality = FilterQuality.Medium,
+            )
+        } else {
+            drawRoundRect(
+                color = DesktopAccent.copy(alpha = 0.82f),
+                topLeft = Offset(imageLeft, imageTop),
+                size = Size(imageSize, imageSize),
+                cornerRadius = CornerRadius(7.dp.toPx(), 7.dp.toPx()),
+            )
+        }
+        val textLeft = 70.dp.toPx()
+        drawText(titleLayout, topLeft = Offset(textLeft, 18.dp.toPx()))
+        drawText(artistLayout, topLeft = Offset(textLeft, 39.dp.toPx()))
+        if (selectedCount > 1) {
+            drawRoundRect(
+                color = DesktopAccent,
+                topLeft = Offset(size.width - 35.dp.toPx(), 8.dp.toPx()),
+                size = Size(26.dp.toPx(), 18.dp.toPx()),
+                cornerRadius = CornerRadius(9.dp.toPx(), 9.dp.toPx()),
+            )
+            drawText(
+                countLayout,
+                topLeft = Offset(size.width - 28.5.dp.toPx(), 9.dp.toPx()),
+            )
+        }
+    }
+
+    this.then(
+        DesktopSongDragSourceElement(
+            decorationSize = decorationSize,
+            drawDragDecoration = drawDecoration,
+            transferData = { offset ->
+                DesktopSongDragRegistry.setDragInProgress(true)
+                val payload = DesktopSongDragRegistry.register(currentSongs, currentSource)
+                DragAndDropTransferData(
+                    transferable = DragAndDropTransferable(StringSelection(payload)),
+                    supportedActions = if (currentSource != null) {
+                        listOf(DragAndDropTransferAction.Move, DragAndDropTransferAction.Copy)
+                    } else {
+                        listOf(DragAndDropTransferAction.Copy)
+                    },
+                    dragDecorationOffset = offset,
+                    onTransferCompleted = {
+                        DesktopSongDragRegistry.discard(payload)
+                        DesktopSongDragRegistry.setDragInProgress(false)
+                    },
+                )
+            },
+        ),
+    )
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private data class DesktopSongDragSourceElement(
+    val decorationSize: Size,
+    val drawDragDecoration: DrawScope.() -> Unit,
+    val transferData: (Offset) -> DragAndDropTransferData?,
+) : ModifierNodeElement<DesktopSongDragSourceNode>() {
+    override fun create() = DesktopSongDragSourceNode(decorationSize, drawDragDecoration, transferData)
+
+    override fun update(node: DesktopSongDragSourceNode) {
+        node.update(decorationSize, drawDragDecoration, transferData)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "desktopSongDragSource"
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private class DesktopSongDragSourceNode(
+    private var decorationSize: Size,
+    private var drawDragDecoration: DrawScope.() -> Unit,
+    private var transferData: (Offset) -> DragAndDropTransferData?,
+) : DelegatingNode(), LayoutAwareModifierNode {
+    private val sourceNode = delegate(
+        DragAndDropSourceModifierNode { offset ->
+            val data = transferData(offset)
+            if (data != null) {
+                startDragAndDropTransfer(
+                    transferData = data,
+                    decorationSize = decorationSize,
+                    drawDragDecoration = drawDragDecoration,
+                )
+            }
+        },
+    )
+    private var pointerNode: PointerInputModifierNode? = null
+
+    fun update(
+        decorationSize: Size,
+        drawDragDecoration: DrawScope.() -> Unit,
+        transferData: (Offset) -> DragAndDropTransferData?,
+    ) {
+        this.decorationSize = decorationSize
+        this.drawDragDecoration = drawDragDecoration
+        this.transferData = transferData
+    }
+
+    override fun onAttach() {
+        if (sourceNode.isRequestDragAndDropTransferRequired) {
+            pointerNode = delegate(
+                SuspendingPointerInputModifierNode {
+                    detectDragGestures(
+                        onDragStart = { offset -> sourceNode.requestDragAndDropTransfer(offset) },
+                        onDrag = { change, _ -> change.consume() },
+                    )
+                },
+            )
+        }
+    }
+
+    override fun onDetach() {
+        pointerNode?.let(::undelegate)
+        pointerNode = null
+    }
+
+    override fun onPlaced(coordinates: LayoutCoordinates) {
+        sourceNode.onPlaced(coordinates)
+    }
+
+    override fun onRemeasured(size: IntSize) {
+        sourceNode.onRemeasured(size)
     }
 }
 

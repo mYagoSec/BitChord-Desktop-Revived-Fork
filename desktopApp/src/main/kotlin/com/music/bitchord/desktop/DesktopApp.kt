@@ -7909,6 +7909,99 @@ internal fun DesktopTopBar(
     }
 }
 
+internal data class DesktopPlaylistReorderAdvance(
+    val index: Int,
+    val remainingOffsetPx: Float,
+    val moves: List<Pair<Int, Int>>,
+)
+
+/** Convert accumulated pointer movement into explicit adjacent swaps, clamping at list boundaries. */
+internal fun advanceDesktopPlaylistReorder(
+    currentIndex: Int,
+    itemCount: Int,
+    accumulatedOffsetPx: Float,
+    rowStepPx: Float,
+): DesktopPlaylistReorderAdvance {
+    if (
+        itemCount <= 0 ||
+        currentIndex !in 0 until itemCount ||
+        !accumulatedOffsetPx.isFinite() ||
+        !rowStepPx.isFinite() ||
+        rowStepPx <= 0f
+    ) {
+        return DesktopPlaylistReorderAdvance(currentIndex, 0f, emptyList())
+    }
+
+    var index = currentIndex
+    var remaining = accumulatedOffsetPx
+    val threshold = rowStepPx / 2f
+    val moves = mutableListOf<Pair<Int, Int>>()
+    while (remaining >= threshold && index < itemCount - 1) {
+        moves += index to (index + 1)
+        index++
+        remaining -= rowStepPx
+    }
+    while (remaining <= -threshold && index > 0) {
+        moves += index to (index - 1)
+        index--
+        remaining += rowStepPx
+    }
+    if (index == 0 && remaining < 0f || index == itemCount - 1 && remaining > 0f) {
+        remaining = 0f
+    }
+    return DesktopPlaylistReorderAdvance(index, remaining, moves)
+}
+
+@Composable
+private fun DesktopPlaylistReorderHandle(
+    songKey: String,
+    index: Int,
+    itemCount: Int,
+    rowHeightPx: Float,
+    onMove: (Int, Int) -> Unit,
+) {
+    val currentOnMove by rememberUpdatedState(onMove)
+    val currentIndex by rememberUpdatedState(index)
+    val currentItemCount by rememberUpdatedState(itemCount)
+    val fallbackRowHeightPx = with(LocalDensity.current) { 56.dp.toPx() }
+    val rowStepPx = rowHeightPx.takeIf { it > 0f } ?: fallbackRowHeightPx
+    val currentRowStepPx by rememberUpdatedState(rowStepPx)
+    Box(
+        Modifier.size(34.dp)
+            .clip(RoundedCornerShape(7.dp))
+            .pointerInput(songKey) {
+                var activeIndex = currentIndex
+                var accumulated = 0f
+                detectDragGestures(
+                    onDragStart = {
+                        activeIndex = currentIndex
+                        accumulated = 0f
+                    },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        val next = advanceDesktopPlaylistReorder(
+                            currentIndex = activeIndex,
+                            itemCount = currentItemCount,
+                            accumulatedOffsetPx = accumulated + dragAmount.y,
+                            rowStepPx = currentRowStepPx,
+                        )
+                        next.moves.forEach { (from, to) -> currentOnMove(from, to) }
+                        activeIndex = next.index
+                        accumulated = next.remainingOffsetPx
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            DesktopIcons.Actions.DragHandle,
+            contentDescription = "Reorder playlist track",
+            tint = DesktopAccent.copy(alpha = 0.92f),
+            modifier = Modifier.size(19.dp),
+        )
+    }
+}
+
 @Composable
 private fun DesktopPlaylistDragHandle(
     dragModifier: Modifier,
@@ -13265,13 +13358,11 @@ private fun DesktopCollectionSongRow(
 ) {
     val rowHoverInteraction = remember { MutableInteractionSource() }
     val rowHovered by rowHoverInteraction.collectIsHoveredAsState()
-    val moveUpdated by rememberUpdatedState(onMove)
-    val reorderIndexUpdated by rememberUpdatedState(reorderIndex)
-    val reorderCountUpdated by rememberUpdatedState(reorderItemCount)
-    val reorderStepPx = with(LocalDensity.current) { 56.dp.toPx() }
+    var measuredRowHeightPx by remember(song.setVideoId) { mutableStateOf(0f) }
     Row(
         Modifier
             .fillMaxWidth()
+            .onSizeChanged { measuredRowHeightPx = it.height.toFloat() }
             .hoverable(rowHoverInteraction)
             .clip(RoundedCornerShape(6.dp))
             .background(
@@ -13285,36 +13376,7 @@ private fun DesktopCollectionSongRow(
                 if (selected) Modifier.border(1.dp, DesktopTheme.palette.navAccent.copy(alpha = 0.52f), RoundedCornerShape(6.dp))
                 else Modifier,
             )
-            .then(
-                if (reorderable) Modifier.pointerInput(song.setVideoId) {
-                    var currentPosition = reorderIndexUpdated
-                    var accumulatedY = 0f
-                    detectDragGestures(
-                        onDragStart = {
-                            accumulatedY = 0f
-                            currentPosition = reorderIndexUpdated
-                        },
-                        onDragEnd = {},
-                        onDragCancel = {},
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            accumulatedY += dragAmount.y
-                            val threshold = reorderStepPx / 2f
-                            while (accumulatedY >= threshold && currentPosition < reorderCountUpdated - 1) {
-                                moveUpdated(currentPosition, currentPosition + 1)
-                                currentPosition++
-                                accumulatedY -= reorderStepPx
-                            }
-                            while (accumulatedY <= -threshold && currentPosition > 0) {
-                                moveUpdated(currentPosition, currentPosition - 1)
-                                currentPosition--
-                                accumulatedY += reorderStepPx
-                            }
-                        },
-                    )
-                }
-                else dragModifier
-            )
+            .then(if (reorderable) Modifier else dragModifier)
             .then(
                 if (reorderable) Modifier
                 else Modifier.desktopSongSelectionClick(
@@ -13334,7 +13396,7 @@ private fun DesktopCollectionSongRow(
             ) {
                 if (selected) {
                     Box(
-                        Modifier.size(if (collectionType == BrowseType.PLAYLIST) 19.dp else 14.dp)
+                        Modifier.size(if (collectionType == BrowseType.PLAYLIST) 16.dp else 12.dp)
                             .clip(CircleShape)
                             .background(DesktopTheme.palette.navAccent),
                         contentAlignment = Alignment.Center,
@@ -13343,7 +13405,7 @@ private fun DesktopCollectionSongRow(
                             DesktopIcons.Actions.CheckCircle,
                             "Selected",
                             tint = Color.White,
-                            modifier = Modifier.size(if (collectionType == BrowseType.PLAYLIST) 16.dp else 12.dp),
+                            modifier = Modifier.size(if (collectionType == BrowseType.PLAYLIST) 12.dp else 10.dp),
                         )
                     }
                 } else {
@@ -13355,7 +13417,7 @@ private fun DesktopCollectionSongRow(
                     }
                 }
             }
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(if (collectionType == BrowseType.PLAYLIST) 8.dp else 6.dp))
         }
         Text(
             number.toString(),
@@ -13427,6 +13489,15 @@ private fun DesktopCollectionSongRow(
             ),
             horizontalArrangement = Arrangement.End,
         ) {
+            if (reorderable) {
+                DesktopPlaylistReorderHandle(
+                    songKey = song.setVideoId ?: song.videoId,
+                    index = reorderIndex,
+                    itemCount = reorderItemCount,
+                    rowHeightPx = measuredRowHeightPx,
+                    onMove = onMove,
+                )
+            } else {
             onRemove?.let { remove ->
                 IconButton(onClick = { remove(song) }, modifier = Modifier.size(34.dp)) {
                     Icon(
@@ -13474,6 +13545,7 @@ private fun DesktopCollectionSongRow(
             // The trailing ellipsis is always on the right of '+' and shares the main
             // player song menu. Spotify placeholders show a safe matching action instead.
             menu?.invoke(song)
+            }
         }
     }
 }
@@ -14031,7 +14103,7 @@ private fun DesktopSongRow(
                     Box(Modifier.size(11.dp).border(1.4.dp, DesktopSecondary, CircleShape))
                 }
             }
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(8.dp))
         }
         if (number != null) {
             Text(
