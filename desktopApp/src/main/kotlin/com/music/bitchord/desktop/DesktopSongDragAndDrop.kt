@@ -34,7 +34,6 @@ import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.PointerInputModifierNode
 import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.Modifier
@@ -282,7 +281,7 @@ private class DesktopSongDragSourceNode(
             }
         },
     )
-    private var pointerNode: PointerInputModifierNode? = null
+    private var pointerNode: DelegatableNode? = null
 
     fun update(
         decorationSize: Size,
