@@ -1624,3 +1624,9 @@ This section supersedes older "not pushed"/"next sequence" notes above where the
 - This replaces the earlier equal-width implementation notes in commits `b164762` and `d2be528`; those commits remain in history but the current head corrects their sizing behavior.
 - Exact-head Windows Portable ZIP workflow [#261](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50156981472) is queued for `dd6fe76`. #260 for `d2be528` was cancelled/superseded after this correction; it is not a code failure and produced no artifact.
 - Manual acceptance must compare the video card's image height with adjacent square covers in Home, Recently Played and artist/profile shelves; ensure its visible content remains 16:9 and not cropped.
+
+
+## Home 6×1 layout source check (2026-12-17)
+
+- `desktopShelfCardCount(available)` in `sharedUi/.../Common.kt` already returns six square cards per shelf row when available width is at least 1,180 dp; five at 940 dp; four at 720 dp; otherwise three. This is the existing Home / square-card shelf breakpoint policy.
+- The user's earlier phrase "6x1" has not been disambiguated. Do not change the grid based only on that shorthand; first visually compare the running Home viewport width and the number of square cards displayed. A 2560 px physical monitor does not guarantee 1,180 dp of center content after window scaling/sidebar/trailing player panel are subtracted.
