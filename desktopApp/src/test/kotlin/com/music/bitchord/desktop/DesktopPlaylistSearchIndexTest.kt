@@ -3,6 +3,7 @@ package com.music.bitchord.desktop
 import com.music.bitchord.data.model.Song
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 
 class DesktopPlaylistSearchIndexTest {
     private fun song(
@@ -46,13 +47,15 @@ class DesktopPlaylistSearchIndexTest {
     fun titleSortKeepsDuplicateTitlesStableAndSearchUsesTheSameCachedOrder() {
         val index = buildDesktopPlaylistSearchIndex(
             listOf(
-                song("a", "Same title", "Nova"),
+                song("a", "Same title", "Other"),
                 song("b", "alpha", "Nova"),
                 song("c", "ALPHA", "Nova"),
                 song("d", "Mellow", "Other"),
             ),
         )
 
+        assertSame(index.ordered("title-asc"), index.ordered("title-asc"))
+        assertSame(index.ordered("title-desc"), index.ordered("title-desc"))
         assertEquals(
             listOf(1, 2, 3, 0),
             filterDesktopPlaylistSearchIndex(index, "", "title-asc").map { it.index },
