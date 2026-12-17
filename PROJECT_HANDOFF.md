@@ -1563,3 +1563,14 @@ This section supersedes older "not pushed"/"next sequence" notes above where the
 
 
 - **Follow-up commit `a74b0e99978f3ced848c1bf6701d430788739938`** (`fix(playlist): activate manual reorder in one step`): the primary playlist action now sets the server sort mode to Manual and, after the collection has reloaded, automatically loads stable playlist entries and enters reorder mode. The editor's instruction now explicitly says to hold and drag any track row. The sort menu still offers Manual as a separate user-controlled option. Current Windows validation is workflow #254; the previous #253 is superseded.
+
+
+## Windows Portable ZIP #254 successful validation and user test package (2026-12-17)
+
+- Workflow [#254](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50146422919) completed with `success` for exact application commit `a74b0e99978f3ced848c1bf6701d430788739938`.
+- All workflow steps passed: Windows desktop tests, portable app build, Automix native runtime/on-demand model packaging verification, portable ZIP packaging, real in-place updater helper test, artifact upload and cleanup.
+- Artifact: `BitChord-Custom-Portable-dev-test`; ID `17159862875`; size `279,879,401` bytes; expires `2026-12-24T20:26:49Z`; direct download URL: https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50146422919/artifacts/17159862875. SHA-256 not retrieved.
+- This ZIP includes changes from `b164762`, `b3d71d9`, and `a74b0e9`. It is suitable for user acceptance testing of the mixed-shelf 16:9 sizing, expanded Now Playing video ratio, playlist ambience/description, artist hero fallback fade/cache reuse, independent artist/album navigation, and one-step playlist reorder. It is not a claim that those behaviors have been manually verified by the user.
+- PR #11 remains open/draft/unmerged, base `custom`; branch remains `test/integrated-windows-build`.
+- Ask the user for feedback on this specific ZIP, especially: (a) mixed video/song shelves in Home and artist pages; (b) Now Playing 16:9; (c) playlist header wash and description; (d) reordering: click `Enable reorder`, then hold-drag a row and use `Save order`; (e) artist/album credit navigation.
+- The next application task remains playback/performance instrumentation and artwork request/decode latency; do not infer cause from the user's 300 MB idle figure alone. The user still needs to run with diagnostics enabled and provide `%LOCALAPPDATA%\\bitchord-custom\\desktop.log`. Keep quality and timeout policy unchanged pending trace evidence.
