@@ -11802,16 +11802,11 @@ private fun DesktopCollectionPage(
         playlistAuthorName != null &&
         credit.equals(playlistAuthorName, ignoreCase = true)
     ) "" else credit
-    val albumLeadArtist = remember(songs, credit) {
-        songs.asSequence()
-            .flatMap { it.artists.asSequence() }
-            .firstOrNull()
+    val albumArtist = remember(songs, credit) {
+        desktopAlbumArtistPresentation(songs, credit)
     }
-    val albumArtistName = albumLeadArtist?.name?.takeIf(String::isNotBlank)
-        ?: credit.takeIf(String::isNotBlank)
-        ?: songs.firstOrNull()?.artist?.takeIf(String::isNotBlank).orEmpty()
-    val albumArtistBrowseId = albumLeadArtist?.browseId?.takeIf(String::isNotBlank)
-        ?: songs.firstNotNullOfOrNull { it.artistId?.takeIf(String::isNotBlank) }
+    val albumArtistName = albumArtist.name
+    val albumArtistBrowseId = albumArtist.browseId
     val appleArtistArtRevision by DesktopAppleArtistArtRepository.updates.collectAsState()
     val appleAlbumArtistArt by produceState<DesktopAppleArtistArt?>(
         initialValue = DesktopAppleArtistArtRepository.cached(albumArtistName),
