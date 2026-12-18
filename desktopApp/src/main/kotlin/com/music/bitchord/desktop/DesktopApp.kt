@@ -258,6 +258,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -11925,7 +11927,11 @@ private fun DesktopCollectionPage(
     val isReleaseCollection = collection.type == BrowseType.PLAYLIST || collection.type == BrowseType.ALBUM
     val showHeaderAmbience = !isReleaseCollection || playlistHeaderAmbience
     val coverPalette = if (showHeaderAmbience) rememberArtworkColors(coverUrl) else null
-    val glowColor = coverPalette?.colors?.firstOrNull() ?: DesktopAccent
+    val glowColor = collectionAmbienceColor(
+        artworkColors = coverPalette?.colors.orEmpty(),
+        fallback = DesktopAccent,
+        background = MaterialTheme.colorScheme.background,
+    )
     val animatedGlowColor by animateColorAsState(
         targetValue = glowColor,
         animationSpec = tween(durationMillis = 620),
@@ -11944,6 +11950,13 @@ private fun DesktopCollectionPage(
         if (totalSeconds > 0) add(formatCollectionDuration(totalSeconds))
     }.joinToString(" · ")
     val collectionListState = remember(collection.browseId) { LazyListState() }
+    val ambienceDensity = LocalDensity.current
+    var collectionPageTopPx by remember(collection.browseId) { mutableStateOf(0f) }
+    var collectionAmbienceEndPx by remember(collection.browseId) { mutableStateOf(0f) }
+    val collectionAmbienceGapPx = with(ambienceDensity) { 12.dp.toPx() }
+    val collectionAmbienceFallbackHeightPx = with(ambienceDensity) { 200.dp.toPx() }
+    val collectionAmbienceHeightPx = collectionAmbienceEndPx.takeIf { it > 0f }
+        ?: collectionAmbienceFallbackHeightPx
     val scrollbarTrackWidthPx = with(LocalDensity.current) { 18.dp.toPx() }
     val scrollbarVerticalInsetPx = with(LocalDensity.current) { 8.dp.toPx() }
     val scrollbarMinimumThumbHeightPx = with(LocalDensity.current) { 24.dp.toPx() }
@@ -11951,6 +11964,7 @@ private fun DesktopCollectionPage(
         Box(
             Modifier
                 .fillMaxSize()
+                .onGloballyPositioned { collectionPageTopPx = it.positionInRoot().y }
                 // A quick click on the empty scrollbar track moves one viewport. The native
                 // scrollbar still owns presses on its thumb, so dragging remains unchanged.
                 .pointerInput(
@@ -11999,7 +12013,7 @@ private fun DesktopCollectionPage(
                     Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .height(360.dp)
+                        .height(with(ambienceDensity) { collectionAmbienceHeightPx.toDp() })
                         .graphicsLayer {
                             // Start at the content's true top edge and follow the header's
                             // scroll position; the top gradient itself fades in softly.
@@ -12020,11 +12034,12 @@ private fun DesktopCollectionPage(
                             drawRect(
                                 Brush.verticalGradient(
                                     colorStops = arrayOf(
-                                        0f to animatedGlowColor.copy(alpha = 0.055f),
-                                        0.08f to animatedGlowColor.copy(alpha = 0.095f),
-                                        0.24f to animatedGlowColor.copy(alpha = 0.145f),
-                                        0.48f to animatedGlowColor.copy(alpha = 0.135f),
-                                        0.72f to animatedGlowColor.copy(alpha = 0.075f),
+                                        0f to animatedGlowColor.copy(alpha = 0.10f),
+                                        0.08f to animatedGlowColor.copy(alpha = 0.17f),
+                                        0.24f to animatedGlowColor.copy(alpha = 0.23f),
+                                        0.48f to animatedGlowColor.copy(alpha = 0.22f),
+                                        0.72f to animatedGlowColor.copy(alpha = 0.14f),
+                                        0.90f to animatedGlowColor.copy(alpha = 0.04f),
                                         1f to Color.Transparent,
                                     ),
                                     startY = 0f,
@@ -12034,10 +12049,10 @@ private fun DesktopCollectionPage(
                             drawRect(
                                 Brush.radialGradient(
                                     colorStops = arrayOf(
-                                        0f to animatedGlowColor.copy(alpha = 0.15f),
-                                        0.30f to animatedGlowColor.copy(alpha = 0.105f),
-                                        0.62f to animatedGlowColor.copy(alpha = 0.05f),
-                                        0.88f to animatedGlowColor.copy(alpha = 0.012f),
+                                        0f to animatedGlowColor.copy(alpha = 0.26f),
+                                        0.30f to animatedGlowColor.copy(alpha = 0.18f),
+                                        0.62f to animatedGlowColor.copy(alpha = 0.10f),
+                                        0.88f to animatedGlowColor.copy(alpha = 0.03f),
                                         1f to Color.Transparent,
                                     ),
                                     center = Offset(size.width * 0.38f, size.height * 0.18f),
@@ -12045,13 +12060,31 @@ private fun DesktopCollectionPage(
                                 ),
                             )
                             drawContent()
-                            drawRect(
-                                Brush.verticalGradient(
+                            // A shallow arch replaces the old straight horizontal fade.
+                            // The measured overlay height stops the wash before the description;
+                            // this path softens that endpoint without drawing a visible divider.
+                            val ambienceMask = Path().apply {
+                                moveTo(0f, 0f)
+                                lineTo(size.width, 0f)
+                                for (step in 48 downTo 0) {
+                                    val x = step / 48f
+                                    lineTo(
+                                        size.width * x,
+                                        size.height * collectionAmbienceArcEdgeY(x),
+                                    )
+                                }
+                                close()
+                            }
+                            drawPath(
+                                path = ambienceMask,
+                                brush = Brush.verticalGradient(
                                     colorStops = arrayOf(
                                         0f to Color.White,
-                                        0.58f to Color.White,
-                                        0.76f to Color.White.copy(alpha = 0.92f),
-                                        0.90f to Color.White.copy(alpha = 0.48f),
+                                        0.62f to Color.White,
+                                        0.74f to Color.White.copy(alpha = 0.96f),
+                                        0.82f to Color.White.copy(alpha = 0.80f),
+                                        0.90f to Color.White.copy(alpha = 0.42f),
+                                        0.98f to Color.White.copy(alpha = 0.08f),
                                         1f to Color.Transparent,
                                     ),
                                     startY = 0f,
@@ -12407,7 +12440,21 @@ private fun DesktopCollectionPage(
                     val description = collection.description?.trim()?.takeIf { it.isNotBlank() }
                     val blurb: @Composable () -> Unit = {
                         if (description != null) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(
+                                modifier = Modifier.onGloballyPositioned { coordinates ->
+                                    if (isReleaseCollection) {
+                                        val descriptionTopPx =
+                                            coordinates.positionInRoot().y - collectionPageTopPx
+                                        collectionAmbienceEndPx = collectionAmbienceMaskHeightPx(
+                                            descriptionTopInPagePx = descriptionTopPx,
+                                            scrollOffsetPx = collectionListState.firstVisibleItemScrollOffset,
+                                            gapPx = collectionAmbienceGapPx,
+                                            fallbackHeightPx = collectionAmbienceFallbackHeightPx,
+                                        )
+                                    }
+                                },
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
                                 Text(
                                     description,
                                     color = if (collection.type == BrowseType.PLAYLIST) {

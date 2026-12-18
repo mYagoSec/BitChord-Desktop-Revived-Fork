@@ -1723,3 +1723,14 @@ The user's latest clarification refines the existing playlist/album ambience tas
 5. **No regressions:** don't tint songs/list rows, other collection types, Now Playing, or the entire app. Avoid clipping/cutoff bands and don't cover cover art, controls, metadata or description text. Verify both stacked/narrow and wide header arrangements and dark/light themes.
 
 Implementation should keep palette selection, curve geometry and mask behavior in small testable helpers, with unit tests for fallback contrast/neutral artwork, curve shape/end position and enable/scroll visibility. The first implementation should address ambience only; do not bundle the separate description-font treatment or Now Playing close-control change.
+
+
+## Curved collection ambience implementation cycle — 2026-12-18
+
+- Implemented separately from description typography and Now Playing controls.
+- Artwork swatches are now evaluated for chroma and WCAG-style luminance contrast against the active page background; neutral or near-background colours fall back to a lifted theme accent instead of producing an invisible wash.
+- The wash is stronger in both the vertical and radial layers.
+- The overlay height is measured from the actual first line of the provider description in the current header layout, with the list scroll offset restored so the overlay follows the header. It ends 12 dp before the description.
+- The bottom mask is a shallow symmetric arch (centre slightly higher than either side) with a soft alpha fade, not a straight horizontal line.
+- Focused tests cover artwork colour selection/fallback, neutral swatches, the arch's shape/symmetry, measured endpoint and scroll compensation.
+- Current implementation commit is pending Windows Portable ZIP run. Do not begin description typography or Now Playing close-control changes before this exact-head workflow ends and this ambience cycle is manually reviewed. The earlier #264 audio range-prefetch cycle is CI-green; its real-world playback effect still merits user verification.
