@@ -1671,3 +1671,17 @@ The user explicitly requested a slower, one-change-at-a-time process after the r
 - **Keep the Windows build as the acceptance gate.** Do not start a second feature while the previous exact-head commit is not validated. No quality/codec/bitrate/sample-rate/timeout changes without playback traces and a separate isolated cycle.
 - **Current freeze point:** application commit `b4f8bd77c1f65aac59db82500fe863babd62aa45` (`fix(perf): exclude invalid draw intervals from frame count`) is under exact-head workflow [#263](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50217767176). Its Windows tests were still in progress at the last status check. Do not alter application code until #263 ends. PR #11 remains open/draft/unmerged, base `custom`, branch `test/integrated-windows-build`.
 - **Recent CI history explained:** #254 was a full success and produced a ZIP. #255 genuinely failed to compile because the new artwork-observer composition local import was missing. #256–261 were cancelled/superseded after new commits were pushed before their workflows completed; these are not code failures, but represent avoidable validation churn. #262 genuinely failed one newly added frame-metrics unit test (1 of 1,107 tests); the correction is the current #263 code under test. This process is being changed to prevent repeats.
+
+
+---
+
+## Post-validation record — Windows Portable ZIP run #263 (2026-12-18)
+
+- Exact application commit validated: `b4f8bd77c1f65aac59db82500fe863babd62aa45`.
+- Windows Portable ZIP workflow: [run #263](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50217767176) — **completed successfully**.
+- All workflow stages passed: Windows desktop tests (1,107 tests), portable application build, Automix native runtime and on-demand model packaging checks, ZIP packaging, real in-place update helper test, artifact upload, and cleanup.
+- Uploaded artifact: `BitChord-Custom-Portable-dev-test`, artifact ID `17193046753`, size 279,889,132 bytes. GitHub SHA-256: `3a2c3abab5ea4db1c77cd4cbd33a9956648c71cb80ece09ab57416ceef07f7b3`. Expires `2026-12-25T03:44:23Z`.
+- The downloaded artifact archive contains the actual portable archive `BitChord-dev-test-windows-x64-portable.zip` (279,888,934 bytes). The inner ZIP passed integrity validation (384 entries; no corrupt entry) and contains `BitChord/BitChord.exe`. Inner archive SHA-256: `750adfa4a11be337b07bb8a6b83109bdf22ecec1a64dfd5def9b2bbbb2ae49b9`.
+- **Manual validation is now pending with the user.** Do not start another application-code change until the user has tested this build and reported findings. The Actions artifact download is one archive layer outside the portable ZIP; extracting the downloaded artifact reveals the actual portable ZIP.
+- After manual validation, resume the planned isolated public-profile redesign in `DesktopShelfBrowsePage.kt`: preserve each provider `HomeShelf` title/order/content instead of flattening all items into a single grid, and improve the profile header with existing provider avatar/artwork only. Do not fabricate profile stats, biography, activity, or private listening history. Keep this as one small change/test/commit cycle.
+
