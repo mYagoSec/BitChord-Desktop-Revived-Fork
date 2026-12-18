@@ -1733,7 +1733,12 @@ Implementation should keep palette selection, curve geometry and mask behavior i
 - The overlay height is measured from the actual first line of the provider description in the current header layout, with the list scroll offset restored so the overlay follows the header. It ends 12 dp before the description.
 - The bottom mask is a shallow symmetric arch (centre slightly higher than either side) with a soft alpha fade, not a straight horizontal line.
 - Focused tests cover artwork colour selection/fallback, neutral swatches, the arch's shape/symmetry, measured endpoint and scroll compensation.
-- Current implementation commit is pending Windows Portable ZIP run. Do not begin description typography or Now Playing close-control changes before this exact-head workflow ends and this ambience cycle is manually reviewed. The earlier #264 audio range-prefetch cycle is CI-green; its real-world playback effect still merits user verification.
+- Exact application commit: `2bb500c675fe8a891c895797bf4932f2ec6f5789` (`feat(collections): strengthen curved header ambience`).
+- Exact-head Windows Portable ZIP workflow [#265](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50392826179), attempt 2, completed successfully for that exact commit. All 16 reported workflow steps passed: Windows desktop tests, portable application build, Automix native runtime/on-demand model verification, ZIP packaging, real in-place updater helper validation, artifact upload and cleanup.
+- Attempt 1 of #265 failed only `CrossControlRegressionTest.windowsRunnerCanReadItsActiveFirewallPolicy` (assertion at line 458; 1,113 tests completed, 1 failed, 6 skipped). The exact same application SHA was rerun with no code change and passed. Treat this as an intermittent Windows-runner/environment result unless it recurs; do not claim a source fix was made.
+- Uploaded artifact: `BitChord-Custom-Portable-dev-test`, artifact ID `17272466522`, size 279,896,627 bytes, SHA-256 `d3b27e8b6f962efb0a5f3788b9fd98bab5609f75e3523c3e68068eac68448d8b`, expires `2026-12-25T22:15:58Z`. Download from the [#265 Actions run](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50392826179) → Artifacts.
+- CI proves the code compiled, tests passed on the successful attempt, and the portable package/update checks passed. It does **not** prove the visual wash is correct in the user's actual display layouts/themes or that playback no longer stalls in real listening; both still need manual Windows acceptance. The earlier audio range-prefetch change from #264 is included in this build.
+- Do not begin description typography or Now Playing close-control implementation until the user has manually reviewed this ambience build. Preserve the Now Playing source-audit finding below; do not remove a control based on guesswork.
 
 
 ## Now Playing close-control discovery — 2026-12-18
@@ -1746,3 +1751,18 @@ Inspected the exact current branch sources: `DesktopPlayerSheet.kt`, `NowPlaying
 - `NowPlayingScreen` has a Close glyph only for cancelling lyrics-line selection; it is not a player-dismiss button.
 - The actual Windows app-close X is part of the native window caption and must remain available.
 - **Do not remove any close control until the user's visible X is identified.** The safe next check is a screenshot/confirmation of whether the intended target is the top-left “Minimize player” chevron or another element present only in the user's current build. The requested bottom Now Playing dock icon should remain the primary show/hide toggle.
+
+
+---
+
+## Live repository / PR snapshot after Windows Portable ZIP run #265 (2026-12-18)
+
+- **Working repository:** `mYagoSec/BitChord-Desktop-Revived-Fork`, branch `test/integrated-windows-build`. Upstream `Bntagaaa/BitChord-Desktop-Revived` remains read-only and has not been modified.
+- **Latest application-code commit:** `2bb500c675fe8a891c895797bf4932f2ec6f5789` (`feat(collections): strengthen curved header ambience`). The newer commit `067d9b8ba72ae30cec459acfb688cbccaa667b9c` only records the Now Playing source audit in `PROJECT_HANDOFF.md` and uses `[skip ci]`; it does not change application code.
+- **PR #11:** [Integration: custom desktop build with isolated data and playback improvements](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/pull/11) remains **open, draft, unmerged**, base `custom`, head `test/integrated-windows-build`; GitHub reports mergeable. At this snapshot it contains 171 changed files (21,163 additions / 1,444 deletions). Do not merge or retarget it without the user's explicit approval.
+- **Current exact-head CI:** #265 attempt 2 is green for application SHA `2bb500c675fe8a891c895797bf4932f2ec6f5789`; see artifact details in the ambience-cycle section above. The first attempt's firewall-policy test failure was superseded by the successful same-SHA retry; no application patch was made between attempts.
+- **Current user acceptance gate:** user has not yet recorded manual acceptance of the #265 build's stronger curved collection ambience. Verify playlist and album headers, both stacked/narrow and wide layouts, dark/light themes, the visible arch ending above the description, no tinting of list rows or unrelated screens, and playback continuity with range prefetch. Do not start another application-code cycle until this manual check is recorded.
+- **Next diagnostic decision after manual acceptance:** if song-start delay is still around 10–20 seconds, use the existing opt-in `-Dbitchord.playback.diagnostics=true` trace and target the slow measured stage; do not alter audio quality, bitrate, sample rate, cache budget or timeouts without evidence. Playback range prefetch is implemented and CI-green, but its real-world effect remains unconfirmed.
+- **Deferred work:** description typography/accent styling remains separate and not started; public-profile redesign remains postponed; Now Playing close-control target remains unidentified. The source audit found no player-specific top-right X in the inspected sources, so do not remove the top-left minimize chevron or native app-close button. Ask for a screenshot of the visible control before changing it.
+- **Documentation discipline:** keep this handoff current after each meaningful implementation/CI/manual-acceptance milestone. Documentation-only handoff commits may use `[skip ci]`; do not push an application change while its exact-head Windows workflow is active.
+
