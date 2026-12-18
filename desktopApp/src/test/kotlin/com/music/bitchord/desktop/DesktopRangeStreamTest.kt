@@ -5,6 +5,7 @@ import java.net.InetSocketAddress
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -26,7 +27,7 @@ class DesktopRangeStreamTest {
         block: (url: String, requested: MutableList<String>) -> Unit,
     ) {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        val requested = mutableListOf<String>()
+        val requested = CopyOnWriteArrayList<String>()
         server.createContext("/media") { exchange ->
             val range = exchange.requestHeaders.getFirst("Range")
             requested += range ?: "(none)"
@@ -248,6 +249,36 @@ class DesktopRangeStreamTest {
             }
             assertContentEquals(body, collected.toByteArray())
             assertTrue(requested.isNotEmpty())
+        } finally {
+            stream.close()
+        }
+    }
+
+    @Test
+    fun `prefetch starts the next audio range before the current window is consumed`() = serve { url, requested ->
+        val windowBytes = 64 * 1024
+        val stream = DesktopRangeStream(
+            url,
+            windowBytes = windowBytes,
+            cache = null,
+            prefetchNext = true,
+        )
+        try {
+            val buffer = ByteArray(16)
+            assertEquals(buffer.size, stream.read(buffer, buffer.size))
+            assertContentEquals(body.copyOf(buffer.size), buffer)
+
+            // The listener is still at byte 16, but the next range must already be in flight.
+            val nextRange = "bytes=${windowBytes}-${windowBytes * 2 - 1}"
+            val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2)
+            while (nextRange !in requested && System.nanoTime() < deadline) Thread.sleep(5)
+            assertTrue(nextRange in requested, "expected the next range to prefetch while the first was still active")
+            assertEquals(buffer.size.toLong(), stream.position())
+
+            stream.seek(windowBytes.toLong())
+            assertEquals(buffer.size, stream.read(buffer, buffer.size))
+            assertContentEquals(body.copyOfRange(windowBytes, windowBytes + buffer.size), buffer)
+            assertEquals(2, requested.size, "the prefetched range should be reused, not requested again")
         } finally {
             stream.close()
         }

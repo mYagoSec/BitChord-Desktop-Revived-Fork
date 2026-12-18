@@ -1682,6 +1682,22 @@ The user explicitly requested a slower, one-change-at-a-time process after the r
 - All workflow stages passed: Windows desktop tests (1,107 tests), portable application build, Automix native runtime and on-demand model packaging checks, ZIP packaging, real in-place update helper test, artifact upload, and cleanup.
 - Uploaded artifact: `BitChord-Custom-Portable-dev-test`, artifact ID `17193046753`, size 279,889,132 bytes. GitHub SHA-256: `3a2c3abab5ea4db1c77cd4cbd33a9956648c71cb80ece09ab57416ceef07f7b3`. Expires `2026-12-25T03:44:23Z`.
 - The downloaded artifact archive contains the actual portable archive `BitChord-dev-test-windows-x64-portable.zip` (279,888,934 bytes). The inner ZIP passed integrity validation (384 entries; no corrupt entry) and contains `BitChord/BitChord.exe`. Inner archive SHA-256: `750adfa4a11be337b07bb8a6b83109bdf22ecec1a64dfd5def9b2bbbb2ae49b9`.
-- **Manual validation is now pending with the user.** Do not start another application-code change until the user has tested this build and reported findings. The Actions artifact download is one archive layer outside the portable ZIP; extracting the downloaded artifact reveals the actual portable ZIP.
-- After manual validation, resume the planned isolated public-profile redesign in `DesktopShelfBrowsePage.kt`: preserve each provider `HomeShelf` title/order/content instead of flattening all items into a single grid, and improve the profile header with existing provider avatar/artwork only. Do not fabricate profile stats, biography, activity, or private listening history. Keep this as one small change/test/commit cycle.
+- **Manual validation completed on 2026-12-18:** the user reported that the build works very well and the requested previous changes behave correctly. New follow-up priorities are recorded below. The Actions artifact download is one archive layer outside the portable ZIP; extracting the downloaded artifact reveals the actual portable ZIP.
+- The previously planned public-profile redesign is deferred; the user's newest playback and collection-page priorities below supersede it. Keep the existing profile behavior intact until the higher-priority work is validated.
 
+
+
+---
+
+## User feedback and implementation priorities — 2026-12-18
+
+The user manually tested the ZIP from successful Windows Portable ZIP run #263 and reported that the application is working very well overall. The previous feature set is accepted. New requested changes, ordered by impact:
+
+1. **Playback continuity (first active cycle):** music must not pause or stop during playback. User noticed one song stop around the one-minute mark. Investigated that audio uses 512 KiB HTTP byte ranges and `DesktopWindowedAvio` already supports `prefetchNext`, but `DesktopAudioDecoder.windowedContext` did not enable it. First isolated patch enables prefetch of the next audio range while current range is consumed, with a focused test proving the next request starts before the current range is exhausted and is reused. Do not increase codec quality, bitrate, sample rate, timeouts or cache budget speculatively.
+2. **Click-to-audible latency:** user reports 10–20 seconds when selecting a new song and wants lossless quality preserved. Do not guess at the bottleneck. Existing opt-in `DesktopPlaybackDiagnostics` separates time from click to source resolution, container input, probing, codec open, first PCM and output submission. If latency remains after the range-prefetch cycle, collect this trace and use it to target the slow stage; output submission is explicitly a proxy, not a measured acoustic first sample.
+3. **Playlist/album ambience:** make the color wash considerably stronger and more consistently present. Some collections currently have no visible wash, or an extracted color too close to the page background. Use a resilient contrast-aware fallback when artwork color is unusable; do not allow the ambience to disappear.
+4. **Playlist/album descriptions:** user wants Apple Music-like red accent, a more substantial/heavier and visually refined font, and improved styling on both playlist and album descriptions. Preserve the real provider description; do not invent copy.
+5. **Now Playing close control:** remove the top-right X close control because it overlaps the window's app-close button now that the title bar is gone. Keep the existing bottom Now Playing toggle/dock icon as the way to show and hide the player.
+6. Public-profile redesign is postponed until the above are handled; preserve the separate provider shelves when eventually resumed.
+
+Keep the mandatory one-issue-per-cycle policy. The current cycle must contain only the audio range-prefetch fix and its focused test. Do not begin collection styling, click-latency changes, or Now Playing chrome changes while that exact-head Windows workflow is running or before this cycle is manually checked.

@@ -317,6 +317,9 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
             cache = DesktopAudioCache.shared,
             cancelled = cancelled,
             rangeRead = rangeRead,
+            // Fetch the following byte range while the current one is decoded, avoiding a wait
+            // at the 512 KiB boundary when the network is slower than the decode-ahead buffer.
+            prefetchNext = true,
         )
         windowedAvio = wrapper
         return wrapper.formatContext
