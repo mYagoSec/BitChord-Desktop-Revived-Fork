@@ -1701,3 +1701,25 @@ The user manually tested the ZIP from successful Windows Portable ZIP run #263 a
 6. Public-profile redesign is postponed until the above are handled; preserve the separate provider shelves when eventually resumed.
 
 Keep the mandatory one-issue-per-cycle policy. The current cycle must contain only the audio range-prefetch fix and its focused test. Do not begin collection styling, click-latency changes, or Now Playing chrome changes while that exact-head Windows workflow is running or before this cycle is manually checked.
+
+
+## Playback range-prefetch cycle — Windows Portable ZIP #264 (2026-12-18)
+
+- Exact application commit: `898a44d04886cf6d59dbb51574c692dccf6bc681`.
+- Change: `DesktopAudioDecoder.windowedContext` now enables the already-supported `DesktopRangeStream.prefetchNext` for audio. While the current 512 KiB range is being consumed/decoded, the next range is requested in the background and reused at the boundary.
+- Regression test: `DesktopRangeStreamTest.prefetch starts the next audio range before the current window is consumed`; confirms the next request is already in flight before the consumer reaches it, then verifies it is reused instead of requested twice.
+- Windows Portable ZIP workflow [#264](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50388974659): **completed successfully**. All stages passed: Windows desktop tests, portable build, Automix native runtime/model packaging verification, package ZIP, exercise in-place update helper, upload, cleanup.
+- Artifact: `BitChord-Custom-Portable-dev-test`, ID `17268587394`, size `279889952` bytes, expires `2026-12-25T21:23:55Z`. Download through the [#264 Actions run](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50388974659) → Artifacts. The artifact is a ZIP containing the actual portable application ZIP.
+- CI success confirms compilation/tests/package, not yet the user's real-world playback continuity or subjective startup latency. Keep both as manual acceptance criteria. Do not claim the 10–20 second track-start delay is fixed by range prefetch.
+
+## Refined collection ambience visual specification — 2026-12-18
+
+The user's latest clarification refines the existing playlist/album ambience task. It is a single visual feature with these acceptance criteria:
+
+1. **Stronger and visible:** substantially more present than current 5–15% vertical and 1.2–15% radial wash. Keep cover-derived character but guarantee a perceptible result even when artwork is missing, monochrome, dark, or its first extracted color is too similar to the current page background. Select a contrast-aware fallback from the existing palette/theme; never silently drop the ambience while the setting is enabled.
+2. **Correct vertical endpoint:** the wash should fade away **a little above the description's first line**, leaving the description area itself clean and readable. Do not continue the coloured wash behind or through the description.
+3. **Non-linear bottom edge:** end on a subtle, smooth, shallow arch, not a straight horizontal fade line. Preferred initial geometry: a gentle convex arch that sits slightly higher near the horizontal centre and lower toward both sides; it should read as a soft atmospheric curve, not a graphic divider. Preserve a soft fade at that curved edge so it does not look like a hard cut.
+4. **Scroll behavior:** preserve the current relationship with the collection header and its scroll translation. Only show the wash for enabled playlist/album headers and retain the existing settings switch.
+5. **No regressions:** don't tint songs/list rows, other collection types, Now Playing, or the entire app. Avoid clipping/cutoff bands and don't cover cover art, controls, metadata or description text. Verify both stacked/narrow and wide header arrangements and dark/light themes.
+
+Implementation should keep palette selection, curve geometry and mask behavior in small testable helpers, with unit tests for fallback contrast/neutral artwork, curve shape/end position and enable/scroll visibility. The first implementation should address ambience only; do not bundle the separate description-font treatment or Now Playing close-control change.
