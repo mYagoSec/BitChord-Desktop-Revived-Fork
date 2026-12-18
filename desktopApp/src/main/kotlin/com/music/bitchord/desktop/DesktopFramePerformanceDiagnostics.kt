@@ -21,7 +21,7 @@ internal fun summarizeDesktopFrameIntervals(intervals: List<Long>): DesktopFrame
     }
     val valid = intervals.filter { it > 0L }
     if (valid.isEmpty()) {
-        return DesktopFrameWindowStats(intervals.size, 0, 0, null, null)
+        return DesktopFrameWindowStats(valid.size, 0, 0, null, null)
     }
     return DesktopFrameWindowStats(
         frameCount = valid.size,
