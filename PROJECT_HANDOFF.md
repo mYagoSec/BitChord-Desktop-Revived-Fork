@@ -1734,3 +1734,15 @@ Implementation should keep palette selection, curve geometry and mask behavior i
 - The bottom mask is a shallow symmetric arch (centre slightly higher than either side) with a soft alpha fade, not a straight horizontal line.
 - Focused tests cover artwork colour selection/fallback, neutral swatches, the arch's shape/symmetry, measured endpoint and scroll compensation.
 - Current implementation commit is pending Windows Portable ZIP run. Do not begin description typography or Now Playing close-control changes before this exact-head workflow ends and this ambience cycle is manually reviewed. The earlier #264 audio range-prefetch cycle is CI-green; its real-world playback effect still merits user verification.
+
+
+## Now Playing close-control discovery — 2026-12-18
+
+Inspected the exact current branch sources: `DesktopPlayerSheet.kt`, `NowPlayingScreen.kt`, `PlayerHost.kt`, `DesktopPlayerHost.kt`, and the `DesktopApp.kt` overlay call.
+
+- There is **no player-specific top-right X button** in those sources.
+- `DesktopPlayerSheet` has a top-left `DesktopIcons.Window.ExpandMore` control with accessibility label `Minimize player`, wired to `onDismiss`. This is a downward chevron, not an X.
+- The top-right `DesktopPlayerSheet` row contains only optional PiP and fullscreen controls, with the native caption inset reserved.
+- `NowPlayingScreen` has a Close glyph only for cancelling lyrics-line selection; it is not a player-dismiss button.
+- The actual Windows app-close X is part of the native window caption and must remain available.
+- **Do not remove any close control until the user's visible X is identified.** The safe next check is a screenshot/confirmation of whether the intended target is the top-left “Minimize player” chevron or another element present only in the user's current build. The requested bottom Now Playing dock icon should remain the primary show/hide toggle.
