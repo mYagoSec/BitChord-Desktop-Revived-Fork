@@ -11,15 +11,15 @@
 - **Working branch:** `test/integrated-windows-build`
 - **Integration target branch:** `custom`
 - **Integration PR:** [#11 — Integration: custom desktop build with isolated data and playback improvements](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/pull/11)
-- **Current PR #11 state (2026-12-17):** open, unmerged, draft; base `custom`; head branch `test/integrated-windows-build`. Latest application commit: `b4f8bd77c1f65aac59db82500fe863babd62aa45` (`fix(perf): exclude invalid draw intervals from frame count`). Keep PR #11 open/draft; never merge without explicit user approval.
-- **Latest successful Windows Portable ZIP:** exact application-head run [#254](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50146422919) passed every workflow stage for application commit `a74b0e99978f3ced848c1bf6701d430788739938`. Artifact `BitChord-Custom-Portable-dev-test`: 279,879,401 bytes; ID `17159862875`; expires `2026-12-24T20:26:49Z`; SHA-256 not retrieved. This includes the playlist interaction / 16:9 / ambience fixes and is suitable for manual acceptance. It predates the new artwork diagnostics.
-- **Latest successful Windows Portable ZIP / CI:** workflow [#254](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50146422919) completed with `success` for exact application commit `a74b0e99978f3ced848c1bf6701d430788739938`. Artifact `BitChord-Custom-Portable-dev-test`, ID `17159862875`; see the dedicated #254 section below. The current performance-instrumentation commits are newer and have not yet passed the full workflow.
+- **Current PR #11 state (2026-12-19):** open, unmerged, draft; base `custom` (base SHA `f297fab84d813a006634b9c2001931a5133c8900`); head branch `test/integrated-windows-build` (head SHA `607a2c7bec996b19452b9e1763b41465bb85d3f8`). Latest application commit: `607a2c7bec996b19452b9e1763b41465bb85d3f8` (`fix(playback): align prefetch PCM diagnostics accessor`), on top of `9f96bfb0dff5d26a4fe953d128fe03cc6e83e347` (`fix(playback): harden warmup and diagnostics`). Keep PR #11 open/draft; never merge without explicit user approval.
+- **Latest successful Windows Portable ZIP:** exact application-head run [#278](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50453615605) passed every workflow stage for application commit `111febbb69e58033ef4f9eec984a35d3b325af3a`. Artifact `BitChord-Custom-Portable-dev-test`: 279,913,442 bytes; ID `17295868300`; SHA-256 `750e17d2bdf2919e040bead071c2f80e7d597ccc49543a1b32331201574ef4e0`; expires `2026-12-26T06:30:21Z`. It predates the Section 18 hardening and accessor-name correction; do not use it to claim those newest changes are validated.
+- **Current Windows CI:** workflow [#280](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50455194437) was created for exact application commit `607a2c7bec996b19452b9e1763b41465bb85d3f8`; it was `pending` at the 2026-12-19 06:35:55 UTC snapshot. Run #279 for `9f96bfb0dff5d26a4fe953d128fe03cc6e83e347` was cancelled when the accessor mismatch was corrected. Run #278 remains the latest successful full portable build.
 - **Windows CI #250:** [run #250](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50133653016) failed at `:shared:jvmTest`: one newly added test, `PoTokenGeneratorTest.blockingAvailabilityCheckRunsOffCallerThreadAndCanBeCancelled`, failed before packaging. The test used `async` on the same `runBlocking` event-loop thread, then synchronously waited on a `CountDownLatch`; it starved its own coroutine, so the availability probe never entered within the assertion window. The production `PoTokenGenerator` compiled; no artifact was produced. This is a test-harness bug, not evidence that the production cancellation change failed.
 - **Corrected test commit:** `0de3e7f6c068de1834be865ea93db3df7cd19fa6` (`test(playback): run BotGuard cancellation probe off test loop`) changes only the test to run the async child on `Dispatchers.Default`, so the test loop remains free while awaiting its latch. The cancellation assertion and production code are unchanged. Exact-head Windows validation for this commit passed in run #251, including the full portable ZIP pipeline.
 - **Most recent failed Windows CI (fixed and superseded):** run [#49904369006](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49904369006) for `d67396e2b74fb6af125a497dbac29102c80ae7cd` failed at `:desktopApp:compileKotlin` because `DesktopShelfBrowsePage.kt` lacked the `androidx.compose.foundation.layout.Row` import; following composable diagnostics were cascading. Commit `4edb91ce43e4f02a5f380c32b589cd2a131a1dbf` added the import, and exact-head run #49905990402 passed all 16 steps.
 - **Historical playlist-artwork editor CI:** the earlier `BrowseType` failure in `DesktopPlaylistArtworkDialog.kt:262` was corrected by commit `0a87bdb80a321e236aa5dcaf35d296d353259499`. Run #49747531015 remains only as a historical failure record; it is not a current blocker. The Row-import failure from #214 was fixed by `4edb91c`, and the subsequent exact-head portable run #215 passed.
 - **Earlier CI compile failure:** run [#49598704956](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49598704956) for application commit `1c80b44...` failed because `DesktopYouTubeDataApi.kt:116:5` lacked an explicit return. The correction is isolated in `9f9ac4c...`; see the detailed YouTube Data API section below. This issue is historical and superseded by later green portable runs.
-- **Snapshot date:** 2026-12-17 (America/Sao_Paulo).
+- **Snapshot date:** 2026-12-19 (America/Sao_Paulo).
 - **Pre-scope green baseline:** `662945fd2556ddcfa159a46aaba862d2dc041a99`, run #49744449893. It predates the approved 2026-12-16 collection/profile/add-to-playlist work and does not validate the current head. Do not reuse its artifact as the current build.
 - **Earlier navigation fix retained:** `ca8522652d6f0612b6401b0832443a2a59c4f93d` (`fix(navigation): clear local shelf on destination change`). `DesktopApp.kt` clears `openedLocalShelf` with the other transient page states inside `selectDestination`, so a local `Fans also like` browse cannot continue overriding Home, Search, Library or other primary destinations. Exact Windows CI #49711809645 passed all 16 steps for that navigation change.
 - **Previous completed Windows CI:** [#49449798947](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49449798947) completed successfully for parent application commit `690fa35`. It is superseded by run #49601087894 below.
@@ -2175,7 +2175,7 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 
 ---
 
-## 18. Warm-up generation guard and diagnostic label precision — Windows CI #279 in progress (2026-12-19)
+## 18. Warm-up generation guard and diagnostic label precision — Windows CI #280 pending (2026-12-19)
 
 ### Application commit
 - Commit: `9f96bfb0dff5d26a4fe953d128fe03cc6e83e347`, `fix(playback): harden warmup and diagnostics`.
@@ -2185,10 +2185,18 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 - Fixed the legacy `DesktopAudioDecoder.open(trace = ...)` path: input/probe/open marks now use `this.diagnosticsBinding`, avoiding the shadowing nullable parameter. Direct callers that supply only the legacy trace now receive the complete decoder stage timeline.
 - Added a real WAV decoder regression that opens with the trace argument only and asserts input/probe/open and first PCM marks. Added a warm-up policy regression showing an old generation cannot mark a newer job started. Existing five scheduling/session tests were migrated to generation-aware `markStarted`.
 
-### Windows CI #279
+### Windows CI #279 — superseded
 - Workflow: [Windows Portable ZIP #279](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50454980911), exact application SHA `9f96bfb0dff5d26a4fe953d128fe03cc6e83e347`.
-- Setup, checkout, JDK 21, Gradle cache, properties and version validation passed. Windows desktop tests were running; portable build, Automix verification, ZIP packaging, real updater exercise and artifact upload remained pending at this checkpoint.
-- Do not push another application-code commit while this exact-head workflow is active. Inspect the real WAV regression and the generation tests in the completed Windows result before proceeding.
+- The attempt was cancelled after source review found that `DesktopPlaybackDiagnosticsTest` called `snapshotPrefetchedPcmAgeAtPromotionMs()`, while `DesktopPlaybackTrace` still declared `snapshotPrefetchedPcmAgeMs()`. This was a compile-time name mismatch; #279 is cancelled, not a completed test result.
+
+### Accessor consistency correction
+- Commit: `607a2c7bec996b19452b9e1763b41465bb85d3f8`, `fix(playback): align prefetch PCM diagnostics accessor`.
+- Renamed the internal `DesktopPlaybackTrace` snapshot accessor to `snapshotPrefetchedPcmAgeAtPromotionMs()` so its declaration matches the existing updated regression test. This is a naming/compile correction only; it does not change the timestamp captured, the age calculation, or playback behavior.
+
+### Windows CI #280 — pending
+- Workflow: [Windows Portable ZIP #280](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50455194437), exact application SHA `607a2c7bec996b19452b9e1763b41465bb85d3f8`.
+- The run was created at `2026-12-19T06:35:55Z` and was `pending` at this snapshot. It must complete Windows desktop tests, portable application build, Automix runtime/model verification, ZIP packaging, real portable in-place updater validation, and artifact upload before this work can be considered CI-validated.
+- The #278 artifact `17295868300` remains a prior green build only; it does not include the Section 18 changes or the accessor correction.
 
 ### Validation requirements
 - Keep this follow-up isolated from playback/quality/timeout behavior; no change to the 12-second InnerTubeX extraction budget, codecs, bitrates, buffering, or UI thread.
