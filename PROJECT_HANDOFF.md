@@ -2644,10 +2644,12 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - Exactly four files changed: `DesktopAccentMode.kt`, `DesktopApp.kt`, `DesktopSharedPages.kt` and `DesktopAccentModeTest.kt`.
 - Exact diff was inspected. Only two collection-header call sites pass the optional tint; shared default remains the existing foreground.
 
-### Validation — exact-head Windows Portable ZIP #298 in progress
+### Validation — exact-head Windows Portable ZIP #298 passed
 - Workflow: [Windows Portable ZIP #298](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50533280783), run ID `50533280783`; exact tested app SHA `9c457fafd85e7e49d6d24b3fb07185969f4a8ea1`.
-- Live status last checked 2026-12-19T20:14Z: the Windows desktop tests completed with `success`; `Build portable application only` is now `in_progress`. Setup, checkout, JDK, Gradle cache, local.properties and version validation also completed successfully. Automix runtime/model verification, ZIP packaging, in-place updater exercise and artifact upload remain pending. The overall run has not completed, so no full-workflow pass or artifact is claimed.
-- Do not push application code while #298 runs. Once complete, inspect the exact result; if it fails, correct only the first actual diagnostic before continuing.
+- Completed successfully at `2026-12-19T20:15:38Z`. All workflow stages passed: Windows desktop tests, portable application build, Automix native runtime/on-demand model verification, ZIP packaging, real portable in-place updater exercise and artifact upload.
+- Artifact: `BitChord-Custom-Portable-dev-test`; ID `17328547454`; wrapper size 279,961,824 bytes; SHA-256 `caeb68951727a354d1e433fafe26e683445db2669e1965a0c8550841754d8eec`; expires `2026-12-26T20:15:29Z`. [Actions artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50533280783/artifacts/17328547454).
+- This verifies the compile/test/package/update pipeline for the Apple Music Red Shuffle and Download icon tint. Manual visual acceptance of those icons in the user's Windows session remains separate.
+- The CI gate is clear; the next application slice is the isolated account-scoped sidebar-pin implementation described in Section 36.
 
 ### Next separate scopes
 - Complete sidebar pins with account-scoped remote identity and separate local-playlist identity. Legacy unscoped IDs must remain recoverable/unassigned, not silently adopted by the active account.
@@ -2673,6 +2675,6 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 
 ### Validation / continuation state
 - No application source was changed during this audit. No pin feature is claimed as implemented.
-- Windows Portable ZIP #298 remains the current gate for the preceding collection-action-icon commit `9c457fafd85e7e49d6d24b3fb07185969f4a8ea1`. Last checked at 2026-12-19T20:13:57.244Z: GitHub still reports the run and its Windows desktop test step as `in_progress`; it has not reported a failure or produced an artifact. Build, Automix, ZIP packaging, in-place updater validation and upload remain pending.
+- Windows Portable ZIP #298 passed for exact application commit `9c457fafd85e7e49d6d24b3fb07185969f4a8ea1`; run and artifact details are recorded in Section 35. The complete Windows validation gate is clear, so the sidebar-pin implementation may now begin as one isolated application commit.
 - PR #11 remains open/draft/unmerged, with base `custom`; keep the branch isolated. Do not edit `custom`, merge PR #11, or touch upstream.
 
