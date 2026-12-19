@@ -2029,3 +2029,28 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 - PR #11 remains open, draft and unmerged; base `custom`; head branch `test/integrated-windows-build`; current application test commit is `65c9c37d98b0354e8c92c2b283cff17931b2f08e`.
 - Keep `custom` unchanged. Do not merge or retarget the PR without explicit approval. The upstream repository `Bntagaaa/BitChord-Desktop-Revived` remains read-only and untouched.
 - This handoff update is documentation-only and uses `[skip ci]`; it must not be mistaken for a tested application commit.
+
+---
+
+## 13. InnerTubeX refusal attribution and bounded stream registry — Windows CI #274 in progress (2026-12-19)
+
+### Application commit
+- Commit: `ef0a246c72672f357a0f4b1adb47d232c5068679`, `fix(innertubex): retain active stream identities`.
+- Scope is limited to `InnerTubeXResolver.kt` and `InnerTubeXStreamRegistryTest.kt`.
+- Restored the warning log on the real late-refusal path: when a minted URL is refused, the track log now records the exact client profile and video whose stream was rejected. The refactor had preserved the exclusion behaviour but unintentionally stopped emitting the old warning.
+- Fixed a bounded-registry correctness problem. The previous code cleared all remembered URL identities when the map reached its 64-entry limit, then inserted only the next URL. That could discard attribution for other streams that were still active; a later 403/404/410 would then be unable to identify and exclude the client profile that minted that URL.
+- The registry now uses a synchronized, access-ordered `LinkedHashMap` and evicts only the least-recently-used identity when the configured capacity is exceeded. Reading headers refreshes recency, and refreshing an existing URL no longer wipes its peers.
+- Profile exclusions now use per-key `ConcurrentHashMap.compute` / `computeIfPresent` updates. This serializes exclusion refreshes with expiry cleanup so a concurrent cleanup cannot remove a profile update or delete an exclusion bucket while it is being populated.
+- Added a focused regression test with a capacity of two. It refreshes an existing URL, verifies that its peer remains available, then inserts a third URL and checks that only the least-recently-used identity is evicted while the retained URLs can still be refused and attributed.
+
+### Exact Windows CI history
+- Windows Portable ZIP #273 used parent application HEAD `aad05fd01a619b1d958fdc7c6a9578cc3b636926`. It passed Windows desktop tests, portable application build, Automix native runtime/on-demand model verification, and ZIP packaging. The run was superseded when the registry fix was pushed; its in-place updater step was cancelled during execution and artifact upload was skipped. This is a cancellation, not a code/test failure, and no artifact was produced.
+- The passing #273 Windows desktop test step included the integrated late-CDN recovery regression. The test's assertion that the maximum interval between PCM writes is below three seconds passed as part of the green test suite. The numeric `PLAYBACK_RECOVERY_MAX_WRITE_GAP_MS` value was not present in the downloaded runner log, so do not state a measured gap duration.
+- New exact-head Windows Portable ZIP #274: [run #274](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50448250643), application SHA `ef0a246c72672f357a0f4b1adb47d232c5068679`. Setup and checkout have passed; the Windows desktop test step is running. Portable build, Automix verification, ZIP packaging, updater validation and artifact upload remain pending. Inspect the exact job result and logs before proceeding.
+
+### Live state and next work
+- PR #11 remains open, draft and unmerged; base `custom`; head `test/integrated-windows-build`. Keep `custom` unchanged and upstream `Bntagaaa/BitChord-Desktop-Revived` read-only.
+- Do not ask the user to test an intermediate ZIP. Wait for #274 to complete every stage and only then decide whether the consolidated portable ZIP is ready for manual acceptance.
+- The next playback investigation remains cold-first-play versus warm-next-track timing. Existing opt-in trace `-Dbitchord.playback.diagnostics=true` separates click-to-engine, source resolution, FFmpeg input, probe, codec open, first PCM and first output submission. Submission is only a proxy; it is not proof of acoustic time-to-first-audio. Use the user's Windows log to identify the slow stage before changing warm-up, networking, decoder, quality or timeout behaviour.
+- Preserve the accepted one-issue-per-cycle rule: do not add a new application-code change while #274 is active. After this exact-head workflow completes, inspect the diagnostics counters and their scope before starting the separate cold-start measurement cycle.
+- The user's manual acceptance of actual startup responsiveness and audible continuity is still pending. The recovery regression test is not a substitute for listening on Windows.
