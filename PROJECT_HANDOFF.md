@@ -2242,9 +2242,34 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 - CI confirms compilation and automated tests only. The reported immediate start is user feedback, but the reduction of mid-track stalls remains unverified in a real listening session.
 
 ### Next implementation cycle — playlist picker responsiveness
-- Follow the already documented Section 19? No: the next approved item remains Section 8, step 3 (add-to-playlist picker responsiveness).
+- The next approved item is Section 8, step 3: add-to-playlist picker responsiveness.
 - Confirmed current bottleneck: when the picker opens, `DesktopApp.kt`'s `LaunchedEffect(playlistPickerOpen, ...)` calls `DesktopSearchClient.playlistEntries()` for every account playlist, limited to three concurrent requests; the UI then sorts destinations by duplicate counts and shows per-row check status. Picking an account destination fetches it again.
 - Required change: no membership lookup when opening the picker; alphabetic/search-only destination listing; dismiss the picker immediately after destination selection; inspect only that one destination in background; reuse its before-snapshot for add-history/undo; keep local duplicate detection local and cheap after selection; report lookup failures with retry/cancel rather than assuming an empty playlist. Preserve single-item “Add again” and batch “Add all” / “Add only new” choices.
 - Add focused tests for one-destination membership lookup, reusing the before-snapshot, and failure/retry behaviour. Keep the change isolated from collection header, description, ambience, red accent, pins and folders.
 - After the implementation, run the exact-head Windows Portable ZIP workflow and record its result before proceeding to the header redesign.
 - PR #11 remains open/draft/unmerged; base `custom`; head `test/integrated-windows-build`. Do not alter `custom` or upstream.
+
+---
+
+## 20. Selected-destination playlist membership checks — Windows CI #283 in progress (2026-12-19)
+
+### Application commit
+- Commit: `93e9023e7ded3b383b851076f705764dea4f6ce0`, `perf(playlist): check membership only for selected destination`.
+- Removed the picker-open `LaunchedEffect` that fetched every account playlist's entries (up to three requests at once) and stored membership/failed/loading maps.
+- Account and local destinations are now sorted alphabetically. The picker no longer reads every local playlist's contents to rank and label duplicates; local duplicate detection runs only after the listener chooses that local playlist.
+- Selecting an account or local destination captures the current song selection and closes the picker immediately. Account membership lookup then runs for only the selected playlist in the background.
+- A membership request failure does not imply an empty playlist and does not add anything. A dedicated dialog explains the failed check and offers Retry or Cancel.
+- When duplicates are found, the pending confirmation retains the original destination snapshot. Choosing Add all or Add only new reuses that snapshot for the actual add and for playlist-history/undo verification; the same account playlist is not fetched a second time before adding.
+- Existing single-track Add again and batch Add all / Add only new semantics are preserved.
+- Added focused tests proving that the lookup calls only the selected browse ID once, preserves the before-snapshot and duplicate IDs, and propagates lookup failure rather than treating the playlist as empty.
+- The code is committed but is **not yet CI-validated**. No artifact or manual acceptance claim should be made until the exact-head Windows Portable ZIP workflow completes.
+
+### Windows CI #283 — in progress
+- Workflow: [Windows Portable ZIP #283](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50488371134), exact application SHA `93e9023e7ded3b383b851076f705764dea4f6ce0`.
+- At the latest check, setup and version validation were complete; the Windows desktop test step was running. No artifact had been uploaded at that time.
+- Wait for this exact-head Windows Portable ZIP workflow to finish. Inspect its logs for Kotlin/test failures before proceeding.
+
+### Next work after a green exact-head workflow
+- Collection header hierarchy: title, discreet playlist privacy line, separate type/year/track-count/duration metadata, stronger shared description treatment and creator/lead-artist identity row below the description, with actions aligned to the right responsively.
+- Then complete description typography and Apple Music Red accent/playing-row behavior, replace the obsolete curved ambience with the user's diffuse warm glow reference, and finish sidebar pinning and folders in the documented order.
+- Keep each implementation isolated in its own commit and Windows Portable ZIP cycle. Do not change PR base, merge PR #11, edit `custom`, or touch upstream.
