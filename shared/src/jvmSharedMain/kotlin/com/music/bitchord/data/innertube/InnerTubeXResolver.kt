@@ -206,11 +206,8 @@ object InnerTubeXResolver {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** What each minted URL was, so its fetch can be dressed and its refusal attributed. */
-    private val minted = ConcurrentHashMap<String, Extracted>()
-
-    /** Clients refused a track mid-playback, by videoId, and until when. */
-    private val excluded = ConcurrentHashMap<String, ConcurrentHashMap<String, Long>>()
+    /** The media URLs currently mapped to the exact client profile that minted them. */
+    private val streamRegistry = InnerTubeXStreamRegistry()
 
     /**
      * InnerTubeX picks one format per ask and has no bitrate ceiling of its own:
@@ -234,8 +231,7 @@ object InnerTubeXResolver {
         val gl = Innertube.currentRegion
         if (VisionOsClient.PROFILE_ID !in blocked) {
             VisionOsClient.resolveAudio(videoId, maxKbps, requireM4a, visitor, hl, gl)?.let { fast ->
-                if (minted.size >= MAX_REMEMBERED) minted.clear()
-                minted[fast.url] = fast
+                streamRegistry.remember(fast)
                 return fast
             }
         }
@@ -266,8 +262,7 @@ object InnerTubeXResolver {
             profileId = stream.profileId,
             headers = stream.headers,
         )
-        if (minted.size >= MAX_REMEMBERED) minted.clear()
-        minted[extracted.url] = extracted
+        streamRegistry.remember(extracted)
         return extracted
     }
 
@@ -339,7 +334,7 @@ object InnerTubeXResolver {
     }
 
     /** Headers the media fetch for [url] must carry, when InnerTubeX minted it. */
-    fun headersFor(url: String): Map<String, String>? = minted[url]?.headers
+    fun headersFor(url: String): Map<String, String>? = streamRegistry.headersFor(url)
 
     /**
      * Records that googlevideo refused [url] mid-playback.
@@ -347,8 +342,7 @@ object InnerTubeXResolver {
      * @return the videoId it was minted for, or null when InnerTubeX did not mint it.
      */
     fun onRefused(url: String): String? {
-        val refused = minted.remove(url) ?: return null
-        exclude(refused.videoId, refused.profileId)
+        val refused = streamRegistry.onRefused(url) ?: return null
         if (refused.profileId == VisionOsClient.PROFILE_ID) {
             VisionOsClient.clearCache(refused.videoId)
         } else {
@@ -360,31 +354,80 @@ object InnerTubeXResolver {
 
     fun exclude(videoId: String, profileId: String) {
         TrackLog.w(TAG, "InnerTubeX: $profileId refused $videoId; skipping it for this track", about = videoId)
-        excluded.getOrPut(videoId) { ConcurrentHashMap() }[profileId] = MonotonicClock.nowMs() + EXCLUDE_MS
+        streamRegistry.exclude(videoId, profileId)
     }
 
     fun onSessionChanged() {
-        excluded.clear()
-        minted.clear()
+        streamRegistry.clear()
         VisionOsClient.clearCache()
         // A new cookie or visitor means a new player config and PoToken binding,
         // but only re-warm eagerly if fallback extraction was already initialized.
         if (prefs != null && warmed.get()) warm(0)
     }
 
-    private fun excludedFor(videoId: String): Set<String> {
-        val entries = excluded[videoId] ?: return emptySet()
-        val now = MonotonicClock.nowMs()
-        entries.entries.removeAll { it.value <= now }
-        return entries.keys.toSet()
-    }
+    private fun excludedFor(videoId: String): Set<String> = streamRegistry.excludedFor(videoId)
 
     private const val PLAYER_CONFIG_URL =
         "https://raw.githubusercontent.com/ZemerTeam/zemer-cipher/master/library/src/main/assets/player_configs.json"
     private const val LOW_KBPS = 64
-    private const val EXCLUDE_MS = 10 * 60 * 1000L
-    private const val MAX_REMEMBERED = 64
     /** Off the cold-start path; the first tap on a track is rarely sooner. */
     private const val WARM_DELAY_MS = 2_000L
     private const val KEPT_PLAYERS = 3
+}
+
+
+/**
+ * Keeps the identity of each InnerTubeX-minted media URL so a late CDN refusal can exclude
+ * exactly the client profile that produced it, for this video only.
+ *
+ * This state is isolated from extraction/networking so the attribution and cooldown policy can
+ * be tested deterministically without calling YouTube or reflecting into the resolver singleton.
+ */
+internal data class InnerTubeXRefusedStream(
+    val videoId: String,
+    val profileId: String,
+)
+
+internal class InnerTubeXStreamRegistry(
+    private val nowMs: () -> Long = { MonotonicClock.nowMs() },
+    private val exclusionMs: Long = 10 * 60 * 1000L,
+    private val maxRemembered: Int = 64,
+) {
+    init {
+        require(exclusionMs > 0L)
+        require(maxRemembered > 0)
+    }
+
+    private val minted = ConcurrentHashMap<String, InnerTubeXResolver.Extracted>()
+    private val excluded = ConcurrentHashMap<String, ConcurrentHashMap<String, Long>>()
+
+    fun remember(extracted: InnerTubeXResolver.Extracted) {
+        if (minted.size >= maxRemembered) minted.clear()
+        minted[extracted.url] = extracted
+    }
+
+    fun headersFor(url: String): Map<String, String>? = minted[url]?.headers
+
+    fun onRefused(url: String): InnerTubeXRefusedStream? {
+        val refused = minted.remove(url) ?: return null
+        exclude(refused.videoId, refused.profileId)
+        return InnerTubeXRefusedStream(refused.videoId, refused.profileId)
+    }
+
+    fun exclude(videoId: String, profileId: String) {
+        excluded.getOrPut(videoId) { ConcurrentHashMap() }[profileId] = nowMs() + exclusionMs
+    }
+
+    fun excludedFor(videoId: String): Set<String> {
+        val entries = excluded[videoId] ?: return emptySet()
+        val now = nowMs()
+        entries.entries.removeAll { it.value <= now }
+        if (entries.isEmpty()) excluded.remove(videoId, entries)
+        return entries.keys.toSet()
+    }
+
+    fun clear() {
+        excluded.clear()
+        minted.clear()
+    }
 }
