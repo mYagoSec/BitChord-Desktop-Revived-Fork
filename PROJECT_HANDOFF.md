@@ -2491,3 +2491,29 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - Downloaded the GitHub Actions artifact wrapper and inspected the inner portable ZIP. The wrapper contains exactly one file, `BitChord-dev-test-windows-x64-portable.zip`. The inner ZIP is 279,936,420 bytes with SHA-256 `9ea0ba81b69e82c093a6ced719be6dba27ddbde6715f0f001a1e7b6e00b7351e`; it contains one `BitChord/` root, 384 entries, `BitChord/BitChord.exe` and `BitChord/.bitchord-portable`, with no MSI or Setup installer.
 - Artifact: `BitChord-Custom-Portable-dev-test`; ID `17323893298`; artifact wrapper size 279,936,618 bytes; wrapper SHA-256 `0732458e31e451175d1e16ed94e881240df0ff4edd4f2c85f4a001afd85deaf0`; expires `2026-12-26T18:33:50Z`. [Download from Actions artifacts](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50523061017/artifacts/17323893298).
 - No application source was pushed while #292 was running. The only intervening commit was a documentation-only `[skip ci]` correction to the handoff.
+
+## 30. Local audio-engine clock bridge — Windows Portable ZIP #293 queued (2026-12-19)
+
+### Application change
+- App commit: `6a06c3d5327e64b846a8a315c1d4389c82fa7802`, `fix(playback): sync local engine clock to stable playhead`.
+- Added `localPlaybackPositionUpdates`, which combines raw `engine.state` samples with the Phone Connect remote-active flag. It emits local samples only while the desktop owns playback; a transition back from remote immediately emits the latest local snapshot without waiting for another audio sample.
+- The production collector is owned by `DesktopPlaybackService` and its existing process-lifetime coroutine scope, not by a Compose screen. It is cancelled by the same service close lifecycle as the rest of its background work.
+- `DesktopPlaybackState.reportTo(PlaybackPosition)` carries the audio-thread timestamp, current position, playing state, seek identity and advancing predicate. Advancing is false while paused, loading or awaiting audio after a seek/decoder underrun.
+- Remote clock ownership stays in the existing Phone Connect UI effect. The local collector suppresses local emissions while remote playback is active, and re-seeds the stable clock from the current local engine snapshot as soon as that flag becomes false.
+- Added four focused tests for timestamp/seek preservation, paused/loading/underrun advancement, remote ownership precedence and immediate local resumption using the latest snapshot.
+
+### Static preflight
+- Only `DesktopPlaybackService.kt`, new `DesktopPlaybackPositionSync.kt` and new `DesktopPlaybackPositionSyncTest.kt` changed.
+- No Compose root reads the changing playhead; only the stable `PlaybackPosition` object is updated by the service collector.
+- No queue logic, engine/audio output, remote protocol, playback transport, appearance or settings are changed.
+
+### Validation — exact-head Windows Portable ZIP #293 queued
+- Workflow: [Windows Portable ZIP #293](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50525124823), run ID `50525124823`; exact application SHA `6a06c3d5327e64b846a8a315c1d4389c82fa7802`.
+- The queued workflow is the required Windows desktop test + build + Automix packaging + portable ZIP + real update-helper cycle. No pass or artifact is claimed yet.
+- Do not push further application code until #293 finishes and its result/artifact is inspected. If compilation or a test fails, inspect the first actual diagnostic and make the smallest correction in a new exact-head run.
+
+### Next visual slice after #293 passes
+- Playlist rows only, Apple Music Red mode only: tint the exact current entry title `#FA243C` and replace its left-side track number with a small three-bar equalizer marker. All other rows keep their number; Current accent mode preserves the existing appearance.
+- Animate bars only for the exact current playlist entry when the corrected `PlaybackPosition.advancing` is true. Pause/loading/awaitingAudio and Reduce animation render static bars; no animation state/transition should be created for the static branch.
+- Broader collection action/icon red coverage remains a separate pass. Sidebar playlist pins/folders remain later work.
+- PR #11 remains open/draft/unmerged, base `custom`, development branch `test/integrated-windows-build`. Do not edit `custom`, merge PR #11 or touch upstream.
