@@ -2884,3 +2884,13 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 ### Next validation
 - Re-run the full Windows Portable ZIP workflow against the exact new application commit. The failed #306 is diagnostic only and must not be treated as a green build or usable ZIP.
 - After a green exact-head run, retain the real extended Windows listening check as the only way to establish whether audible stalls have reached zero.
+
+
+## 46. Exact Windows Portable ZIP #307 — corrective commit under validation (2026-12-19)
+
+- Corrective application/test commit: `0a34e54d23f0d1c5b3c2aace44a1c8285e52e817`, `fix(playback): stabilize proactive recovery regression test`.
+- Windows Portable ZIP [#307](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50552666638), run ID `50552666638`, validates that exact SHA. Job ID: `155985033570`.
+- At this handoff snapshot the run is `in_progress`; the Windows desktop tests step is `in_progress`. Setup, checkout, JDK, Gradle cache and version validation completed successfully. Build, Automix verification, packaging, updater check and artifact upload are pending. No artifact exists yet.
+- #307 includes only the focused deterministic test setup and the shutdown queue cleanup described in section 45. Do not stack another application change while this exact-head run is active.
+- After completion, inspect the full job log and every step, then artifact metadata. If tests fail, diagnose the exact test/assertion before editing; if all stages pass, record the ZIP artifact and its digest.
+- Branch remains `test/integrated-windows-build`; PR #11 remains open/draft/unmerged and targets `custom`. Do not modify `custom` or upstream.
