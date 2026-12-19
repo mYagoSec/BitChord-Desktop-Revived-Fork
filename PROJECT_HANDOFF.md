@@ -2566,11 +2566,9 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - Downloaded and inspected the uploaded wrapper. It contains exactly one inner file, `BitChord-dev-test-windows-x64-portable.zip`. The inner ZIP is 279,958,288 bytes, SHA-256 `f700f687e8e954faa42c96639b90c492193eb753a0a92cd5cb60c174cf3e8251`, with 384 entries under one `BitChord/` root. `BitChord/BitChord.exe` and `BitChord/.bitchord-portable` are present; no MSI or Setup installer is included.
 - This validates compile, tests, packaging and updater behavior. Manually checking the red playlist title/equalizer, Reduce animation and pause/buffer states in the user's Windows session remains a user-side visual acceptance check.
 
-### Post-commit review notes for the next small polish pass
-- The current red-mode row calls `nowPlayingState.isActivelyAdvancing` even when Reduce animation is enabled. The static Canvas correctly has no transition, but the active row still subscribes to the mutable playhead and can recompose on every clock sample. Add a short-circuit for `!LocalDesktopReduceAnimation.current` before reading the advancement state.
-- The Appearance setting still describes the accent as applying only to the primary Play button. Update both the title/summary and control subtitle so it also discloses the current playlist-row title/equalizer effect.
-- The Canvas equalizer currently has no semantics label; give it an accessible description that preserves the row's track number (for example, “Now playing, track N”) while visually replacing that number.
-- Keep these changes out of #295 while its exact-head validation is active. They are a separate follow-up polish commit and CI cycle, not a reason to change the running build.
+### Follow-up review findings
+- The three small polish items identified after #295 are implemented separately in section 33: do not read the active playhead in Reduce animation mode; accurately describe the full accent preference scope; expose the replaced track number in the equalizer's accessible name.
+- The indicator's visual design and animation policy are otherwise unchanged by the polish cycle.
 
 ### Next separate scope after #295 passes
 - Broader Apple Music Red collection action/icon coverage: review only semantically relevant collection controls such as Shuffle and applicable interactive details, retaining their hierarchy and keeping destructive/error states semantically distinct. Do not recolour every icon or surface.
@@ -2581,3 +2579,31 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - Collection header primary actions are authored in `DesktopApp.kt`. The prominent row uses `DesktopCircleButton` for Shuffle and Download, `DesktopPlayPill` for Play, and separate controls for reorder, sorting, artwork edit, search and More. `DesktopCircleButton` lives in `DesktopSharedPages.kt` and currently hardcodes `DesktopForeground` for its icon tint. The next Red action slice should add an optional tint with the existing foreground as default, then pass `DESKTOP_APPLE_MUSIC_RED` only to the collection-header Shuffle and Download buttons in Red mode. Keep search, artwork-edit, More and all shared usages unchanged in this first slice; destructive/error actions must remain semantic.
 - Sidebar pin support is incomplete and its current persistence is unsafe for multiple accounts: `DesktopAppUiHost` stores bare playlist IDs in the global newline preference `pinned_playlists`; `DesktopSidebar` receives neither pin state nor account ID, and its remote/local lists are flat. `DesktopSidebarItem` also has no pin affordance. The existing overflow-menu action toggles the same bare browse ID and should be adapted rather than duplicated.
 - The new organization model must distinguish `Remote(accountId, browseId)` from `Local(localPlaylistId)`, preserve ordering, and leave missing remote entries recoverable. Existing legacy bare IDs do not encode an owner, so migration must preserve them as unassigned/recoverable instead of silently attaching them to whichever account happens to be active or exposing them across accounts. First complete the pin group/icon for the sidebar in its own cycle; folders, folder pages and drag/context-menu membership moves remain a later independent implementation.
+
+
+## 33. Accessible equalizer and Reduce animation subscription polish — Windows Portable ZIP #296 in progress (2026-12-19)
+
+### Application change
+- Application commit: `db91609db5979575094c7724018566bcb4a42579`, `fix(playlist): polish accessible now-playing indicator`.
+- Captures the Reduce animation preference once at row scope and short-circuits the advancing-clock read when it is enabled. In reduced-motion mode the current playlist row no longer subscribes to `PlaybackPosition.advancing` or recompose on its playhead samples; the existing static bars remain visible.
+- The three-bar Canvas now exposes an accessible description containing the track number it visually replaces. The label comes from DesktopStrings and has English and Portuguese desktop catalogue entries.
+- Renames the appearance preference from the misleading `Primary Play button` label to `Accent style`. Its title/summary and control subtitle now explain both the primary Play color and the active playlist row highlight.
+- Added a focused test that the accessible label retains the replaced track number.
+- The app commit changes exactly six files: `DesktopApp.kt`, `DesktopPlaylistNowPlayingIndicator.kt`, `DesktopSettingsScreen.kt`, `DesktopPlaylistNowPlayingIndicatorTest.kt`, `strings/desktop-en.xml` and `strings/desktop-pt.xml`.
+
+### Static preflight
+- Source checks confirm the mutable advancement read is guarded by `!reduceAnimation`, while still requiring playlist type, exact current entry and Apple Music Red.
+- Both static and animated Canvas branches apply the accessible content description; only the animated composable owns the infinite transition.
+- English and Portuguese formatting keys retain the track number placeholder; the test checks that the resulting label includes the exact current row number.
+- This is a presentation/accessibility/settings wording correction only. It does not change playback state, queue behavior, track identity, animation timing, persistence keys or the Red token.
+
+### Validation — exact-head Windows Portable ZIP #296 queued
+- Workflow: [Windows Portable ZIP #296](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50528853018), run ID `50528853018`; exact tested application SHA `db91609db5979575094c7724018566bcb4a42579`.
+- Setup, checkout, JDK 21, Gradle cache, local.properties and version validation have passed. The Windows desktop tests are running; the portable build, Automix, ZIP, updater exercise and upload remain pending.
+- No pass or artifact is claimed yet. Do not push application code while #296 runs. If it fails, inspect the first actual compiler/test diagnostic and make only the minimal correction.
+
+### Next implementation order after #296 passes
+1. Apple Music Red collection-header actions: add an optional icon tint to `DesktopCircleButton` while keeping the default foreground unchanged, and use the red token only for the collection-header Shuffle and Download buttons in Red mode. Keep Search, artwork edit, More and other shared usages neutral in this first pass.
+2. Complete sidebar pin support with typed account-scoped remote identities and distinct local-playlist identities; keep existing unscoped legacy pins recoverable/unassigned instead of silently assigning them to the active account.
+3. Add persistent playlist folders only after the pin group/icon and pinned ordering are independently validated.
+- PR #11 remains open/draft/unmerged, base `custom`, development branch `test/integrated-windows-build`. Do not alter `custom`, merge the PR or touch upstream.
