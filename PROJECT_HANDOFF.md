@@ -2791,3 +2791,34 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - Wide-header layout now places the description immediately after title/metadata with a controlled 10dp gap, rather than vertically distributing the upper and lower blocks with `SpaceBetween`. Release description uses the stable saturated `DESKTOP_APPLE_MUSIC_RED` token and keeps 16sp/24sp Bold typography.
 - `DesktopCollectionAmbienceTest` now verifies the exact measured header boundary (no added extension), scroll restoration and compact fallback. CI is still required; visual acceptance remains pending.
 - **Do not stack another application change during #305.** After it completes, inspect the exact logs/artifact. If it fails, fix only the reported issue. Once this header cycle is green, continue with sidebar right-click Pin/Unpin + drag order, then a separate persistent folder model/UI cycle, then pinned/folder grouping in the Add to playlist picker, following Section 39. Do not ask the user to test an interim package if it is already clear the next agreed cycle will supersede it.
+
+## 41. Windows Portable ZIP #305 passed; playback continuity follow-up — prepare recovery decoder before the refused range is consumed (2026-12-19)
+
+### Previous visual-cycle validation is complete
+- Exact-head workflow [#305](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50542807924) completed with **success** for application SHA `0ef4f292c80075d7047dd4768c422af0e6df6966`.
+- All 16 stages passed: Windows desktop tests, portable application build, Automix native runtime/on-demand model checks, ZIP packaging, real in-place updater validation, artifact upload and cleanup.
+- Artifact `BitChord-Custom-Portable-dev-test`, ID `17332520707`, 280,006,748 bytes; SHA-256 `9063e190500700a0dd26a9273361cd878ba2382a069845de1b1f1c9278c67df1`; expires `2026-12-26T21:49:25Z`. This is the validation record for the header-only ambience and description correction, not yet a final user-accepted visual build.
+
+### New listening feedback
+- The user reports that music still stalled once during an extended listening session, for only a few seconds. Frequency and duration are improved but not accepted; the explicit target is zero audible stalls.
+- Keep this separate from click-to-first-audio latency, which the user previously reported as much improved. Do not regress the fast start, quality, bitrate, codec, sample rate, output engine or normal transport controls.
+
+### Exact gap found in the existing proactive CDN recovery
+- The desktop range reader already prefetches the next byte range and calls `StreamResolver.onDesktopPlaybackRefused` when a prefetched Googlevideo range receives a definitive 403/404/410, while the current decoded range is still playable.
+- That shared callback only primes the replacement stream URL into the resolver's recent cache. The desktop engine does not begin opening a replacement decoder until its ordinary `requestDecoderRecovery` path observes the current decoder stop producing PCM.
+- Therefore the implementation saves the source-resolution round trip, but still leaves FFmpeg open/probe, decode-ahead startup and first replacement PCM on the post-failure critical path. This is a concrete remaining pause window, not merely a speculative timeout hypothesis.
+- The current engine's 8-second decode-ahead queue and existing `awaitBuffered` path provide the basis to prepare an alternate decoder off the audio thread while the current range remains audible. Preparation must never replace the current deck early: retain the current audio until the original stream actually fails, then install the already-primed alternate at the heard playhead. If preparation is late or fails, keep the existing bounded recovery path as fallback.
+
+### New isolated implementation cycle
+1. Forward a per-decoder late-refusal callback through `DesktopAudioDecoder` → `DesktopWindowedAvio` → `DesktopRangeStream`. Preserve the existing shared resolver refusal handling, and separately notify the owning desktop engine without logging the media URL or account data.
+2. Have the audio thread validate the refused video against its current YouTube deck and start a background re-resolution/open/prime task. Keep all network, FFmpeg and `awaitBuffered` work off the audio thread; deduplicate one preparation per active deck and cancel/close stale work on track change/release.
+3. Store the alternate deck only after real PCM is buffered. Do not alter what is currently heard until the original decoder fails. At failure, re-seek/re-prime the prepared decoder to the latest heard playhead before switching; preserve queue identity, selected track, playback state and pending source-upgrade ownership.
+4. If the proactive deck is unavailable, fails to open, or cannot be primed, fall back to the existing normal recovery path. Handle races between proactive completion and ordinary decoder watchdog recovery without double installation or leaking FFmpeg resources.
+5. Add deterministic tests proving that a future-range 403 causes alternate resolution and PCM priming while the original deck is still audibly advancing; when the refused range is consumed, the warmed deck resumes near the live playhead. Retain the existing under-3-second PCM write-gap regression and add exact preparation/race/cleanup coverage where reliable.
+6. Commit this as one playback-continuity change, then run exact-head Windows Portable ZIP CI. Do not stack another application change until all test/build/package/updater/artifact stages finish. CI and local test success do not equal proof of zero audible stalls on the user's PC; the next real listening check must still be reported as unverified until completed.
+
+### Current guardrails
+- Preserve the existing VISIONOS fast-start policy, per-playback diagnostics, prefetch refusal deduplication, 12-second InnerTubeX client-walk budget, current 512 KiB range windows and 8-second decode-ahead design unless the new evidence proves a narrowly scoped change is necessary.
+- No speculative timeout increase/decrease, lower quality tier, preemptive sample-rate conversion, or output-device change.
+- PR #11 remains open/draft/unmerged, base `custom`. Development remains on `test/integrated-windows-build`; do not alter `custom`, merge the PR or touch upstream.
+
