@@ -27,7 +27,7 @@ class DesktopPlaybackDiagnosticsTest {
     }
 
     @Test
-    fun `prefetched PCM readiness is separate from click-relative decoder stages`() {
+    fun `prefetched PCM readiness is measured at deck promotion, separately from click-relative stages`() {
         val binding = DesktopPlaybackDiagnosticsBinding()
         binding.mark("input")
         binding.mark("probe")
@@ -37,9 +37,9 @@ class DesktopPlaybackDiagnosticsTest {
         val trace = DesktopPlaybackTrace(8, System.nanoTime())
         binding.attach(trace)
 
-        assertTrue(trace.snapshotPrefetchedPcmAgeMs() != null)
+        assertTrue(trace.snapshotPrefetchedPcmAgeAtPromotionMs() != null)
         assertEquals(emptySet(), trace.snapshotStages(),
-            "pre-click decoder stages must not appear in click-relative timings")
+            "pre-promotion decoder stages must not appear in click-relative timings")
 
         // Subsequent PCM after promotion belongs to the live click trace.
         binding.mark("pcm")

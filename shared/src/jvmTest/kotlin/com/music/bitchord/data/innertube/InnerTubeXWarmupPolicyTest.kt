@@ -12,7 +12,8 @@ class InnerTubeXWarmupPolicyTest {
 
         assertTrue(policy.scheduleAfterStartup())
         assertFalse(policy.scheduleAfterStartup())
-        policy.markStarted()
+        val generation = policy.nextGeneration()
+        assertTrue(policy.markStarted(generation))
         assertFalse(policy.ensureImmediate())
     }
 
@@ -23,7 +24,23 @@ class InnerTubeXWarmupPolicyTest {
 
         assertTrue(policy.ensureImmediate())
         assertFalse(policy.ensureImmediate())
-        policy.markStarted()
+        val generation = policy.nextGeneration()
+        assertTrue(policy.markStarted(generation))
+        assertFalse(policy.ensureImmediate())
+    }
+
+    @Test
+    fun `a superseded cancelled warmup generation cannot mark a newer job started`() {
+        val policy = InnerTubeXWarmupPolicy()
+        assertTrue(policy.scheduleAfterStartup())
+
+        val staleGeneration = policy.nextGeneration()
+        val currentGeneration = policy.nextGeneration()
+
+        assertFalse(policy.markStarted(staleGeneration))
+        assertTrue(policy.isCurrentGeneration(currentGeneration))
+        assertTrue(policy.markStarted(currentGeneration))
+        assertFalse(policy.isCurrentGeneration(staleGeneration))
         assertFalse(policy.ensureImmediate())
     }
 
@@ -49,7 +66,8 @@ class InnerTubeXWarmupPolicyTest {
         val policy = InnerTubeXWarmupPolicy()
         assertFalse(policy.restartAfterSessionChange())
         assertTrue(policy.scheduleAfterStartup())
-        policy.markStarted()
+        val generation = policy.nextGeneration()
+        assertTrue(policy.markStarted(generation))
 
         assertTrue(policy.restartAfterSessionChange())
         assertFalse(policy.ensureImmediate())

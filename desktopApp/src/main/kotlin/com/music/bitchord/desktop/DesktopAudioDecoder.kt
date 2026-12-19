@@ -196,12 +196,12 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
         }
         if (status < 0) rangeSource?.failure?.let { throw it }
         check(status >= 0) { "could not open stream (${describe(status)})" }
-        diagnosticsBinding?.mark("input")
+        this.diagnosticsBinding?.mark("input")
         format = opened
         val infoStatus = avformat_find_stream_info(opened, null as AVDictionary?)
         rangeSource?.failure?.let { throw it }
         check(infoStatus >= 0) { "no stream info" }
-        diagnosticsBinding?.mark("probe")
+        this.diagnosticsBinding?.mark("probe")
 
         streamIndex = bestRendition(opened)
             ?: av_find_best_stream(opened, AVMEDIA_TYPE_AUDIO, -1, -1, null as org.bytedeco.ffmpeg.avcodec.AVCodec?, 0)
@@ -229,7 +229,7 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
         // pre-skip, an MP3's encoder delay), which the seek trim in [convert] reads.
         context.pkt_timebase(timeBase)
         check(avcodec_open2(context, decoder, null as AVDictionary?) >= 0) { "decoder refused to open" }
-        diagnosticsBinding?.mark("open")
+        this.diagnosticsBinding?.mark("open")
         codec = context
 
         durationUs = when {

@@ -9,6 +9,7 @@ package com.music.bitchord.data.innertube
 internal class InnerTubeXWarmupPolicy {
     private var scheduled = false
     private var delayed = false
+    private var generation = 0L
 
     @Synchronized
     fun scheduleAfterStartup(): Boolean {
@@ -29,9 +30,20 @@ internal class InnerTubeXWarmupPolicy {
         return true
     }
 
+    /** A fresh identity for every delayed, promoted or session-restarted warm-up job. */
     @Synchronized
-    fun markStarted() {
+    fun nextGeneration(): Long = ++generation
+
+    @Synchronized
+    fun isCurrentGeneration(expectedGeneration: Long): Boolean =
+        expectedGeneration == generation
+
+    /** A stale/cancelled job cannot mark a newer warm-up as started. */
+    @Synchronized
+    fun markStarted(expectedGeneration: Long): Boolean {
+        if (expectedGeneration != generation) return false
         delayed = false
+        return true
     }
 
     @Synchronized

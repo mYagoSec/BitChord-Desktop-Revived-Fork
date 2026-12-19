@@ -30,7 +30,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -130,15 +132,32 @@ object InnerTubeXResolver {
     /** Must be called with [warmupLock] held. */
     private fun scheduleWarmLocked(delayMs: Long) {
         warmup?.cancel()
+        val generation = warmupPolicy.nextGeneration()
         warmup = scope.launch {
             delay(delayMs)
-            synchronized(warmupLock) { warmupPolicy.markStarted() }
+            val thisJob = currentCoroutineContext()[Job] ?: return@launch
+            val mayStart = synchronized(warmupLock) {
+                warmup === thisJob && warmupPolicy.markStarted(generation)
+            }
+            if (!mayStart) return@launch
             val start = MonotonicClock.nowMs()
             runCatching {
                 configurePlayerCache()
+                currentCoroutineContext().ensureActive()
+                val stillCurrent = synchronized(warmupLock) {
+                    warmup === thisJob && warmupPolicy.isCurrentGeneration(generation)
+                }
+                if (!stillCurrent) throw CancellationException("InnerTubeX warm-up was superseded")
                 innerTube.cookie = Innertube.cookie
                 innerTube.visitorData = Innertube.ensureVisitorData()
                 innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
+                currentCoroutineContext().ensureActive()
+                val stillCurrentBeforePrewarm = synchronized(warmupLock) {
+                    warmup === thisJob && warmupPolicy.isCurrentGeneration(generation)
+                }
+                if (!stillCurrentBeforePrewarm) {
+                    throw CancellationException("InnerTubeX warm-up was superseded")
+                }
                 extractor.prewarm()
             }.onFailure { if (it is CancellationException) throw it }
                 .onFailure { TrackLog.w(TAG, "InnerTubeX warm-up failed: ${it.message}") }
