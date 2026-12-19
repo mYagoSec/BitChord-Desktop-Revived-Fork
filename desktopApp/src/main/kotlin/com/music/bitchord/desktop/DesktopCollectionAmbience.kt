@@ -14,19 +14,15 @@ internal fun collectionAmbienceColor(
     background: Color,
 ): Color {
     val candidates = artworkColors.filter { color ->
-        val chroma = maxOf(color.red, color.green, color.blue) -
-            minOf(color.red, color.green, color.blue)
-        chroma >= MIN_AMBIENCE_CHROMA &&
+        colorChroma(color) >= MIN_AMBIENCE_CHROMA &&
+            warmOrangeAffinity(color) >= MIN_WARM_ORANGE_AFFINITY &&
             collectionAmbienceContrastRatio(color, background) >= MIN_AMBIENCE_CONTRAST
     }
-    val selected = candidates.maxByOrNull { color ->
+    return candidates.maxByOrNull { color ->
         collectionAmbienceContrastRatio(color, background) *
+            warmOrangeAffinity(color) *
             (0.8f + colorChroma(color))
-    }
-    if (selected != null) return selected
-
-    val opposite = if (background.luminance() < 0.5f) Color.White else Color.Black
-    return lerp(fallback, opposite, FALLBACK_LIFT_FRACTION)
+    } ?: fallback
 }
 
 internal fun collectionAmbienceContrastRatio(foreground: Color, background: Color): Float {
@@ -35,34 +31,33 @@ internal fun collectionAmbienceContrastRatio(foreground: Color, background: Colo
     return (maxOf(first, second) + 0.05f) / (minOf(first, second) + 0.05f)
 }
 
-/** The curved edge is a shallow arch, slightly higher at the centre than at its sides. */
-internal fun collectionAmbienceArcEdgeY(xFraction: Float): Float {
-    val x = xFraction.coerceIn(0f, 1f)
-    val arch = 4f * x * (1f - x)
-    return AMBIENCE_EDGE_Y - AMBIENCE_ARCH_RISE * arch
-}
-
 /**
- * Converts the live on-screen description position into a stable header-local mask height.
- * The overlay itself moves upward by the list scroll offset, so that offset is added back here.
+ * Gives the glow a stable extent through the full collection header and a soft overlap into
+ * the first tracks. The overlay moves with the LazyColumn, so restore the current scroll offset.
  */
-internal fun collectionAmbienceMaskHeightPx(
-    descriptionTopInPagePx: Float?,
+internal fun collectionAmbienceExtentPx(
+    headerBottomInPagePx: Float?,
     scrollOffsetPx: Int,
-    gapPx: Float,
+    fadeExtensionPx: Float,
     fallbackHeightPx: Float,
 ): Float {
-    if (descriptionTopInPagePx == null || !descriptionTopInPagePx.isFinite()) {
+    if (headerBottomInPagePx == null || !headerBottomInPagePx.isFinite()) {
         return fallbackHeightPx.coerceAtLeast(1f)
     }
-    return (descriptionTopInPagePx + scrollOffsetPx - gapPx).coerceAtLeast(1f)
+    return (headerBottomInPagePx + scrollOffsetPx + fadeExtensionPx).coerceAtLeast(1f)
+}
+
+private fun warmOrangeAffinity(color: Color): Float {
+    val warmth = (color.red - color.blue).coerceIn(0f, 1f)
+    val expectedGreen = color.red * ORANGE_GREEN_RATIO
+    val orangeHueAffinity = (1f - kotlin.math.abs(color.green - expectedGreen)).coerceIn(0f, 1f)
+    return warmth * orangeHueAffinity
 }
 
 private fun colorChroma(color: Color): Float =
     maxOf(color.red, color.green, color.blue) - minOf(color.red, color.green, color.blue)
 
 private const val MIN_AMBIENCE_CHROMA = 0.12f
-private const val MIN_AMBIENCE_CONTRAST = 1.30f
-private const val FALLBACK_LIFT_FRACTION = 0.28f
-private const val AMBIENCE_EDGE_Y = 0.95f
-private const val AMBIENCE_ARCH_RISE = 0.065f
+private const val MIN_AMBIENCE_CONTRAST = 1.18f
+private const val MIN_WARM_ORANGE_AFFINITY = 0.46f
+private const val ORANGE_GREEN_RATIO = 0.42f

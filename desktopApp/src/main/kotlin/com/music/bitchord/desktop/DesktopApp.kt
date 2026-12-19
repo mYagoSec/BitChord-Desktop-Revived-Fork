@@ -11962,8 +11962,8 @@ private fun DesktopCollectionPage(
     val ambienceDensity = LocalDensity.current
     var collectionPageTopPx by remember(collection.browseId) { mutableStateOf(0f) }
     var collectionAmbienceEndPx by remember(collection.browseId) { mutableStateOf(0f) }
-    val collectionAmbienceGapPx = with(ambienceDensity) { 12.dp.toPx() }
-    val collectionAmbienceFallbackHeightPx = with(ambienceDensity) { 200.dp.toPx() }
+    val collectionAmbienceFadeExtensionPx = with(ambienceDensity) { 112.dp.toPx() }
+    val collectionAmbienceFallbackHeightPx = with(ambienceDensity) { 420.dp.toPx() }
     val collectionAmbienceHeightPx = collectionAmbienceEndPx.takeIf { it > 0f }
         ?: collectionAmbienceFallbackHeightPx
     val scrollbarTrackWidthPx = with(LocalDensity.current) { 18.dp.toPx() }
@@ -12024,8 +12024,8 @@ private fun DesktopCollectionPage(
                         .fillMaxWidth()
                         .height(with(ambienceDensity) { collectionAmbienceHeightPx.toDp() })
                         .graphicsLayer {
-                            // Start at the content's true top edge and follow the header's
-                            // scroll position; the top gradient itself fades in softly.
+                            // Follow the collection header while it scrolls; hide the wash once
+                            // the header has left the first LazyColumn item.
                             translationY = playlistHeaderWashTranslationY(collectionListState.firstVisibleItemScrollOffset)
                             alpha = if (
                                 shouldShowCollectionHeaderWash(
@@ -12034,73 +12034,53 @@ private fun DesktopCollectionPage(
                                     firstVisibleItemIndex = collectionListState.firstVisibleItemIndex,
                                 )
                             ) 1f else 0f
-                            // Mask both ambience layers together so neither can end in a visible band.
-                            compositingStrategy = CompositingStrategy.Offscreen
                         }
                         .drawWithContent {
-                            // Draw both ambience layers in the same offscreen surface, then
-                            // mask their combined result so the bottom fade cannot be bypassed.
+                            // A broad vertical wash establishes the warm ambient field without
+                            // creating a horizontal band or a geometric lower edge.
                             drawRect(
                                 Brush.verticalGradient(
                                     colorStops = arrayOf(
-                                        0f to animatedGlowColor.copy(alpha = 0.10f),
-                                        0.08f to animatedGlowColor.copy(alpha = 0.17f),
-                                        0.24f to animatedGlowColor.copy(alpha = 0.23f),
-                                        0.48f to animatedGlowColor.copy(alpha = 0.22f),
-                                        0.72f to animatedGlowColor.copy(alpha = 0.14f),
-                                        0.90f to animatedGlowColor.copy(alpha = 0.04f),
+                                        0f to animatedGlowColor.copy(alpha = 0.035f),
+                                        0.12f to animatedGlowColor.copy(alpha = 0.095f),
+                                        0.34f to animatedGlowColor.copy(alpha = 0.16f),
+                                        0.56f to animatedGlowColor.copy(alpha = 0.145f),
+                                        0.74f to animatedGlowColor.copy(alpha = 0.095f),
+                                        0.88f to animatedGlowColor.copy(alpha = 0.038f),
                                         1f to Color.Transparent,
                                     ),
                                     startY = 0f,
                                     endY = size.height,
                                 ),
                             )
+                            // Main glow sits behind the artwork/title area and spreads broadly
+                            // into the description instead of terminating above it.
                             drawRect(
                                 Brush.radialGradient(
                                     colorStops = arrayOf(
-                                        0f to animatedGlowColor.copy(alpha = 0.26f),
-                                        0.30f to animatedGlowColor.copy(alpha = 0.18f),
-                                        0.62f to animatedGlowColor.copy(alpha = 0.10f),
-                                        0.88f to animatedGlowColor.copy(alpha = 0.03f),
+                                        0f to animatedGlowColor.copy(alpha = 0.20f),
+                                        0.34f to animatedGlowColor.copy(alpha = 0.16f),
+                                        0.68f to animatedGlowColor.copy(alpha = 0.075f),
                                         1f to Color.Transparent,
                                     ),
-                                    center = Offset(size.width * 0.38f, size.height * 0.18f),
-                                    radius = size.width * 0.98f,
+                                    center = Offset(size.width * 0.36f, size.height * 0.22f),
+                                    radius = size.width * 0.92f,
+                                ),
+                            )
+                            // A second, weaker source keeps the right-hand title and copy from
+                            // looking detached when the artwork is aligned to the left.
+                            drawRect(
+                                Brush.radialGradient(
+                                    colorStops = arrayOf(
+                                        0f to animatedGlowColor.copy(alpha = 0.105f),
+                                        0.42f to animatedGlowColor.copy(alpha = 0.065f),
+                                        1f to Color.Transparent,
+                                    ),
+                                    center = Offset(size.width * 0.80f, size.height * 0.18f),
+                                    radius = size.width * 0.72f,
                                 ),
                             )
                             drawContent()
-                            // A shallow arch replaces the old straight horizontal fade.
-                            // The measured overlay height stops the wash before the description;
-                            // this path softens that endpoint without drawing a visible divider.
-                            val ambienceMask = Path().apply {
-                                moveTo(0f, 0f)
-                                lineTo(size.width, 0f)
-                                for (step in 48 downTo 0) {
-                                    val x = step / 48f
-                                    lineTo(
-                                        size.width * x,
-                                        size.height * collectionAmbienceArcEdgeY(x),
-                                    )
-                                }
-                                close()
-                            }
-                            drawPath(
-                                path = ambienceMask,
-                                brush = Brush.verticalGradient(
-                                    colorStops = arrayOf(
-                                        0f to Color.White,
-                                        0.62f to Color.White,
-                                        0.74f to Color.White.copy(alpha = 0.96f),
-                                        0.82f to Color.White.copy(alpha = 0.80f),
-                                        0.90f to Color.White.copy(alpha = 0.42f),
-                                        0.98f to Color.White.copy(alpha = 0.08f),
-                                        1f to Color.Transparent,
-                                    ),
-                                    startY = 0f,
-                                    endY = size.height,
-                                ),
-                                blendMode = BlendMode.DstIn,
-                            )
                         },
                 )
             }
@@ -12169,11 +12149,25 @@ private fun DesktopCollectionPage(
                 val compactCollectionHeader =
                     collection.type == BrowseType.PLAYLIST || collection.type == BrowseType.ALBUM
                 BoxWithConstraints(
-                    Modifier.fillMaxWidth().padding(
-                        start = 0.dp,
-                        top = if (compactCollectionHeader) 4.dp else 0.dp,
-                        bottom = if (compactCollectionHeader) 24.dp else 36.dp,
-                    ),
+                    Modifier
+                        .fillMaxWidth()
+                        .onGloballyPositioned { coordinates ->
+                            if (isReleaseCollection) {
+                                val headerBottomInPagePx =
+                                    coordinates.positionInRoot().y + coordinates.size.height - collectionPageTopPx
+                                collectionAmbienceEndPx = collectionAmbienceExtentPx(
+                                    headerBottomInPagePx = headerBottomInPagePx,
+                                    scrollOffsetPx = collectionListState.firstVisibleItemScrollOffset,
+                                    fadeExtensionPx = collectionAmbienceFadeExtensionPx,
+                                    fallbackHeightPx = collectionAmbienceFallbackHeightPx,
+                                )
+                            }
+                        }
+                        .padding(
+                            start = 0.dp,
+                            top = if (compactCollectionHeader) 4.dp else 0.dp,
+                            bottom = if (compactCollectionHeader) 24.dp else 36.dp,
+                        ),
                 ) {
                     // Keep web-inspired proportions readable without assuming a screenshot scale.
                     // Move the actions below the header at narrow window widths.
@@ -12472,18 +12466,6 @@ private fun DesktopCollectionPage(
                     val blurb: @Composable () -> Unit = {
                         if (description != null) {
                             Column(
-                                modifier = Modifier.onGloballyPositioned { coordinates ->
-                                    if (isReleaseCollection) {
-                                        val descriptionTopPx =
-                                            coordinates.positionInRoot().y - collectionPageTopPx
-                                        collectionAmbienceEndPx = collectionAmbienceMaskHeightPx(
-                                            descriptionTopInPagePx = descriptionTopPx,
-                                            scrollOffsetPx = collectionListState.firstVisibleItemScrollOffset,
-                                            gapPx = collectionAmbienceGapPx,
-                                            fallbackHeightPx = collectionAmbienceFallbackHeightPx,
-                                        )
-                                    }
-                                },
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 Text(

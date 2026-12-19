@@ -2319,3 +2319,28 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 ### Next work
 - After this exact-head CI passes, replace the old curved ambience with the user's diffuse warm orange/terracotta glow reference (no visible arch, band or divider).
 - Then implement the Apple Music Red accent mode and currently-playing row indicator, followed by complete playlist pinning and persistent folders in the sidebar.
+
+
+## 23. Diffuse warm collection ambience — Windows CI pending (2026-12-19)
+
+### Reference and desired behavior
+- The uploaded glossy player reference shows a broad, diffuse orange/terracotta glow originating around the album artwork and spreading behind the title, description and creator/action area.
+- The old shallow curved arch and its DstIn path mask are obsolete and are removed. There must be no visible arch, horizontal band, hard endpoint or graphic divider.
+- The glow is limited to playlist/album collection headers. It remains behind the header, then fades softly into the first song rows; it must not tint track surfaces, the sidebar, bottom player or unrelated pages.
+- Keep the existing persisted playlist-header ambience toggle and hide the wash once the release header has scrolled away.
+- Artwork palette selection now prefers saturated warm orange/terracotta swatches. Cool/neutral/low-contrast artwork uses a stable warm fallback rather than producing blue/purple light or a nearly invisible wash.
+- The vertical layer and two broad radial sources are low-opacity and overlap softly. The measured extent follows the full header (including description and identity/actions), plus a 112 dp fade tail; it no longer ends above the description.
+
+### Application change
+- Current cycle changes only ambience colour selection, overlay geometry, full-header measurement and focused tests. Playlist/album description typography is complete in section 22 and is not part of this cycle.
+- Existing wash visibility and scroll-following behavior is unchanged.
+- Removed the old arch-edge and description-top mask helpers; added a full-header extent helper and focused warmth/extent tests.
+- Exact application commit and CI result will be recorded below after validation.
+
+### Validation
+- Exact-head Windows Portable ZIP CI is required. Do not proceed to Apple Music Red or sidebar pin/folder work until this cycle passes.
+- PR #11 remains open/draft/unmerged, base `custom`, head `test/integrated-windows-build`. Do not alter `custom` or upstream.
+
+### Next work
+- After this cycle passes, implement the persisted Apple Music Red accent mode and currently-playing track-row indicator (with reduced-motion handling).
+- Then complete individual playlist pin visibility/ordering and persistent folders, preserving account-scoped remote IDs and local playlist IDs.
