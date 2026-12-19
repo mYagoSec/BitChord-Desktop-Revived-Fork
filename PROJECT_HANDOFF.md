@@ -2644,9 +2644,10 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - Exactly four files changed: `DesktopAccentMode.kt`, `DesktopApp.kt`, `DesktopSharedPages.kt` and `DesktopAccentModeTest.kt`.
 - Exact diff was inspected. Only two collection-header call sites pass the optional tint; shared default remains the existing foreground.
 
-### Validation — exact-head Windows Portable ZIP #298 queued
+### Validation — exact-head Windows Portable ZIP #298 in progress
 - Workflow: [Windows Portable ZIP #298](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50533280783), run ID `50533280783`; exact tested app SHA `9c457fafd85e7e49d6d24b3fb07185969f4a8ea1`.
-- Queued; no pass or artifact is claimed. Do not push application code while #298 runs. If it fails, inspect and correct only the first actual diagnostic.
+- Live status last checked 2026-12-19T20:05Z: run `in_progress` (conclusion: `not yet available`). Job `Windows portable ZIP / Build Windows portable ZIP` is `in_progress`; Windows desktop tests are `in_progress`. Setup, checkout, JDK, Gradle cache, local.properties and version validation completed successfully. Portable build, Automix runtime/model verification, ZIP packaging, in-place updater exercise and artifact upload have not started yet. No pass, failure or artifact is claimed.
+- Do not push application code while #298 runs. Once complete, inspect the exact result; if it fails, correct only the first actual diagnostic before continuing.
 
 ### Next separate scopes
 - Complete sidebar pins with account-scoped remote identity and separate local-playlist identity. Legacy unscoped IDs must remain recoverable/unassigned, not silently adopted by the active account.
