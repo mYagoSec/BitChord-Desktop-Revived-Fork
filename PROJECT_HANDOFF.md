@@ -2275,3 +2275,25 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 - Collection header hierarchy: title, discreet playlist privacy line, separate type/year/track-count/duration metadata, stronger shared description treatment and creator/lead-artist identity row below the description, with actions aligned to the right responsively.
 - Then complete description typography and Apple Music Red accent/playing-row behavior, replace the obsolete curved ambience with the user's diffuse warm glow reference, and finish sidebar pinning and folders in the documented order.
 - Keep each implementation isolated in its own commit and Windows Portable ZIP cycle. Do not change PR base, merge PR #11, edit `custom`, or touch upstream.
+
+
+## 21. Playlist/album collection header hierarchy — Windows CI pending (2026-12-19)
+
+### Application change
+- Current cycle scope is only the release header hierarchy. Description typography, ambience, Apple Music Red, sidebar playlist pins and folders remain separate future cycles.
+- In playlist/album headers, the title is followed by the verified YouTube playlist privacy label as a discreet independent line. Privacy remains hidden when the YouTube Data API has not verified it; no ownership or cached metadata inference was added.
+- The metadata line is now explicit and starts with collection type, then optional album genre, release year, song count and duration. Privacy is not included in that line.
+- Playlist creator or album lead-artist identity is moved below the provider description. On wide layouts it sits left of the existing action cluster; on narrower layouts the identity and controls stack to avoid overlap.
+- Existing creator account/profile verification, creator profile click behaviour, album artist navigation, artwork and description copy/expand controls were retained. Existing Play, Shuffle, Download, sort/reorder, artwork, Search, playlist statistics and More handlers remain the same.
+- Added a pure metadata formatter with focused tests for album facts, playlist facts and empty optional values. The implementation does not modify the old ambience wash or description styling.
+
+### Validation
+- Application source and focused tests are committed together. Windows Portable ZIP CI must pass on the exact application commit before this stage is marked validated.
+- CI result and artifact are to be recorded here after the workflow finishes. PR #11 remains open/draft/unmerged; base `custom`; head `test/integrated-windows-build`. Do not alter `custom` or upstream.
+
+### Next work
+- First finish this exact-head Windows Portable ZIP cycle and inspect test logs/artifact.
+- Then implement the separate stronger shared red/rose description typography.
+- After that, replace the obsolete curved ambience with the user's diffuse warm orange/terracotta glow reference, without a visible arch or divider.
+- Then implement the Apple Music Red accent mode and currently-playing row indicator, followed by complete sidebar playlist pinning and persistent playlist folders.
+- Keep every feature isolated in its own code/test/CI cycle.

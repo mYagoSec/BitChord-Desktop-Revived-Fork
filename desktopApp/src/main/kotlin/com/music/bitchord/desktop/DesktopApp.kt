@@ -11951,13 +11951,13 @@ private fun DesktopCollectionPage(
         isYouTubePlaylist = collection.type == BrowseType.PLAYLIST && collection.browseId.startsWith("VL"),
         activeAccount = activeAccount,
     )
-    val metadata = buildList {
-        add(appleAlbumInfo?.genre ?: typeLabel)
-        playlistPrivacyLabel?.let(::add)
-        subtitleParts.firstOrNull { it.matches(Regex("\\d{4}")) }?.let(::add)
-        if (songs.isNotEmpty()) add("${songs.size} songs")
-        if (totalSeconds > 0) add(formatCollectionDuration(totalSeconds))
-    }.joinToString(" · ")
+    val metadata = desktopCollectionMetadataLine(
+        typeLabel = typeLabel,
+        genre = appleAlbumInfo?.genre,
+        releaseYear = subtitleParts.firstOrNull { it.matches(Regex("\\d{4}")) },
+        songCount = songs.size,
+        duration = totalSeconds.takeIf { it > 0 }?.let(::formatCollectionDuration),
+    )
     val collectionListState = remember(collection.browseId) { LazyListState() }
     val ambienceDensity = LocalDensity.current
     var collectionPageTopPx by remember(collection.browseId) { mutableStateOf(0f) }
@@ -12272,32 +12272,13 @@ private fun DesktopCollectionPage(
                             }
                         }
                     }
-                    val headline: @Composable () -> Unit = {
+                    val hasHeaderIdentity =
+                        (collection.type == BrowseType.PLAYLIST && collection.collaborative) ||
+                            playlistAuthorName != null ||
+                            (collection.type == BrowseType.ALBUM && albumArtistName.isNotBlank()) ||
+                            displayCredit.isNotBlank()
+                    val identity: @Composable () -> Unit = {
                         Column {
-                            // Album/playlist type remains in the metadata line; don't duplicate
-                            // the large eyebrow above the compact title.
-                            if (!compactCollectionHeader) {
-                                Text(
-                                    typeLabel.uppercase(),
-                                    color = DesktopSecondary,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 1.2.sp,
-                                )
-                                Spacer(Modifier.height(8.dp))
-                            }
-                            Text(
-                                collection.title,
-                                style = if (compactCollectionHeader) {
-                                    MaterialTheme.typography.titleMedium.copy(
-                                        fontSize = if (stacked) 22.sp else 26.sp,
-                                        lineHeight = if (stacked) 28.sp else 32.sp,
-                                    )
-                                } else MaterialTheme.typography.displaySmall,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
                             if (collection.type == BrowseType.PLAYLIST && collection.collaborative) {
                                 Text(
                                     "Collaborative playlist",
@@ -12432,6 +12413,46 @@ private fun DesktopCollectionPage(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                        }
+                    }
+                    val headline: @Composable () -> Unit = {
+                        Column {
+                            // Album/playlist type remains in the metadata line; don't duplicate
+                            // the large eyebrow above the compact title.
+                            if (!compactCollectionHeader) {
+                                Text(
+                                    typeLabel.uppercase(),
+                                    color = DesktopSecondary,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 1.2.sp,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                            }
+                            Text(
+                                collection.title,
+                                style = if (compactCollectionHeader) {
+                                    MaterialTheme.typography.titleMedium.copy(
+                                        fontSize = if (stacked) 22.sp else 26.sp,
+                                        lineHeight = if (stacked) 28.sp else 32.sp,
+                                    )
+                                } else MaterialTheme.typography.displaySmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            playlistPrivacyLabel?.let { privacy ->
+                                Spacer(Modifier.height(if (compactCollectionHeader) 3.dp else 5.dp))
+                                Text(
+                                    privacy,
+                                    color = DesktopSecondary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                )
+                            }
+                            if (!compactCollectionHeader) {
+                                identity()
+                            }
                             if (metadata.isNotBlank()) {
                                 Spacer(Modifier.height(if (compactCollectionHeader) 6.dp else 8.dp))
                                 Text(
@@ -12514,9 +12535,10 @@ private fun DesktopCollectionPage(
                     }
                     // Keep the original Shuffle / Search / More handlers and menu anchor.
                     // Scale only the compact header controls; other screens stay untouched.
-                    val actions: @Composable () -> Unit = {
+                    val actions: @Composable (Modifier, Boolean) -> Unit = { actionsModifier, alignToEnd ->
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = actionsModifier,
+                            horizontalArrangement = if (alignToEnd) Arrangement.End else Arrangement.Start,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             val buttonSize = if (compactCollectionHeader) 36.dp else 50.dp
@@ -12551,7 +12573,11 @@ private fun DesktopCollectionPage(
                                     }
                                 }
                             }
-                            Spacer(Modifier.weight(1f))
+                            if (alignToEnd) {
+                                if (!reorderMode) Spacer(Modifier.width(12.dp))
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(if (compactCollectionHeader) 8.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -12794,6 +12820,7 @@ private fun DesktopCollectionPage(
                         }
                         }
                     }
+                    val inlineIdentityActions = compactCollectionHeader && !stacked && maxWidth >= 920.dp
                     if (stacked) {
                         Column(Modifier.fillMaxWidth()) {
                             Row(
@@ -12808,8 +12835,12 @@ private fun DesktopCollectionPage(
                                 Spacer(Modifier.height(8.dp))
                                 blurb()
                             }
+                            if (hasHeaderIdentity) {
+                                Spacer(Modifier.height(if (description != null) 12.dp else 8.dp))
+                                identity()
+                            }
                             Spacer(Modifier.height(8.dp))
-                            actions()
+                            actions(Modifier.fillMaxWidth(), true)
                         }
                     } else {
                         Row(
@@ -12830,11 +12861,34 @@ private fun DesktopCollectionPage(
                                 Column {
                                     if (description != null) {
                                         blurb()
-                                        Spacer(Modifier.height(if (compactCollectionHeader) 8.dp else 14.dp))
+                                        Spacer(Modifier.height(if (compactCollectionHeader) 10.dp else 14.dp))
                                     } else if (!compactCollectionHeader) {
                                         Spacer(Modifier.height(24.dp))
                                     }
-                                    actions()
+                                    if (compactCollectionHeader) {
+                                        if (inlineIdentityActions) {
+                                            Row(
+                                                Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.End,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                if (hasHeaderIdentity) {
+                                                    Box(Modifier.weight(1f)) { identity() }
+                                                    Spacer(Modifier.width(16.dp))
+                                                }
+                                                actions(Modifier.wrapContentWidth(), true)
+                                            }
+                                        } else {
+                                            if (hasHeaderIdentity) {
+                                                if (description == null) Spacer(Modifier.height(8.dp))
+                                                identity()
+                                                Spacer(Modifier.height(8.dp))
+                                            }
+                                            actions(Modifier.fillMaxWidth(), true)
+                                        }
+                                    } else {
+                                        actions(Modifier.fillMaxWidth(), false)
+                                    }
                                 }
                             }
                         }
