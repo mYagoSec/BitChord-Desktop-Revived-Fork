@@ -2610,7 +2610,7 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - PR #11 remains open/draft/unmerged, base `custom`, development branch `test/integrated-windows-build`. Do not alter `custom`, merge the PR or touch upstream.
 
 
-## 34. Complete localized accent and now-playing catalogue — Windows Portable ZIP #297 in progress (2026-12-19)
+## 34. Complete localized accent and now-playing catalogue — Windows Portable ZIP #297 passed (2026-12-19)
 
 ### Application correction
 - Commit: `662a9f2baa266017579d5e066c9a2d4d8d8f478c`, `fix(i18n): translate new accent and now-playing strings`.
@@ -2618,13 +2618,37 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - Each locale now has all four keys with translated copy and the `%1$d` track-number placeholder. English and Portuguese already contained their entries from the preceding accessibility polish.
 - The failing test was not changed. Before editing, a complete key-set comparison showed exactly these four keys missing in each of the 13 catalogues; no other desktop-only keys were missing.
 
-### Validation — exact-head Windows Portable ZIP #297 in progress
+### Validation — exact-head Windows Portable ZIP #297 passed
 - Workflow: [Windows Portable ZIP #297](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50531517598), run ID `50531517598`; exact tested application SHA `662a9f2baa266017579d5e066c9a2d4d8d8f478c`.
-- No pass or artifact is claimed yet. The exact-head Windows test, portable build, Automix verification, ZIP packaging, in-place updater exercise and artifact upload remain subject to this run.
-- Do not push application code while #297 is active. If it fails, inspect the first actual diagnostic and correct only that issue.
+- All stages passed: Windows desktop tests, portable build, Automix native/runtime verification, ZIP packaging, actual in-place updater exercise and artifact upload.
+- Artifact ID `17327238808`, wrapper size 279,961,619 bytes, SHA-256 `549db38acd6bc6cf84394239721b8f24deca374dbe4e3a9da918c67f35e81902`; [Actions artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50531517598/artifacts/17327238808).
+- Inspected wrapper: exactly one inner `BitChord-dev-test-windows-x64-portable.zip`, 279,961,421 bytes, SHA-256 `ec51593e9c3709d05bc2606cee9dc489392644654213eca7873107014a160bd1`; 384 entries under one `BitChord/` root, with `BitChord.exe` and `.bitchord-portable`, and no MSI/Setup installer.
 
 ### Next implementation order after #297 passes
 1. Apple Music Red collection-header actions: add an optional icon tint to `DesktopCircleButton` while keeping its default foreground unchanged, and use the red token only for the collection-header Shuffle and Download buttons in Red mode. Keep Search, artwork edit, More and other shared usages neutral in this first pass.
 2. Complete sidebar pin support with typed account-scoped remote identities and distinct local-playlist identities; keep existing unscoped legacy pins recoverable/unassigned instead of silently assigning them to the active account.
 3. Add persistent playlist folders only after the pin group/icon and pinned ordering are independently validated.
+- PR #11 remains open/draft/unmerged, base `custom`, development branch `test/integrated-windows-build`. Do not alter `custom`, merge the PR or touch upstream.
+
+
+## 35. Apple Music Red collection-header action icons — Windows Portable ZIP #298 queued (2026-12-19)
+
+### Application change
+- Commit: `9c457fafd85e7e49d6d24b3fb07185969f4a8ea1`, `feat(appearance): accent collection action icons in red mode`.
+- Added a pure icon-tint policy: Current preserves the supplied theme foreground; Apple Music Red uses the shared `DESKTOP_APPLE_MUSIC_RED` token.
+- `DesktopCircleButton` now accepts optional `iconTint`, defaulting to its existing foreground. Only collection-header Shuffle and Download pass the selected tint.
+- Search, artwork edit, More, other shared circle-button uses, destructive actions and error states remain unchanged.
+- Added tests for Current-mode foreground preservation and Red-mode token reuse.
+
+### Static preflight
+- Exactly four files changed: `DesktopAccentMode.kt`, `DesktopApp.kt`, `DesktopSharedPages.kt` and `DesktopAccentModeTest.kt`.
+- Exact diff was inspected. Only two collection-header call sites pass the optional tint; shared default remains the existing foreground.
+
+### Validation — exact-head Windows Portable ZIP #298 queued
+- Workflow: [Windows Portable ZIP #298](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50533280783), run ID `50533280783`; exact tested app SHA `9c457fafd85e7e49d6d24b3fb07185969f4a8ea1`.
+- Queued; no pass or artifact is claimed. Do not push application code while #298 runs. If it fails, inspect and correct only the first actual diagnostic.
+
+### Next separate scopes
+- Complete sidebar pins with account-scoped remote identity and separate local-playlist identity. Legacy unscoped IDs must remain recoverable/unassigned, not silently adopted by the active account.
+- Add persistent playlist folders only after the pin group and pinned ordering pass their own validation.
 - PR #11 remains open/draft/unmerged, base `custom`, development branch `test/integrated-windows-build`. Do not alter `custom`, merge the PR or touch upstream.
