@@ -1,0 +1,86 @@
+package com.music.bitchord.desktop
+
+import com.music.bitchord.data.model.Song
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class DesktopPlaylistNowPlayingTest {
+    private fun song(
+        videoId: String,
+        setVideoId: String? = null,
+        title: String = "Repeated track",
+        artist: String = "Artist",
+    ) = Song(
+        videoId = videoId,
+        title = title,
+        artist = artist,
+        thumbnailUrl = null,
+        setVideoId = setVideoId,
+    )
+
+    @Test
+    fun `filtering placeholders keeps the exact selected duplicate entry`() {
+        val first = song("same-video", setVideoId = "entry-one")
+        val placeholder = song("pending-placeholder")
+        val second = song("same-video", setVideoId = "entry-two")
+
+        val selection = selectPlayableSongs(listOf(first, placeholder, second), requestedIndex = 2) {
+            it.videoId != "pending-placeholder"
+        } ?: error("Expected the selected duplicate to remain playable")
+
+        assertEquals(listOf("entry-one", "entry-two"), selection.songs.map { it.setVideoId })
+        assertEquals(1, selection.selectedIndex)
+        assertEquals("entry-two", selection.songs[selection.selectedIndex].setVideoId)
+    }
+
+    @Test
+    fun `playable selection clamps the requested index and rejects empty results`() {
+        val selection = selectPlayableSongs(
+            listOf(song("one"), song("two")),
+            requestedIndex = 99,
+            isPlayable = { true },
+        )
+
+        assertEquals(1, selection?.selectedIndex)
+        assertNull(selectPlayableSongs(emptyList(), 0) { true })
+        assertNull(selectPlayableSongs(listOf(song("pending")), 0) { false })
+    }
+
+    @Test
+    fun `matching playlist entry id wins even when media rendition video id changes`() {
+        val row = song("music-video", setVideoId = "entry-two")
+        val current = song("audio-version", setVideoId = "entry-two")
+
+        assertTrue(row.matchesPlaylistNowPlayingEntry(current, ambiguousVideoId = true))
+    }
+
+    @Test
+    fun `different duplicate playlist entries do not both claim now playing`() {
+        val first = song("same-video", setVideoId = "entry-one")
+        val second = song("same-video", setVideoId = "entry-two")
+        val current = song("same-video", setVideoId = "entry-two")
+
+        assertFalse(first.matchesPlaylistNowPlayingEntry(current, ambiguousVideoId = true))
+        assertTrue(second.matchesPlaylistNowPlayingEntry(current, ambiguousVideoId = true))
+    }
+
+    @Test
+    fun `ambiguous rows without a current entry id are not guessed`() {
+        val row = song("same-video", setVideoId = "entry-one")
+        val currentWithoutEntryId = song("same-video")
+
+        assertFalse(row.matchesPlaylistNowPlayingEntry(currentWithoutEntryId, ambiguousVideoId = true))
+    }
+
+    @Test
+    fun `non-ambiguous legacy rows retain title and artist matching`() {
+        val row = song("playlist-video", setVideoId = "entry-one")
+        val currentWithoutEntryId = song("search-video")
+
+        assertTrue(row.matchesPlaylistNowPlayingEntry(currentWithoutEntryId, ambiguousVideoId = false))
+        assertFalse(row.matchesPlaylistNowPlayingEntry(null, ambiguousVideoId = false))
+    }
+}

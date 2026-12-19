@@ -1172,21 +1172,21 @@ internal fun BitChordDesktopApp(
     fun playSongs(songs: List<Song>, startIndex: Int = 0, source: DesktopQueueSource? = null) {
         if (playbackService.deferUntilRestored { playSongs(songs, startIndex, source) }) return
         if (songs.isEmpty()) return
-        val selected = songs.getOrNull(startIndex.coerceIn(songs.indices))
-        if (selected?.videoId?.startsWith(SPOTIFY_PENDING_PREFIX) == true ||
-            selected?.videoId?.startsWith(SPOTIFY_MISSING_PREFIX) == true
+        val requestedIndex = startIndex.coerceIn(songs.indices)
+        val selected = songs[requestedIndex]
+        if (selected.videoId.startsWith(SPOTIFY_PENDING_PREFIX) ||
+            selected.videoId.startsWith(SPOTIFY_MISSING_PREFIX)
         ) {
             DesktopPlayerHost.showMessage("This Spotify track could not be matched to a playable song.")
             return
         }
         if (partyTrackChangeBlocked()) return
-        val playableSongs = songs.filterNot {
-            it.videoId.startsWith(SPOTIFY_PENDING_PREFIX) || it.videoId.startsWith(SPOTIFY_MISSING_PREFIX)
-        }
-        if (playableSongs.isEmpty()) return
-        val playable = playableSongs.map(::canonicalSong).map { it.withSource(source) }
-        val selectedId = selected?.videoId
-        val at = playable.indexOfFirst { it.videoId == selectedId }.takeIf { it >= 0 } ?: 0
+        val selection = selectPlayableSongs(songs, requestedIndex) { song ->
+            !song.videoId.startsWith(SPOTIFY_PENDING_PREFIX) &&
+                !song.videoId.startsWith(SPOTIFY_MISSING_PREFIX)
+        } ?: return
+        val playable = selection.songs.map(::canonicalSong).map { it.withSource(source) }
+        val at = selection.selectedIndex
         if (DesktopListenTogether.state.value.inParty) {
             liveQueue = DesktopQueue(partyPlaybackQueue(playable[at]), index = 0)
             preShuffleOrder = emptyList()
@@ -4811,9 +4811,14 @@ internal fun BitChordDesktopApp(
         if (!DesktopContentPreferences.preferMusicOnly || expectedAccount != activeAccountId ||
             liveQueue.songs.getOrNull(nextIndex) !== next || liveQueue.index >= nextIndex) return@LaunchedEffect
         liveQueue = liveQueue.copy(songs = liveQueue.songs.toMutableList().also { rows ->
-            rows[nextIndex] = converted.copy(queueEntryId = next.queueEntryId, queueTier = next.queueTier,
-                radioName = next.radioName, playbackSource = next.playbackSource,
-                playbackSourceType = next.playbackSourceType, playbackSourceId = next.playbackSourceId)
+            rows[nextIndex] = converted.copy(
+                queueEntryId = next.queueEntryId,
+                queueTier = next.queueTier,
+                radioName = next.radioName,
+                playbackSource = next.playbackSource,
+                playbackSourceType = next.playbackSourceType,
+                playbackSourceId = next.playbackSourceId,
+            ).withPlaylistEntryIdentityFrom(next)
         })
         saveQueue()
     }
@@ -11099,6 +11104,14 @@ private fun DesktopCollectionPage(
             )
         }
     }
+    val duplicateVisiblePlaylistVideoIds = remember(collection.type, shownSongs) {
+        if (collection.type == BrowseType.PLAYLIST) {
+            shownSongs.groupingBy { it.value.videoId }.eachCount()
+                .filterValues { it > 1 }.keys
+        } else {
+            emptySet()
+        }
+    }
     val playlistDragSourceKind = when {
         collection.type != BrowseType.PLAYLIST -> null
         collection.browseId.startsWith("VL") && collection.owned == true ->
@@ -13019,6 +13032,7 @@ private fun DesktopCollectionPage(
                     song = song,
                     dragModifier = dragModifier,
                     collectionType = collection.type,
+                    ambiguousPlaylistTrack = song.videoId in duplicateVisiblePlaylistVideoIds,
                     liked = song.videoId in likedIds,
                     onClick = { _ ->
                         val availableRows = shownSongs.map { it.value }.filter(Song::isAvailable)
@@ -13417,6 +13431,7 @@ private fun DesktopCollectionSongRow(
     song: Song,
     dragModifier: Modifier = Modifier,
     collectionType: BrowseType,
+    ambiguousPlaylistTrack: Boolean = false,
     liked: Boolean,
     onClick: (Song) -> Unit,
     onToggleLike: ((Song) -> Unit)?,
@@ -13507,7 +13522,11 @@ private fun DesktopCollectionSongRow(
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val nowPlaying = song.isNowPlaying()
+        val nowPlaying = if (collectionType == BrowseType.PLAYLIST) {
+            song.matchesPlaylistNowPlayingEntry(LocalNowPlaying.current, ambiguousPlaylistTrack)
+        } else {
+            song.isNowPlaying()
+        }
         if (!reorderable && onToggleSelection != null) {
             IconButton(
                 onClick = onToggleSelection,

@@ -1,0 +1,55 @@
+package com.music.bitchord.desktop
+
+import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.isSameTrackAs
+
+internal data class PlayableSongSelection(
+    val songs: List<Song>,
+    val selectedIndex: Int,
+)
+
+/**
+ * Filters unavailable placeholders without resolving the selected song by videoId.
+ * Duplicate playlist entries share a videoId but are different selectable rows.
+ */
+internal fun selectPlayableSongs(
+    songs: List<Song>,
+    requestedIndex: Int,
+    isPlayable: (Song) -> Boolean,
+): PlayableSongSelection? {
+    if (songs.isEmpty()) return null
+    val selectedOriginalIndex = requestedIndex.coerceIn(songs.indices)
+    val playableWithIndices = songs.mapIndexedNotNull { originalIndex, song ->
+        if (isPlayable(song)) originalIndex to song else null
+    }
+    if (playableWithIndices.isEmpty()) return null
+
+    val selectedPlayableIndex = playableWithIndices.indexOfFirst { it.first == selectedOriginalIndex }
+        .takeIf { it >= 0 } ?: 0
+    return PlayableSongSelection(
+        songs = playableWithIndices.map { it.second },
+        selectedIndex = selectedPlayableIndex,
+    )
+}
+
+/** Carries the playlist row identity into a different media rendition of the same queue entry. */
+internal fun Song.withPlaylistEntryIdentityFrom(original: Song): Song =
+    copy(setVideoId = original.setVideoId)
+
+/**
+ * Uses the playlist's setVideoId when both sides know the exact entry. If duplicate rows are
+ * visible and playback has no entry id, do not guess and highlight every matching copy.
+ */
+internal fun Song.matchesPlaylistNowPlayingEntry(
+    current: Song?,
+    ambiguousVideoId: Boolean,
+): Boolean {
+    current ?: return false
+    val rowEntryId = setVideoId?.takeIf { it.isNotBlank() }
+    val currentEntryId = current.setVideoId?.takeIf { it.isNotBlank() }
+    if (rowEntryId != null && currentEntryId != null) {
+        return rowEntryId == currentEntryId
+    }
+    if (ambiguousVideoId) return false
+    return isSameTrackAs(current)
+}
