@@ -1969,3 +1969,33 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 - Upstream `Bntagaaa/BitChord-Desktop-Revived` remains read-only and untouched.
 - This checkpoint is documentation-only; no new application commit was created while the exact-head Windows job was running.
 
+
+
+---
+
+## 11. Prefetched CDN refusal propagation and scheduling race — Windows CI #270 queued (2026-12-19)
+
+### Application change
+- Application commit: `8f313490f45c5db598c1cdc851d93a45c16fc261`, message `fix(playback): preserve prefetched CDN refusals`.
+- Changed files: `DesktopRangeStream.kt`, `DesktopRangeStreamTest.kt`, `DesktopPlayback.kt` and shared `StreamResolver.kt`.
+- `consumePrefetchOrFetch` now preserves non-transient prefetched HTTP responses, including 403/404/416, so `fetchWindowFor` can classify EOF/refusal/failure on the original response rather than issuing the same request a second time. Only 502–504 responses fall through to the existing bounded retry logic.
+- `schedulePrefetch` now publishes a placeholder `CompletableFuture` and the matching range key before it starts the asynchronous HTTP request. This closes the race where the server could receive the request before `prefetchFuture` had been assigned, allowing a concurrent seek/read to miss the in-flight request and duplicate it.
+- Added a regression test that starts a prefetched next range, makes that range return 403, and asserts the exact range is requested only once, refusal callback fires once, and the IOException is preserved.
+- Updated resolver/player KDoc to document that VISIONOS deliberately skips preflight while other clients still use it; late playback refusal remains fed back into resolver state.
+- No change to codec, bitrate, sample rate, audio quality or timeout budgets.
+
+### Windows CI
+- Exact workflow: [Windows Portable ZIP #270](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50436216386), commit `8f313490f45c5db598c1cdc851d93a45c16fc261`; status was **queued** when this checkpoint was written. Do not start another application change until this exact SHA completes the Windows tests, portable packaging and updater validation.
+- Previous exact-head prerequisite: Windows Portable ZIP #269 attempt 2 succeeded for `c84f366ecd8115445f6808b6459530fe99035d7f`: all 1,114 desktop tests passed (6 skipped), build, Automix runtime/model packaging, ZIP, real in-place updater test and artifact upload passed.
+- #269 artifact: `BitChord-Custom-Portable-dev-test`, ID `17288766181`, 279,897,760 bytes, SHA-256 `7aad71b48d60e6fa55fa2e4ff226022ae8297f388d0b6c489fc484fe74e89e9b`, expires `2026-12-26T03:11:31Z`. Available through the #269 Actions run.
+- The first attempt of #269 failed only the pre-existing prefetch-reuse assertion at `DesktopRangeStreamTest.kt:311`; attempt 2 passed without source changes. Commit #270 addresses the actual publication race and terminal-response reuse explicitly rather than weakening that assertion.
+
+### Next task after #270 is green
+- Add a deterministic desktop-engine integration test for the entire recovery chain: a windowed source serves bytes through the first 1 MiB, refuses the next range with 403, the refusal is fed into InnerTubeX client exclusion, the engine resolves an alternate source, preserves the heard playhead and resumes PCM. Measure the output gap; do not infer seamless audio from unit tests.
+- Keep cold-first-play measurements (EJS/PoToken warm-up, source resolution, FFmpeg input/probe, first PCM) separate from the recovery test, because the VISIONOS fast path only removes one avoidable network round trip.
+- After manual Windows listening acceptance of startup speed and no audible interruption, proceed to playlist-add responsiveness and then the collection/header redesign sequence already recorded above.
+
+### Live repository state
+- PR #11 remains open, draft, unmerged, base `custom`, head `test/integrated-windows-build`. The current application commit is `8f313490f45c5db598c1cdc851d93a45c16fc261`; this section itself is documentation-only.
+- Upstream `Bntagaaa/BitChord-Desktop-Revived` remains untouched.
+
