@@ -26,3 +26,31 @@ internal fun songsForPlaylistAdd(
     DesktopPlaylistDuplicateChoice.ADD_ALL -> selectedSongs
     DesktopPlaylistDuplicateChoice.ADD_ONLY_NEW -> selectedSongs.filterNot { it.videoId in existingVideoIds }
 }
+
+
+/** The one account-playlist snapshot used for duplicate checks and add-history verification. */
+internal data class DesktopPlaylistMembershipSnapshot(
+    val entries: List<Song>,
+    val existingVideoIds: Set<String>,
+    val alreadyPresentVideoIds: Set<String>,
+)
+
+internal fun playlistMembershipForAdd(
+    selectedSongs: List<Song>,
+    existingEntries: List<Song>,
+): DesktopPlaylistMembershipSnapshot {
+    val existingVideoIds = existingEntries.mapTo(HashSet(), Song::videoId)
+    return DesktopPlaylistMembershipSnapshot(
+        entries = existingEntries,
+        existingVideoIds = existingVideoIds,
+        alreadyPresentVideoIds = findAlreadyPresentPlaylistVideoIds(selectedSongs, existingVideoIds),
+    )
+}
+
+/** Fetches only the destination explicitly chosen by the listener. */
+internal suspend fun lookupPlaylistMembershipForAdd(
+    browseId: String,
+    selectedSongs: List<Song>,
+    fetchEntries: suspend (String) -> Result<List<Song>>,
+): Result<DesktopPlaylistMembershipSnapshot> =
+    fetchEntries(browseId).map { entries -> playlistMembershipForAdd(selectedSongs, entries) }

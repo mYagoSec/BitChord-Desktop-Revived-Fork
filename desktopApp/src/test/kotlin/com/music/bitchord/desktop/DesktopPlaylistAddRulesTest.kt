@@ -4,6 +4,7 @@ import com.music.bitchord.data.model.Song
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 
 class DesktopPlaylistAddRulesTest {
     private fun song(videoId: String, title: String, entryId: String? = null) = Song(
@@ -55,4 +56,47 @@ class DesktopPlaylistAddRulesTest {
         val selected = listOf(song("video-a", "Track A"))
         assertTrue(findAlreadyPresentPlaylistVideoIds(selected, emptySet()).isEmpty())
     }
+
+    @Test
+    fun lookupChecksOnlyTheChosenDestinationOnceAndPreservesItsBeforeSnapshot() = runBlocking {
+        val selected = listOf(song("video-a", "Track A"), song("video-b", "Track B"))
+        val before = listOf(
+            song("video-a", "Track A", "existing-entry-a"),
+            song("video-c", "Track C", "existing-entry-c"),
+        )
+        val requested = mutableListOf<String>()
+        val result = lookupPlaylistMembershipForAdd(
+            browseId = "VLchosen-playlist",
+            selectedSongs = selected,
+            fetchEntries = { browseId ->
+                requested += browseId
+                Result.success(before)
+            },
+        )
+
+        val snapshot = result.getOrThrow()
+        assertEquals(listOf("VLchosen-playlist"), requested)
+        assertEquals(before, snapshot.entries)
+        assertEquals(setOf("video-a", "video-c"), snapshot.existingVideoIds)
+        assertEquals(setOf("video-a"), snapshot.alreadyPresentVideoIds)
+    }
+
+    @Test
+    fun membershipLookupFailureIsNotTreatedAsAnEmptyPlaylist() = runBlocking {
+        val failure = IllegalStateException("network unavailable")
+        var calls = 0
+        val result = lookupPlaylistMembershipForAdd(
+            browseId = "VLchosen-playlist",
+            selectedSongs = listOf(song("video-a", "Track A")),
+            fetchEntries = {
+                calls++
+                Result.failure(failure)
+            },
+        )
+
+        assertEquals(1, calls)
+        assertTrue(result.isFailure)
+        assertEquals(failure, result.exceptionOrNull())
+    }
+
 }
