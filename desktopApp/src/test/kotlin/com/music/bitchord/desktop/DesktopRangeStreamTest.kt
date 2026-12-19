@@ -267,6 +267,12 @@ class DesktopRangeStreamTest {
             val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2)
             while (nextRange !in requested && System.nanoTime() < deadline) Thread.sleep(5)
             assertTrue(nextRange in requested, "expected the next range to prefetch")
+            while (refused.isEmpty() && System.nanoTime() < deadline) Thread.sleep(5)
+            assertEquals(
+                listOf(url to 403),
+                refused.toList(),
+                "the failed future range must be reported while the current window is still readable",
+            )
 
             stream.seek(windowBytes.toLong())
             assertEquals(-1, stream.read(buffer, buffer.size))

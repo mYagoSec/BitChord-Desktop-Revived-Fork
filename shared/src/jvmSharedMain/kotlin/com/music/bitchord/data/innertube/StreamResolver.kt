@@ -9,9 +9,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -361,6 +364,7 @@ object StreamResolver {
      * hearing now that there is a session to send.
      */
     fun onSessionChanged() {
+        refusedPlaybackWarmups.cancelAll()
         InnerTubeXResolver.onSessionChanged()
         unplayable.clear()
     }
@@ -397,6 +401,14 @@ object StreamResolver {
     private val inFlight = mutableMapOf<String, ResolveFlight>()
 
     private val resolverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val refusedPlaybackWarmups = PlaybackRefusalWarmup(
+        scope = resolverScope,
+        resolve = { videoId, timeoutMs -> resolve(videoId, clientWalkTimeoutMs = timeoutMs) },
+        onSuccess = { videoId -> TrackLog.d(TAG, "recovery stream prepared after CDN refusal for $videoId") },
+        onFailure = { videoId, error ->
+            TrackLog.w(TAG, "recovery stream preparation failed for $videoId: ${error.javaClass.simpleName}: ${error.message}")
+        },
+    )
 
     private suspend fun resolveUncached(videoId: String, clientWalkTimeoutMs: Long?): Stream {
         val resolveStart = MonotonicClock.nowMs()
@@ -822,6 +834,9 @@ object StreamResolver {
 
     private const val PROBE_TIMEOUT_SECONDS = 6L
 
+    /** Same client-walk budget as DesktopStreamClient; NewPipe remains the fallback. */
+    private const val DESKTOP_RECOVERY_CLIENT_WALK_TIMEOUT_MS = 12_000L
+
     /** Where googlevideo stops authorising some clients' URLs (InnerTubeX: "CDN 403 after 1 MiB"). */
     private const val AUTH_BOUNDARY_BYTES = 1024L * 1024
 
@@ -837,9 +852,23 @@ object StreamResolver {
      * keep returning the same dead URL for the rest of its TTL and every replay would fail again.
      * Forget the URL and, when InnerTubeX minted it, skip that client for the track.
      *
-     * Called from the Android and desktop playback range readers.
+     * Called from the Android playback range reader. Desktop uses the proactive companion below.
      */
-    fun onPlaybackRefused(url: String, responseCode: Int) {
+    fun onPlaybackRefused(url: String, responseCode: Int) =
+        handlePlaybackRefusal(url, responseCode, recoveryClientWalkTimeoutMs = null)
+
+    /**
+     * Desktop's range reader can see a refused prefetched range before the current audio window
+     * runs out. Prime the next URL in the background while that current window is still audible.
+     */
+    fun onDesktopPlaybackRefused(url: String, responseCode: Int) =
+        handlePlaybackRefusal(url, responseCode, recoveryClientWalkTimeoutMs = DESKTOP_RECOVERY_CLIENT_WALK_TIMEOUT_MS)
+
+    private fun handlePlaybackRefusal(
+        url: String,
+        responseCode: Int,
+        recoveryClientWalkTimeoutMs: Long?,
+    ) {
         if (responseCode !in REFUSAL_CODES) return
         // Only googlevideo's URLs say anything about the client that minted
         // them. A module's stream URL answering 404 is that server's business,
@@ -851,6 +880,9 @@ object StreamResolver {
             ?: recent.entries.firstOrNull { it.value.url == url }?.key
             ?: return
         recent.remove(videoId)
+        if (recoveryClientWalkTimeoutMs != null) {
+            refusedPlaybackWarmups.schedule(videoId, recoveryClientWalkTimeoutMs)
+        }
     }
 
     // ---- Failsafe -----------------------------------------------------------
@@ -1139,5 +1171,42 @@ object StreamResolver {
             if (recent.size >= MAX_REMEMBERED) recent.clear()
         }
         recent[videoId] = Resolved(url, MonotonicClock.nowMs())
+    }
+}
+
+
+/**
+ * Coalesces a background URL re-resolution after a desktop CDN refusal.
+ *
+ * It never blocks the current audio thread; the resulting URL is held in StreamResolver's normal
+ * recent cache so the engine's later playhead-preserving recovery can open it immediately.
+ */
+internal class PlaybackRefusalWarmup(
+    private val scope: CoroutineScope,
+    private val resolve: suspend (String, Long?) -> Unit,
+    private val onSuccess: (String) -> Unit = {},
+    private val onFailure: (String, Exception) -> Unit = { _, _ -> },
+) {
+    private val jobs = ConcurrentHashMap<String, Job>()
+
+    fun schedule(videoId: String, clientWalkTimeoutMs: Long?) {
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                resolve(videoId, clientWalkTimeoutMs)
+                onSuccess(videoId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                onFailure(videoId, failure)
+            } finally {
+                currentCoroutineContext()[Job]?.let { jobs.remove(videoId, it) }
+            }
+        }
+        if (jobs.putIfAbsent(videoId, job) == null) job.start() else job.cancel()
+    }
+
+    fun cancelAll() {
+        jobs.values.forEach { it.cancel() }
+        jobs.clear()
     }
 }
