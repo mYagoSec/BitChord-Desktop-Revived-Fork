@@ -331,6 +331,8 @@ class DesktopInstantPlaybackEngineTest {
         val output = Output(acceleration = 2)
         val resolutions = AtomicInteger()
         val recoveryPositionMs = java.util.concurrent.atomic.AtomicLong(-1L)
+        val originalStillPlayingDuringResolution = java.util.concurrent.atomic.AtomicBoolean(false)
+        val writesAtRecoveryResolution = AtomicInteger()
         lateinit var player: DesktopPlaybackEngine
         val track = song("late-refusal-${System.nanoTime()}")
         player = DesktopPlaybackEngine({}, {}, output, sourceTimeoutMs = 8_000) { _, _, _, _ ->
@@ -343,7 +345,15 @@ class DesktopInstantPlaybackEngineTest {
                     ),
                 ))
             } else {
-                recoveryPositionMs.set(player.state.value.positionMs)
+                val writesBeforeResolve = output.writes
+                kotlinx.coroutines.delay(250)
+                val snapshot = player.state.value
+                recoveryPositionMs.set(snapshot.positionMs)
+                writesAtRecoveryResolution.set(output.writes)
+                originalStillPlayingDuringResolution.set(
+                    snapshot.song?.videoId == track.videoId && snapshot.isPlaying &&
+                        !snapshot.awaitingAudio && output.writes > writesBeforeResolve,
+                )
                 Result.success(DesktopLiveResolution(alternateSource))
             }
         }.also { engines += it }
@@ -353,12 +363,15 @@ class DesktopInstantPlaybackEngineTest {
             waitFor("initial source PCM") { output.writes > 0 && player.state.value.song?.videoId == track.videoId }
             val initialSeekCount = player.state.value.seeks
             waitFor("late CDN range refusal") { refusedStarts.isNotEmpty() }
-            waitFor("engine re-resolves the failed YouTube source") { resolutions.get() >= 2 }
+            waitFor("alternate resolution while the original audio is still advancing") {
+                resolutions.get() >= 2 && originalStillPlayingDuringResolution.get()
+            }
             val heardPositionAtRecovery = recoveryPositionMs.get()
             assertTrue(
                 heardPositionAtRecovery >= 1_000L,
-                "recovery started at ${heardPositionAtRecovery}ms instead of preserving a played position",
+                "proactive recovery began at ${heardPositionAtRecovery}ms instead of during playback",
             )
+            assertTrue(writesAtRecoveryResolution.get() > 0, "the original decoder stopped writing before alternate preparation")
             assertTrue(requestedStarts.any { it >= refusalBoundary }, "the server never saw the refused range")
 
             waitFor("replacement deck installed") {
@@ -366,8 +379,8 @@ class DesktopInstantPlaybackEngineTest {
             }
             val positionAtSwap = player.state.value.positionMs
             assertTrue(
-                positionAtSwap in (heardPositionAtRecovery - 500L)..(heardPositionAtRecovery + 1_000L),
-                "replacement started at ${positionAtSwap}ms; recovery should resume near ${heardPositionAtRecovery}ms",
+                positionAtSwap >= heardPositionAtRecovery - 500L,
+                "replacement rewound to ${positionAtSwap}ms after the alternate was prepared at ${heardPositionAtRecovery}ms",
             )
 
             waitFor("alternate PCM resumes beyond the recovered playhead") {
@@ -377,6 +390,9 @@ class DesktopInstantPlaybackEngineTest {
             }
             assertEquals(2, resolutions.get(), "recovery should resolve one alternate source")
             assertEquals(track.videoId, player.state.value.song?.videoId)
+            val maxWriteGapMs = output.writeStartedAtNanos.zipWithNext()
+                .maxOfOrNull { (left, right) -> (right - left).coerceAtLeast(0L) / 1_000_000L } ?: 0L
+            assertTrue(maxWriteGapMs < 3_000L, "PCM writes paused for ${maxWriteGapMs}ms during proactive recovery")
             assertNull(player.state.value.error)
 
             val writes = output.writeStartedAtNanos.toList()

@@ -319,6 +319,7 @@ internal class DesktopWindowedAvio(
     rangeRead: ((Long) -> Unit)? = null,
     prefetchNext: Boolean = false,
     diagnosticsBinding: DesktopPlaybackDiagnosticsBinding? = null,
+    onPlaybackRefused: (String, Int) -> Unit = StreamResolver::onDesktopPlaybackRefused,
 ) : AutoCloseable {
     val source = DesktopRangeStream(
         url = url,
@@ -330,6 +331,7 @@ internal class DesktopWindowedAvio(
         networkRead = rangeRead,
         prefetchNext = prefetchNext,
         diagnosticsBinding = diagnosticsBinding,
+        onPlaybackRefused = onPlaybackRefused,
     )
     private var readPacket: Read_packet_Pointer_BytePointer_int?
     private var seekPacket: Seek_Pointer_long_int?

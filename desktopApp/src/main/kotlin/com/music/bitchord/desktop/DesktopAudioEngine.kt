@@ -1,5 +1,7 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.data.innertube.StreamResolver
+
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AutomixPerformanceMode
 import com.music.bitchord.data.settings.MixBlend
@@ -142,6 +144,7 @@ class DesktopPlaybackEngine internal constructor(
     private var upgradeJob: Job? = null
     private var nextResolveJob: Job? = null
     private var recoveryJob: Job? = null
+    private var proactiveRecoveryJob: Job? = null
     private var modelRetryJob: Job? = null
 
     @Volatile private var playbackSpeed = 1f
@@ -192,6 +195,9 @@ class DesktopPlaybackEngine internal constructor(
         var gain = 1f
         /** Prevents one empty decoder from spawning a recovery on every 100 ms poll. */
         var recoveryRequested = false
+        @Volatile var proactiveRecoveryPending = false
+        @Volatile var preparedRecovery: Track? = null
+        @Volatile var preparedRecoverySubstitute: Deferred<DesktopStream?>? = null
         var finished = false
         var tempo: DesktopTempoBuffer? = null
         var preparedTransition: TransitionPlan? = null
@@ -223,6 +229,15 @@ class DesktopPlaybackEngine internal constructor(
             }
         }
 
+        fun close() {
+            decoder.close()
+            preparedRecovery?.close()
+            preparedRecovery = null
+            preparedRecoverySubstitute?.cancel()
+            preparedRecoverySubstitute = null
+            proactiveRecoveryPending = false
+        }
+
         fun dropTempo() {
             // The converter's history is from before whatever moved the decoder.
             converter = null
@@ -248,6 +263,13 @@ class DesktopPlaybackEngine internal constructor(
             val pendingSubstitute: Deferred<DesktopStream?>?,
         ) : Command
         class RecoveryFailed(val failed: Track, val reason: String) : Command
+        class PrepareRefusedRange(val videoId: String) : Command
+        class ProactiveRecoveryReady(
+            val failed: Track,
+            val replacement: Track,
+            val pendingSubstitute: Deferred<DesktopStream?>?,
+        ) : Command
+        class ProactiveRecoveryFailed(val failed: Track, val reason: String) : Command
         class Upcoming(val track: Track, val generation: Long) : Command
         /** A better copy of the incoming track, found after it was opened; see [upgradeIncoming]. */
         class ReplaceUpcoming(val track: Track) : Command
@@ -349,13 +371,13 @@ class DesktopPlaybackEngine internal constructor(
         }
         val latest = _state.value
         if (!running.get() || latest.song?.videoId != expectedId) {
-            prepared.decoder.close()
+            prepared.close()
             return false
         }
         val millis = latest.positionMs.coerceAtLeast(0L)
         if (kotlin.math.abs(millis - prepared.startUs / 1_000L) > UPGRADE_RESEEK_THRESHOLD_MS) {
             if (!prepared.decoder.seek(millis * 1_000L)) {
-                prepared.decoder.close()
+                prepared.close()
                 return false
             }
             prepared.startUs = millis * 1_000L
@@ -364,11 +386,11 @@ class DesktopPlaybackEngine internal constructor(
         // can deliver audio. Keep the existing deck audible until real PCM has arrived.
         if (!prepared.decoder.awaitBuffered(UPGRADE_PRIME_SAMPLES, UPGRADE_PRIME_TIMEOUT_MS)) {
             DesktopTrackLog.log("version switch rejected: replacement produced no PCM")
-            prepared.decoder.close()
+            prepared.close()
             return false
         }
         if (!running.get() || _state.value.song?.videoId != expectedId) {
-            prepared.decoder.close()
+            prepared.close()
             return false
         }
         val ack = CompletableDeferred<Boolean>()
@@ -423,6 +445,8 @@ class DesktopPlaybackEngine internal constructor(
         upgradeJob?.cancel()
         recoveryJob?.cancel()
         recoveryJob = null
+        proactiveRecoveryJob?.cancel()
+        proactiveRecoveryJob = null
         searchingBetterFor = null
         incomingSearchingFor = null
         _state.value = DesktopPlaybackState(song = song, volume = volume, isLoading = true)
@@ -446,7 +470,7 @@ class DesktopPlaybackEngine internal constructor(
                     opened.fold(
                         onSuccess = { track ->
                             if (requestGeneration != loadGeneration.get()) {
-                                track.decoder.close()
+                                track.close()
                                 live.pendingSubstitute?.cancel()
                             } else {
                                 searchingBetterFor = song.videoId.takeIf { live.pendingSubstitute != null }
@@ -538,6 +562,13 @@ class DesktopPlaybackEngine internal constructor(
                     cancelled = { openingJob?.isCancelled == true || !running.get() },
                     trace = trace,
                     diagnosticsBinding = diagnosticsBinding,
+                    onPlaybackRefused = { refusedUrl, status ->
+                        StreamResolver.onDesktopPlaybackRefused(refusedUrl, status)
+                        if (stream.sourceId == "youtube" && status in setOf(403, 404, 410)) {
+                            commands += Command.PrepareRefusedRange(song.videoId)
+                            java.util.concurrent.locks.LockSupport.unpark(thread)
+                        }
+                    },
                 ) }
                 val openFailure = opened.exceptionOrNull()
                 if (openFailure != null) {
@@ -691,7 +722,7 @@ class DesktopPlaybackEngine internal constructor(
                 if (!running.get() || loadGeneration.get() != generation ||
                     latest.song?.videoId != song.videoId
                 ) {
-                    track.decoder.close()
+                    track.close()
                     return@fold false
                 }
                 // Resolving and opening a better rendition can take seconds. Hand it over at the
@@ -699,7 +730,7 @@ class DesktopPlaybackEngine internal constructor(
                 if (kotlin.math.abs(latest.positionMs - positionMs) >= UPGRADE_RESEEK_THRESHOLD_MS) {
                     if (!track.decoder.seek(latest.positionMs * 1_000)) {
                         DesktopTrackLog.log("quality upgrade rejected: replacement seek failed")
-                        track.decoder.close()
+                        track.close()
                         refuseBrokenLossless()
                         return@fold false
                     }
@@ -712,7 +743,7 @@ class DesktopPlaybackEngine internal constructor(
                         "quality upgrade rejected: ${DesktopMusicSources.sourceNameFor(stream)} " +
                             "did not supply PCM; continuing the current rendition",
                     )
-                    track.decoder.close()
+                    track.close()
                     refuseBrokenLossless()
                     return@fold false
                 }
@@ -720,7 +751,7 @@ class DesktopPlaybackEngine internal constructor(
                 if (!running.get() || loadGeneration.get() != generation ||
                     ready.song?.videoId != song.videoId
                 ) {
-                    track.decoder.close()
+                    track.close()
                     return@fold false
                 }
                 commands += Command.ReplaceCurrent(
@@ -965,7 +996,7 @@ class DesktopPlaybackEngine internal constructor(
                             // A newer [prepareNext] may have asked for another track while this one
                             // was resolving.
                             if (generation != nextGeneration.get() || nextSong?.videoId != song.videoId) {
-                                track.decoder.close()
+                                track.close()
                                 live.pendingSubstitute?.cancel()
                                 return@fold
                             }
@@ -1064,6 +1095,8 @@ class DesktopPlaybackEngine internal constructor(
         upgradeJob?.cancel()
         recoveryJob?.cancel()
         recoveryJob = null
+        proactiveRecoveryJob?.cancel()
+        proactiveRecoveryJob = null
         loadGeneration.incrementAndGet()
         nextGeneration.incrementAndGet()
         synchronized(threadLock) { thread?.interrupt() }
@@ -1660,6 +1693,13 @@ class DesktopPlaybackEngine internal constructor(
             else state
         }
 
+        // A replacement may already be decoded in parallel from a future range refusal.
+        // Prefer it over a second source walk, then re-seek it to the live playhead.
+        if (track.preparedRecovery != null) {
+            activatePreparedRecovery(track)
+            return
+        }
+
         // If an upgraded lossless source later goes silent, do not reopen the same
         // rendition twice while the player is stuck. Try other configured sources,
         // including YouTube, and remember the broken source for the next selection.
@@ -1707,7 +1747,7 @@ class DesktopPlaybackEngine internal constructor(
                                     }
                                 } finally {
                                     if (!queued) {
-                                        replacement.decoder.close()
+                                        replacement.close()
                                         live.pendingSubstitute?.cancel()
                                     }
                                 }
@@ -1736,6 +1776,114 @@ class DesktopPlaybackEngine internal constructor(
                     track,
                     failure.message?.takeIf { it.isNotBlank() } ?: failure.javaClass.simpleName,
                 )
+            }
+        }
+    }
+
+    /**
+     * Starts preparing an alternate decoder as soon as a prefetched future YouTube range is
+     * refused. The original deck keeps playing until its own decoder actually fails.
+     */
+    private fun prepareRefusedRangeRecovery(videoId: String) {
+        val track = current?.takeIf {
+            it.song.videoId == videoId && it.stream.sourceId == "youtube" &&
+                it.preparedRecovery == null && !it.proactiveRecoveryPending &&
+                !it.recoveryRequested && _state.value.song?.videoId == videoId && !_state.value.isLoading
+        } ?: return
+
+        track.proactiveRecoveryPending = true
+        proactiveRecoveryJob?.cancel()
+        val resumeMs = (playhead.at(sink.framesPlayed()).coerceAtLeast(track.startUs) / 1_000L).coerceAtLeast(0L)
+        DesktopTrackLog.log("preparing alternate decoder ahead of refused CDN range for '${track.song.title}' at ${resumeMs}ms")
+        proactiveRecoveryJob = scope.launch {
+            var opened: Track? = null
+            var pending: Deferred<DesktopStream?>? = null
+            var handedOff = false
+            try {
+                val live = resolveForPlayback(track.song, excludedSourceId = null, timeoutMs = RECOVERY_SOURCE_TIMEOUT_MS)
+                    .getOrElse { throw it }
+                pending = live.pendingSubstitute
+                if (live.stream.url == track.stream.url) error("resolver returned the refused stream again")
+                val replacement = openTrack(track.song, live.stream, resumeMs).getOrElse { throw it }
+                opened = replacement
+                val ready = runInterruptible {
+                    replacement.decoder.awaitBuffered(UPGRADE_PRIME_SAMPLES, UPGRADE_PRIME_TIMEOUT_MS)
+                }
+                currentCoroutineContext().ensureActive()
+                if (!ready) error("alternate source did not produce decoded PCM")
+                commands += Command.ProactiveRecoveryReady(track, replacement, pending)
+                handedOff = true
+                opened = null
+                pending = null
+                java.util.concurrent.locks.LockSupport.unpark(thread)
+            } catch (cancelled: CancellationException) {
+                if (running.get()) {
+                    commands += Command.ProactiveRecoveryFailed(track, "proactive preparation cancelled")
+                    java.util.concurrent.locks.LockSupport.unpark(thread)
+                }
+                throw cancelled
+            } catch (failure: Throwable) {
+                commands += Command.ProactiveRecoveryFailed(
+                    track,
+                    failure.message?.takeIf { it.isNotBlank() } ?: failure.javaClass.simpleName,
+                )
+                java.util.concurrent.locks.LockSupport.unpark(thread)
+            } finally {
+                if (!handedOff) {
+                    opened?.close()
+                    pending?.cancel()
+                }
+            }
+        }
+    }
+
+    /** Re-seeks a prepared alternate to the latest heard playhead before the deck is installed. */
+    private fun activatePreparedRecovery(track: Track) {
+        if (current !== track || !track.recoveryRequested) return
+        val replacement = track.preparedRecovery ?: return
+        val pending = track.preparedRecoverySubstitute
+        track.preparedRecovery = null
+        track.preparedRecoverySubstitute = null
+        val resumeMs = (playhead.at(sink.framesPlayed()).coerceAtLeast(track.startUs) / 1_000L).coerceAtLeast(0L)
+        val previousMs = replacement.startUs / 1_000L
+        if (kotlin.math.abs(resumeMs - previousMs) >= UPGRADE_RESEEK_THRESHOLD_MS) {
+            if (!replacement.decoder.seek(resumeMs * 1_000L)) {
+                replacement.close()
+                pending?.cancel()
+                commands += Command.RecoveryFailed(track, "prepared alternate could not seek to the heard playhead")
+                return
+            }
+            replacement.startUs = resumeMs * 1_000L
+        }
+        replacement.recoveryAttempt = track.recoveryAttempt
+        recoveryJob?.cancel()
+        recoveryJob = scope.launch {
+            var queued = false
+            try {
+                val ready = runInterruptible {
+                    replacement.decoder.awaitBuffered(UPGRADE_PRIME_SAMPLES, UPGRADE_PRIME_TIMEOUT_MS)
+                }
+                currentCoroutineContext().ensureActive()
+                if (ready) {
+                    commands += Command.RecoverCurrent(track, replacement, pending)
+                    queued = true
+                } else {
+                    commands += Command.RecoveryFailed(track, "prepared alternate lost decoded PCM before handoff")
+                }
+                java.util.concurrent.locks.LockSupport.unpark(thread)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                commands += Command.RecoveryFailed(
+                    track,
+                    failure.message?.takeIf { it.isNotBlank() } ?: failure.javaClass.simpleName,
+                )
+                java.util.concurrent.locks.LockSupport.unpark(thread)
+            } finally {
+                if (!queued) {
+                    replacement.close()
+                    pending?.cancel()
+                }
             }
         }
     }
@@ -1826,7 +1974,7 @@ class DesktopPlaybackEngine internal constructor(
         sink.drain()
         visual.cancel()
         current = null
-        track.decoder.close()
+        track.close()
         _state.update {
             it.copy(isPlaying = false, positionMs = it.durationMs, positionSampledAtNanos = System.nanoTime())
         }
@@ -1840,7 +1988,7 @@ class DesktopPlaybackEngine internal constructor(
         transitionEcho = null
         outgoingFilter.open()
         incomingFilter.open()
-        current?.decoder?.close()
+        current?.close()
         current = incoming
         incoming.decoder.prepareForPlayback()
         if (incoming.tempo != null && kotlin.math.abs(incoming.tempoRate - 1.0) > .0001) {
@@ -2002,7 +2150,7 @@ class DesktopPlaybackEngine internal constructor(
             val hadSwitched = displaySwitched
             if (command is Command.Select && command.generation != loadGeneration.get()) continue
             if (command is Command.Start && command.generation != loadGeneration.get()) {
-                command.track.decoder.close(); continue
+                command.track.close(); continue
             }
             if (command is Command.Select || command is Command.Start || command is Command.SeekTo || command is Command.Reconfigure || command == Command.Flush || command == Command.ClearUpcoming) {
                 if (command == Command.ClearUpcoming && fadeRemaining <= 0 && !wasLoop) visual.cancelArmed()
@@ -2022,9 +2170,9 @@ class DesktopPlaybackEngine internal constructor(
                             it.freshForSelection() &&
                             it.decoder.state !in setOf(DesktopDecodeState.FAILED, DesktopDecodeState.CLOSED)
                     }
-                    current?.decoder?.close()
+                    current?.close()
                     current = null
-                    if (upcoming !== prepared) upcoming?.decoder?.close()
+                    if (upcoming !== prepared) upcoming?.close()
                     upcoming = null
                     fadeRemaining = 0
                     sink.flush()
@@ -2038,7 +2186,7 @@ class DesktopPlaybackEngine internal constructor(
                 is Command.Start -> startTrack(command.track, command.playWhenReady)
                 is Command.ReplaceCurrent -> {
                     if (command.generation == loadGeneration.get()) replaceCurrent(command.track, command.playWhenReady)
-                    else command.track.decoder.close()
+                    else command.track.close()
                 }
                 is Command.SwitchVersion -> {
                     val eligible = running.get() &&
@@ -2047,7 +2195,7 @@ class DesktopPlaybackEngine internal constructor(
                         fadeRemaining <= 0 && loopRuntime == null && !displaySwitched &&
                         !command.confirmation.isCancelled
                     if (!eligible) {
-                        command.track.decoder.close()
+                        command.track.close()
                         command.confirmation.complete(false)
                     } else {
                         loadGeneration.incrementAndGet()
@@ -2069,7 +2217,7 @@ class DesktopPlaybackEngine internal constructor(
                     recoveryJob = null
                     val failed = command.failed
                     if (current !== failed || !failed.recoveryRequested) {
-                        command.replacement.decoder.close()
+                        command.replacement.close()
                         command.pendingSubstitute?.cancel()
                     } else {
                         failed.recoveryRequested = false
@@ -2091,11 +2239,39 @@ class DesktopPlaybackEngine internal constructor(
                         failDecoderRecovery(command.failed, command.reason)
                     }
                 }
+                is Command.PrepareRefusedRange -> prepareRefusedRangeRecovery(command.videoId)
+                is Command.ProactiveRecoveryReady -> {
+                    val failed = command.failed
+                    failed.proactiveRecoveryPending = false
+                    if (current !== failed || failed.stream.sourceId != "youtube" ||
+                        _state.value.song?.videoId != failed.song.videoId || _state.value.isLoading
+                    ) {
+                        command.replacement.close()
+                        command.pendingSubstitute?.cancel()
+                    } else {
+                        failed.preparedRecovery?.close()
+                        failed.preparedRecoverySubstitute?.cancel()
+                        failed.preparedRecovery = command.replacement
+                        failed.preparedRecoverySubstitute = command.pendingSubstitute
+                        DesktopTrackLog.log("alternate decoder primed ahead of CDN refusal for '${failed.song.title}'")
+                        if (failed.recoveryRequested) {
+                            recoveryJob?.cancel()
+                            recoveryJob = null
+                            activatePreparedRecovery(failed)
+                        }
+                    }
+                }
+                is Command.ProactiveRecoveryFailed -> {
+                    command.failed.proactiveRecoveryPending = false
+                    if (current === command.failed) {
+                        DesktopTrackLog.log("proactive decoder preparation failed for '${command.failed.song.title}': ${command.reason}")
+                    }
+                }
                 is Command.Upcoming -> {
                     queuedUpcoming.remove(command.generation)
-                    if (command.generation != nextGeneration.get()) command.track.decoder.close()
+                    if (command.generation != nextGeneration.get()) command.track.close()
                     else {
-                        upcoming?.decoder?.close()
+                        upcoming?.close()
                         upcoming = command.track
                     }
                 }
@@ -2106,12 +2282,12 @@ class DesktopPlaybackEngine internal constructor(
                             "incoming '${track.song.title}' upgraded to " +
                                 "${track.stream.format.summary.ifBlank { "another rendition" }} before its transition",
                         )
-                        upcoming?.decoder?.close()
+                        upcoming?.close()
                         upcoming = track
                         settleIncomingSearch(track.song)
                     } else {
                         // The blend began while it was opening: it is heard on the playing deck instead.
-                        track.decoder.close()
+                        track.close()
                         playingUpgrade(track.song, track.stream)
                     }
                 }
@@ -2141,7 +2317,7 @@ class DesktopPlaybackEngine internal constructor(
                     // Once announced, the incoming song is the queue's current item. Keep it
                     // alive when a queue edit clears what comes after the active handoff.
                     if (displaySwitched && upcoming != null) promoteUpcoming()
-                    upcoming?.decoder?.close()
+                    upcoming?.close()
                     upcoming = null
                     val wasBlending = fadeRemaining > 0
                     fadeRemaining = 0
@@ -2152,9 +2328,9 @@ class DesktopPlaybackEngine internal constructor(
                     if (wasBlending) endBlend()
                 }
                 Command.Flush -> {
-                    current?.decoder?.close()
+                    current?.close()
                     current = null
-                    upcoming?.decoder?.close()
+                    upcoming?.close()
                     upcoming = null
                     fadeRemaining = 0
                     sink.flush()
@@ -2176,7 +2352,7 @@ class DesktopPlaybackEngine internal constructor(
         // An upgrade that arrives after the handoff has begun is no longer worth interrupting the
         // audible transition. Keep the running pair intact and retire the unused decoder.
         if (fadeRemaining > 0 || loopRuntime != null || displaySwitched) {
-            track.decoder.close()
+            track.close()
             return
         }
         sink.flush()
@@ -2192,7 +2368,7 @@ class DesktopPlaybackEngine internal constructor(
         visual.cancel()
         // Never the one being started: a restart of the current track would otherwise close the
         // decoder it is about to read from.
-        if (current !== track) current?.decoder?.close()
+        if (current !== track) current?.close()
         current = track
         if (analysisSource == null && automixEnabled) analyzer.focusOn(track.song.videoId, nextSong?.videoId)
         track.decoder.prepareForPlayback()
@@ -2411,7 +2587,7 @@ class DesktopPlaybackEngine internal constructor(
             nextGeneration.incrementAndGet()
             nextResolveJob?.cancel()
             upcoming = null
-            held.decoder.close()
+            held.close()
             resolveUpcoming(held.song, nextLocalStream, race = true)
         }
         val status = analysisStatus(track)
@@ -2902,21 +3078,21 @@ class DesktopPlaybackEngine internal constructor(
     private fun closeEverything() {
         visual.cancel()
         discardLoop()
-        current?.decoder?.close()
-        upcoming?.decoder?.close()
+        current?.close()
+        upcoming?.close()
         current = null
         upcoming = null
         while (true) {
             when (val command = commands.poll() ?: break) {
-                is Command.Start -> command.track.decoder.close()
-                is Command.Upcoming -> command.track.decoder.close()
-                is Command.ReplaceCurrent -> command.track.decoder.close()
+                is Command.Start -> command.track.close()
+                is Command.Upcoming -> command.track.close()
+                is Command.ReplaceCurrent -> command.track.close()
                 is Command.SwitchVersion -> {
-                    command.track.decoder.close()
+                    command.track.close()
                     command.confirmation.complete(false)
                 }
-                is Command.ReplaceUpcoming -> command.track.decoder.close()
-                is Command.RecoverCurrent -> { command.replacement.decoder.close(); command.pendingSubstitute?.cancel() }
+                is Command.ReplaceUpcoming -> command.track.close()
+                is Command.RecoverCurrent -> { command.replacement.close(); command.pendingSubstitute?.cancel() }
                 else -> Unit
             }
         }

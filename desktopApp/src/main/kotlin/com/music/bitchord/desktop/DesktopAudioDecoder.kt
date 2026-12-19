@@ -1,5 +1,7 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.data.innertube.StreamResolver
+
 import org.bytedeco.ffmpeg.avcodec.AVCodecContext
 import org.bytedeco.ffmpeg.avcodec.AVPacket
 import org.bytedeco.ffmpeg.avformat.AVFormatContext
@@ -146,6 +148,7 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
         trace: DesktopPlaybackTrace? = null,
         diagnosticsBinding: DesktopPlaybackDiagnosticsBinding? = null,
         rangeRead: ((Long) -> Unit)? = null,
+        onPlaybackRefused: (String, Int) -> Unit = StreamResolver::onDesktopPlaybackRefused,
     ): Result<Unit> = runCatching {
         av_log_set_level(AV_LOG_ERROR)
         ensureNetwork()
@@ -167,7 +170,7 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
 
         this.diagnosticsBinding = diagnosticsBinding ?: trace?.let(::DesktopPlaybackDiagnosticsBinding)
         val opened = if (windowed) {
-            windowedContext(url, headers, cacheIdentity, cancelled, rangeRead, this.diagnosticsBinding)
+            windowedContext(url, headers, cacheIdentity, cancelled, rangeRead, this.diagnosticsBinding, onPlaybackRefused)
         } else {
             avformat_alloc_context()
         }
@@ -314,6 +317,7 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
     private fun windowedContext(
         url: String, headers: Map<String, String>, cacheIdentity: String, cancelled: () -> Boolean,
         rangeRead: ((Long) -> Unit)?, diagnosticsBinding: DesktopPlaybackDiagnosticsBinding?,
+        onPlaybackRefused: (String, Int) -> Unit,
     ): AVFormatContext {
         val wrapper = DesktopWindowedAvio(
             url = url,
@@ -323,6 +327,7 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
             cancelled = cancelled,
             rangeRead = rangeRead,
             diagnosticsBinding = diagnosticsBinding,
+            onPlaybackRefused = onPlaybackRefused,
             // Fetch the following byte range while the current one is decoded, avoiding a wait
             // at the 512 KiB boundary when the network is slower than the decode-ahead buffer.
             prefetchNext = true,
