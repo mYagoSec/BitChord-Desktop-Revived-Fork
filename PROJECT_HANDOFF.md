@@ -2301,7 +2301,7 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 - Keep every feature isolated in its own code/test/CI cycle.
 
 
-## 22. Shared red/rose collection description typography — Windows CI pending (2026-12-19)
+## 22. Shared red/rose collection description typography — Windows CI #285 passed (2026-12-19)
 
 ### Application change
 - Current cycle is typography and accent treatment only. It does not change provider description text, description loading, expansion state, overflow detection, ambiences, collection layout or action handlers.
@@ -2311,8 +2311,10 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 - Provider copy remains verbatim; the existing three-line collapse and Read more / Show less behavior are untouched.
 
 ### Validation
-- Exact-head Windows Portable ZIP CI is required before this cycle is marked complete. Record the full workflow result, logs and ZIP artifact here.
-- PR #11 remains open/draft/unmerged, base `custom`, head `test/integrated-windows-build`. Do not alter `custom` or upstream.
+- Application commit: `16dba050cc172e8eb5e5625d286db64f5650b79f` (`style(collection): unify rose description typography`).
+- Exact-head Windows Portable ZIP workflow [#285](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50495814063) passed: Windows desktop tests, portable build, Automix runtime/model packaging, ZIP packaging, in-place update helper and artifact upload. The build logs show `BUILD SUCCESSFUL`, zero native compiler errors and all updater PASS checks.
+- Artifact: `BitChord-Custom-Portable-dev-test`, ID `17312874575`, size `279,918,534` bytes (279.9 MB), SHA-256 `c3b7ce4a6038112d35aa77c25f7fccf88f778f568eb57c14a05a5d64d1a13739`, expires `2026-12-26T14:09:57Z`.
+- CI/build validation does not replace manual visual acceptance. PR #11 remains open/draft/unmerged, base `custom`, head `test/integrated-windows-build`. Do not alter `custom` or upstream.
 
 ### Next work
 - After this exact-head CI passes, replace the old curved ambience with the user's diffuse warm orange/terracotta glow reference (no visible arch, band or divider).
