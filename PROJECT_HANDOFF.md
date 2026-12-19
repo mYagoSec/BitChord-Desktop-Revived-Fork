@@ -2117,7 +2117,7 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 - Timeout boundary confirmed in this fork: `PoTokenGenerator.getWebClientPoToken()` wraps WebView availability, minter creation and streaming/player token generation in an 8,000 ms timeout. A timeout is logged and returns `null` so prewarm can proceed without a PoToken; the lower-level `DesktopPoTokenWebView` has a 45,000 ms initialization ceiling, but the outer provider deadline normally bounds how long prewarm waits. Do not increase either timeout as part of startup scheduling.
 - Trade-off to measure: the desktop PoToken provider's `available` check can start the JavaFX toolkit, and a successful prewarm may retain a JavaFX WebView/PoToken minter for reuse. The delayed startup warm-up is therefore intentionally conditional on YouTube being enabled, but it can add idle RAM/CPU work even if the user does not immediately play a track. Record that cost alongside cold-first-play improvement during the final manual run; do not present startup prewarm as a free optimization.
 - Concurrency audit against the pinned dependency source: `YouTubeCipherService` v0.7.0 uses one `operationMutex` for `initialize`, EJS cache installation, JS preload and player-code solving; its solver cache has a separate `cacheMutex`. `InnerTubeExtractor` also guards player-config fetch/cache operations with its `playerConfigFetchMutex`. This means startup warm-up and first extraction serialize cipher work internally; the resolver's new local mutex only prevents duplicate persistent-cache callback installation. Keep the warm-up asynchronous and do not add a second layer that blocks the UI.
-- Proposed next isolated cycle after #276 is green: request startup warm-up from the desktop-only `DesktopYouTubePlayback.configure()` path, using the existing 2,000 ms delay. If the first track is requested before the delayed warm-up starts, promote it to immediate warm-up rather than leaving the delay in place. Centralize the suspendable preprocessed-player-cache setup so both startup warm and first extraction cannot race it. Keep the warm-up asynchronous (no UI-thread wait), preserve session-change cancellation/re-warm, and test scheduling, early first-play promotion, and cache setup ordering. Do not change the 12-second InnerTubeX extraction budget or playback audio settings in this cycle.
+- This proposed improvement was implemented in application commit `111febbb69e58033ef4f9eec984a35d3b325af3a` and is detailed in Section 17: desktop config schedules the existing 2,000 ms delayed warm-up after interactive startup; a first extraction before the delay expires promotes it to immediate; player-cache callback installation is serialized by a local mutex with a fast path after setup; session changes restart a previously scheduled warm-up. The 12-second InnerTubeX extraction budget and playback audio settings were not changed.
 
 ---
 
@@ -2144,3 +2144,29 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 ### Live repository state
 - PR #11 remains open, draft and unmerged; base `custom`; head `test/integrated-windows-build`. Keep `custom` unchanged and upstream read-only.
 - No manual testing until the startup-prewarm change and its complete Windows Portable ZIP validation are green.
+
+---
+
+## 17. Desktop startup InnerTubeX warm-up — Windows CI #278 in progress (2026-12-19)
+
+### Application change
+- Commit: `111febbb69e58033ef4f9eec984a35d3b325af3a`, `perf(innertubex): warm player after desktop startup`.
+- `DesktopYouTubePlayback.configure()` now schedules InnerTubeX prewarm after `InnerTubeXResolver.init()`. The call runs in the desktop startup path only when YouTube playback is enabled; that startup path runs after the application becomes interactive and account restoration completes.
+- Uses the existing `WARM_DELAY_MS = 2_000L`. It does not block the UI: `scheduleWarmLocked` launches on the resolver's IO scope. The warm-up prepares player config, cipher/EJS and the platform PoToken provider before the first usual track request.
+- If the first audio/video extraction is requested while the 2-second warm-up is still pending, `ensureWarmed()` promotes it to immediate by cancelling the delayed job and launching the same prewarm at zero delay. Platforms without a desktop startup hook still schedule immediate prewarm on their first extraction.
+- Persistent player cache callback installation now uses a local `Mutex` to prevent a race between startup warm and first extraction. The atomic fast path avoids contending on that mutex once configuration is complete. The cipher service's own `operationMutex` remains responsible for serializing cipher/EJS operations.
+- A session change cancels/restarts an already-scheduled warm-up immediately for the new cookie/visitor. Existing cancellation and failure logging behaviour is preserved.
+- Added five focused policy tests: deduplicated delayed startup scheduling; first-play promotion to immediate; session change while still delayed; immediate warm-up on first extraction without a startup hook; and restart after session change when an earlier warm-up had already started.
+- No change to the 12-second InnerTubeX extraction budget, audio codecs, bitrate, buffering, playback timeouts or UI thread flow.
+
+### Resource/performance caveat
+- Warm-up can initialize JavaFX/WebView and keep a PoToken minter alive. This is deliberately only scheduled when YouTube is enabled and runs after the window is interactive, but can add idle RAM/CPU use even when no track is played. The expected first-play benefit is still a hypothesis until measured on Windows; record resource use and compare cold first play against the next warm track before claiming it fixed the delay.
+
+### Windows CI #278
+- Workflow: [Windows Portable ZIP #278](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50453615605), exact application SHA `111febbb69e58033ef4f9eec984a35d3b325af3a`.
+- Setup, checkout, JDK 21, Gradle cache, properties and version validation passed. Windows desktop tests were running when this checkpoint was written; portable build, Automix, ZIP packaging, in-place updater exercise and artifact upload remained pending.
+- Do not push another application-code change while this exact-head workflow is active. Inspect the policy tests and full Windows job result before proceeding.
+
+### Live repository and PR state
+- PR #11 remains open, draft and unmerged; base `custom`; head `test/integrated-windows-build`. Keep `custom` unchanged and upstream `Bntagaaa/BitChord-Desktop-Revived` untouched.
+- No manual test should be requested until #278 completes the full Windows Portable ZIP workflow and all playback diagnostics are stable.
