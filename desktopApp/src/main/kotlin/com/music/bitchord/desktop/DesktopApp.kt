@@ -8404,12 +8404,13 @@ private fun DesktopSidebar(
                         when (pin) {
                             is DesktopPlaylistPin.Remote -> {
                                 val playlist = visibleAccountPlaylists.firstOrNull { it.browseId == pin.browseId }
-                                if (playlist != null) {
-                                    var dropHovered by remember(playlist.browseId) { mutableStateOf(false) }
+                                val browseId = playlist?.browseId
+                                if (playlist != null && browseId != null) {
+                                    var dropHovered by remember(browseId) { mutableStateOf(false) }
                                     DesktopSidebarItem(
                                         DesktopIcons.Actions.PlaylistPlay,
                                         playlist.title,
-                                        !settingsOpen && openedCollectionId == playlist.browseId,
+                                        !settingsOpen && openedCollectionId == browseId,
                                         modifier = Modifier.desktopSongDropTarget(
                                             onDrop = { payload -> onDropAccountPlaylist(playlist, payload) },
                                             onHoverChanged = { dropHovered = it },
@@ -8417,7 +8418,7 @@ private fun DesktopSidebar(
                                         dropTargetHovered = dropHovered,
                                         dropTargetActive = dropHovered,
                                         thumbnailUrl = playlist.thumbnailUrl.takeIf { showPlaylistCovers },
-                                        onPinToggle = { DesktopAppUiHost.toggleRemotePin(pin.accountId, playlist.browseId) },
+                                        onPinToggle = { DesktopAppUiHost.toggleRemotePin(pin.accountId, browseId) },
                                         pinned = true,
                                         pinTooltip = "Unpin playlist",
                                     ) { onOpenAccountPlaylist(playlist) }
@@ -8460,12 +8461,15 @@ private fun DesktopSidebar(
                     }
                 }
                 items(unpinnedAccountPlaylists, key = { "account:${it.browseId}" }) { playlist ->
-                    var dropHovered by remember(playlist.browseId) { mutableStateOf(false) }
-                    val hasLegacyPin = DesktopPlaylistPinStore.hasUnassignedLegacy(playlistPins, playlist.browseId)
+                    val browseId = playlist.browseId
+                    var dropHovered by remember(browseId) { mutableStateOf(false) }
+                    val hasLegacyPin = browseId?.let {
+                        DesktopPlaylistPinStore.hasUnassignedLegacy(playlistPins, it)
+                    } == true
                     DesktopSidebarItem(
                         DesktopIcons.Actions.PlaylistPlay,
                         playlist.title,
-                        !settingsOpen && openedCollectionId == playlist.browseId,
+                        !settingsOpen && openedCollectionId == browseId,
                         modifier = Modifier.desktopSongDropTarget(
                             onDrop = { payload -> onDropAccountPlaylist(playlist, payload) },
                             onHoverChanged = { dropHovered = it },
@@ -8473,8 +8477,8 @@ private fun DesktopSidebar(
                         dropTargetHovered = dropHovered,
                         dropTargetActive = dropHovered,
                         thumbnailUrl = playlist.thumbnailUrl.takeIf { showPlaylistCovers },
-                        onPinToggle = accountId?.let { id ->
-                            { DesktopAppUiHost.toggleRemotePin(id, playlist.browseId) }
+                        onPinToggle = if (browseId == null) null else accountId?.let { id ->
+                            { DesktopAppUiHost.toggleRemotePin(id, browseId) }
                         },
                         pinned = false,
                         pinTooltip = if (hasLegacyPin) "Assign older pin to this account" else "Pin playlist",

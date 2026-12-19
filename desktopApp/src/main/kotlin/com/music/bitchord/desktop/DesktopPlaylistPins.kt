@@ -29,6 +29,7 @@ internal object DesktopPlaylistPinStore {
             .filter(String::isNotBlank)
             .mapNotNull(::decodePin)
             .distinct()
+            .toList()
 
     /**
      * Read the old unscoped newline list once. Keep every old ID as UnassignedLegacy; the legacy
