@@ -2299,3 +2299,21 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 - After that, replace the obsolete curved ambience with the user's diffuse warm orange/terracotta glow reference, without a visible arch or divider.
 - Then implement the Apple Music Red accent mode and currently-playing row indicator, followed by complete sidebar playlist pinning and persistent playlist folders.
 - Keep every feature isolated in its own code/test/CI cycle.
+
+
+## 22. Shared red/rose collection description typography — Windows CI pending (2026-12-19)
+
+### Application change
+- Current cycle is typography and accent treatment only. It does not change provider description text, description loading, expansion state, overflow detection, ambiences, collection layout or action handlers.
+- Playlist and album descriptions now use the same active-theme rose accent token (`DesktopTheme.palette.navAccent`), which is red/rose in both dark and light palettes. The Read more / Show less affordance uses that same colour for release collections.
+- Both release types share a slightly larger 15sp / 22sp Medium body style. The existing app body font family is preserved by copying the active Material body style. Non-release collection descriptions keep their previous muted 13sp / 18sp normal treatment.
+- Added a focused typography test verifying the shared size, line height, weight and preservation of the base font family.
+- Provider copy remains verbatim; the existing three-line collapse and Read more / Show less behavior are untouched.
+
+### Validation
+- Exact-head Windows Portable ZIP CI is required before this cycle is marked complete. Record the full workflow result, logs and ZIP artifact here.
+- PR #11 remains open/draft/unmerged, base `custom`, head `test/integrated-windows-build`. Do not alter `custom` or upstream.
+
+### Next work
+- After this exact-head CI passes, replace the old curved ambience with the user's diffuse warm orange/terracotta glow reference (no visible arch, band or divider).
+- Then implement the Apple Music Red accent mode and currently-playing row indicator, followed by complete playlist pinning and persistent folders in the sidebar.

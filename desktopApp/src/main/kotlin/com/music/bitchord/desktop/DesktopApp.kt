@@ -12468,6 +12468,7 @@ private fun DesktopCollectionPage(
                         }
                     }
                     val description = collection.description?.trim()?.takeIf { it.isNotBlank() }
+                    val releaseDescriptionAccent = DesktopTheme.palette.navAccent
                     val blurb: @Composable () -> Unit = {
                         if (description != null) {
                             Column(
@@ -12487,20 +12488,20 @@ private fun DesktopCollectionPage(
                             ) {
                                 Text(
                                     description,
-                                    color = if (collection.type == BrowseType.PLAYLIST) {
-                                        DesktopAccent
+                                    color = if (isReleaseCollection) {
+                                        releaseDescriptionAccent
                                     } else {
                                         DesktopForeground.copy(alpha = 0.84f)
                                     },
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = if (collection.type == BrowseType.PLAYLIST) 14.sp else 13.sp,
-                                        lineHeight = if (collection.type == BrowseType.PLAYLIST) 20.sp else 18.sp,
-                                        fontWeight = if (collection.type == BrowseType.PLAYLIST) {
-                                            FontWeight.Medium
-                                        } else {
-                                            FontWeight.Normal
-                                        },
-                                    ),
+                                    style = if (isReleaseCollection) {
+                                        desktopReleaseDescriptionStyle(MaterialTheme.typography.bodyMedium)
+                                    } else {
+                                        MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = 13.sp,
+                                            lineHeight = 18.sp,
+                                            fontWeight = FontWeight.Normal,
+                                        )
+                                    },
                                     maxLines = if (descriptionExpanded) Int.MAX_VALUE else 3,
                                     overflow = TextOverflow.Ellipsis,
                                     onTextLayout = { layout ->
@@ -12525,7 +12526,7 @@ private fun DesktopCollectionPage(
                                             } else {
                                                 DesktopStrings["read_more", "Read more"]
                                             },
-                                            color = DesktopAccent,
+                                            color = if (isReleaseCollection) releaseDescriptionAccent else DesktopAccent,
                                             style = MaterialTheme.typography.labelLarge,
                                         )
                                     }
