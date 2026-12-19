@@ -2415,7 +2415,7 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - The next separate feature slice is accurate now-playing row identity. Do not equate title/artist equality with a unique playlist entry or use selection state as proof that audio is playing. Inspect how playlist `setVideoId` and queue `queueEntryId` flow into the active playback snapshot before designing the matching policy. Keep the later equalizer animation and Reduce animation behavior in a separate follow-up cycle.
 
 
-## 27. Playlist now-playing entry identity — Windows CI #290 pending (2026-12-19)
+## 27. Playlist now-playing entry identity — Windows CI #290 passed (2026-12-19)
 
 ### Application change
 - Application commit: `f951374c8ae4b5bf601d09cc770c5f63b2d3e165`, `fix(playlist): preserve exact now-playing entry identity`.
@@ -2440,7 +2440,7 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - PR #11 remains open/draft/unmerged, base `custom`, head branch `test/integrated-windows-build`. Do not alter `custom`, merge the PR or touch upstream.
 
 
-## 28. Live now-playing source and sink-advancement state — Windows CI #291 queued (2026-12-19)
+## 28. Live now-playing source and sink-advancement state — Windows CI #291 failed at compilation (2026-12-19)
 
 ### Application change
 - Application commit: `bc911d5586678cc60ab9da08e565264db86d7482`, `fix(playlist): derive now-playing rows from live playback state`.
@@ -2476,7 +2476,7 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 4. Keep broader relevant collection action/icon red coverage separate. Sidebar pins/folders follow after the current-track visual pass.
 - PR #11 remains open/draft/unmerged, base `custom`, development branch `test/integrated-windows-build`. Do not alter `custom`, merge the PR or touch upstream.
 
-## 29. Compile correction — exact now-playing source for shared desktop song rows — Windows CI #292 in progress (2026-12-19)
+## 29. Compile correction — exact now-playing source for shared desktop song rows — Windows CI #292 passed (2026-12-19)
 
 ### Application correction
 - Commit: `e66a84fabb3bdc5b842353416b98d94811417f4b`, `fix(playlist): update queue row to live now-playing state`.
@@ -2492,7 +2492,7 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - Artifact: `BitChord-Custom-Portable-dev-test`; ID `17323893298`; artifact wrapper size 279,936,618 bytes; wrapper SHA-256 `0732458e31e451175d1e16ed94e881240df0ff4edd4f2c85f4a001afd85deaf0`; expires `2026-12-26T18:33:50Z`. [Download from Actions artifacts](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50523061017/artifacts/17323893298).
 - No application source was pushed while #292 was running. The only intervening commit was a documentation-only `[skip ci]` correction to the handoff.
 
-## 30. Local audio-engine clock bridge — Windows Portable ZIP #293 queued (2026-12-19)
+## 30. Local audio-engine clock bridge — Windows Portable ZIP #293 failed at compilation (2026-12-19)
 
 ### Application change
 - App commit: `6a06c3d5327e64b846a8a315c1d4389c82fa7802`, `fix(playback): sync local engine clock to stable playhead`.
@@ -2520,7 +2520,7 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - PR #11 remains open/draft/unmerged, base `custom`, development branch `test/integrated-windows-build`. Do not edit `custom`, merge PR #11 or touch upstream.
 
 
-## 31. Remote clock flow import correction — Windows Portable ZIP #294 queued (2026-12-19)
+## 31. Remote clock flow import correction — Windows Portable ZIP #294 passed (2026-12-19)
 
 ### Application correction
 - Commit: `b710d7dd0d45548a5874d56a3110e978ce478f38`, `fix(playback): import remote clock flow operators`.
@@ -2540,7 +2540,7 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - Broader collection action/icon red coverage and sidebar playlist pins/folders are separate later cycles.
 
 
-## 32. Apple Music Red playlist now-playing equalizer — Windows Portable ZIP #295 queued (2026-12-19)
+## 32. Apple Music Red playlist now-playing equalizer — Windows Portable ZIP #295 passed (2026-12-19)
 
 ### Application change
 - Application commit: `3fe225a7b5fab21cc2d2791075c2afec6a86990a`, `feat(playlist): add Apple Music Red now-playing equalizer`.
