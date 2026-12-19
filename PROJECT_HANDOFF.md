@@ -2369,3 +2369,25 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - Application repair head: `08ec6f990776c137d75c4edb97e2a9e15bbab17e`.
 - Static preflight reviewed after the #287 failure: the missing `collectionAmbienceExtentPx` helper is present; the duplicate `lerp` import is gone; non-release contrast remains at the original 1.30 and warm release contrast is isolated at 1.18; the overlay has two radial sources and no arch/DstIn mask; the full header is measured; and focused tests cover warm-release selection, the existing non-release aura and measured/fallback extent.
 - Exact-head Windows Portable workflow #288 is still running its Windows desktop test step as of this handoff update. There is no ZIP yet. Do not start Apple Music Red until #288 is green and its artifact is verified.
+
+
+## 25. Diffuse warm collection ambience — Windows CI #288 passed (2026-12-19)
+
+### Application change
+- Repair commit: `08ec6f990776c137d75c4edb97e2a9e15bbab17e`, `fix(collection): restore diffuse ambience extent helper`.
+- Restored the missing `collectionAmbienceExtentPx` helper used by the release-header overlay and its measured full-header extent. The helper includes the header bottom, current scroll offset and fade extension, with a safe fallback before layout measurement.
+- Restored the original `1.30f` contrast threshold for non-release collection ambience. The dedicated warm release selector uses its isolated `1.18f` threshold; the generic artist/other collection selector keeps its original lifted theme-accent fallback.
+- Removed a duplicate `lerp` import. The release overlay retains its broad vertical wash and two low-opacity radial sources, with no old arc/path/DstIn mask. The measured glow spans the whole release header plus the 112 dp fade tail.
+- Focused tests cover warm artwork selection, cool/monochrome fallback, preservation of the existing non-release aura, measured full-header extent and pre-layout fallback.
+
+### Validation — exact-head Windows Portable ZIP #288 passed
+- Workflow: [Windows Portable ZIP #288](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50498149332), run ID `50498149332`; it tested the exact application commit `08ec6f990776c137d75c4edb97e2a9e15bbab17e`.
+- Every job step passed: Windows desktop tests, portable application build, Automix native runtime/on-demand model packaging verification, ZIP packaging, real portable in-place update-helper exercise and artifact upload.
+- Logs confirm the actual portable ZIP was installed into the same directory and verified. Additional cases passed for launcher-parent exit, transient file-lock retry, nested Gradle archive-root detection, ambiguous executable-root rejection, ZIP traversal rejection, rollback after a simulated swap failure and cleanup of staged ZIPs.
+- Artifact: `BitChord-Custom-Portable-dev-test`; ID `17314172666`; size `279,918,074` bytes; SHA-256 `d76683e64740005db11cd9741780ee6c24f3adf7384e3c5d9afcdaf2c771326d`; expires `2026-12-26T14:33:00Z`. [Download from Actions artifacts](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50498149332/artifacts/17314172666).
+- The artifact is the Windows portable ZIP, not an installer. CI confirms compilation, automated tests, packaging and update-helper behavior; it does not replace manual visual acceptance of the glow in the user's environment.
+
+### Branch and next scope
+- Docs-only handoff update follows the tested application commit; application source for the ambience cycle is unchanged after the exact-head CI run.
+- PR #11 remains open/draft/unmerged; base `custom`; development branch `test/integrated-windows-build`. Do not alter `custom` or upstream.
+- Apple Music Red is the next planned area. Before editing it, inspect and isolate one small vertical slice; keep the persistent mode, primary button color, current-playing row state and equalizer/reduced-motion behavior separable. Do not claim the whole mode complete until every slice has its own green exact-head Windows Portable ZIP cycle and manual behavior is checked.
