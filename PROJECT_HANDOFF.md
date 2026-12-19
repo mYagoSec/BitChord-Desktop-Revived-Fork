@@ -2558,10 +2558,13 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - The animated composable alone owns `rememberInfiniteTransition`; the static composable has no animation state. The pure presentation helper was inspected in the exact commit.
 - The commit was created against branch head `54701c5d0e7d3ed16b42a9ff71d0589e52397ddf`, after #294 passed, and pushed with an exact expected-head ref update.
 
-### Validation — exact-head Windows Portable ZIP #295 queued
+### Validation — exact-head Windows Portable ZIP #295 passed
 - Workflow: [Windows Portable ZIP #295](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50527065542), run ID `50527065542`; exact tested application SHA `3fe225a7b5fab21cc2d2791075c2afec6a86990a`.
-- No CI pass or artifact is claimed yet. Wait for the exact-head Windows desktop tests, portable build, Automix verification, ZIP packaging, real in-place updater exercise and artifact upload.
-- Do not push application code while #295 is queued or running. If it fails, inspect the first actual compiler/test diagnostic and make only the smallest correction.
+- All workflow stages passed: Windows desktop tests, portable application build, Automix native runtime/on-demand model verification, ZIP packaging, real portable in-place updater exercise and artifact upload. The desktop build logged `BUILD SUCCESSFUL in 7m 35s`, the distributable task logged `BUILD SUCCESSFUL in 39s`, and the Automix JNI DLL loaded successfully on the Windows runner.
+- The actual portable ZIP was 279,958,288 bytes. Updater checks passed for same-directory replacement, waiting for the jpackage launcher parent to exit, transient Win32 file-lock retry, nested archive-root detection, ambiguous-root rejection, rollback after simulated folder-swap failure, ZIP traversal rejection and installation/verification of the actual produced ZIP.
+- Artifact: `BitChord-Custom-Portable-dev-test`; ID `17325193501`; wrapper size 279,958,486 bytes; wrapper SHA-256 `52197a25ddcb07b84f0139be57c54cc330f7459d8e738546f27fd97e7b927e30`; expires `2026-12-26T19:11:17Z`. [Download from Actions artifacts](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50527065542/artifacts/17325193501).
+- Downloaded and inspected the uploaded wrapper. It contains exactly one inner file, `BitChord-dev-test-windows-x64-portable.zip`. The inner ZIP is 279,958,288 bytes, SHA-256 `f700f687e8e954faa42c96639b90c492193eb753a0a92cd5cb60c174cf3e8251`, with 384 entries under one `BitChord/` root. `BitChord/BitChord.exe` and `BitChord/.bitchord-portable` are present; no MSI or Setup installer is included.
+- This validates compile, tests, packaging and updater behavior. Manually checking the red playlist title/equalizer, Reduce animation and pause/buffer states in the user's Windows session remains a user-side visual acceptance check.
 
 ### Post-commit review notes for the next small polish pass
 - The current red-mode row calls `nowPlayingState.isActivelyAdvancing` even when Reduce animation is enabled. The static Canvas correctly has no transition, but the active row still subscribes to the mutable playhead and can recompose on every clock sample. Add a short-circuit for `!LocalDesktopReduceAnimation.current` before reading the advancement state.
