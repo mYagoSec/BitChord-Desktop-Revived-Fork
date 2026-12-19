@@ -39,6 +39,7 @@ class DesktopInstantPlaybackEngineTest {
         override val deviceName = "test collector"
         override val bufferBytes = 0
         val rates = CopyOnWriteArrayList<Int>()
+        val writeStartedAtNanos = CopyOnWriteArrayList<Long>()
         @Volatile var writes = 0
         @Volatile private var frames = 0L
         @Volatile var peak = 0f
@@ -49,6 +50,7 @@ class DesktopInstantPlaybackEngineTest {
             return Result.success(requested)
         }
         override fun write(samples: FloatArray, count: Int): Int {
+            writeStartedAtNanos += System.nanoTime()
             var maximum = peak
             var silentSamples = 0
             for (index in 0 until count) {
@@ -283,6 +285,112 @@ class DesktopInstantPlaybackEngineTest {
             waitFor("native fallback PCM") { output.writes > 0 }
             assertNull(engine.state.value.error)
         } finally { server.stop(0) }
+    }
+
+    @Test fun `late CDN refusal reopens an alternate source at the heard position`() {
+        val interruptedSource = tone(seconds = 20)
+        val alternateSource = tone(seconds = 20)
+        val media = File(interruptedSource.url).readBytes()
+        val refusalBoundary = 1_048_576L
+        assertTrue(media.size > refusalBoundary)
+
+        val requestedStarts = CopyOnWriteArrayList<Long>()
+        val refusedStarts = CopyOnWriteArrayList<Long>()
+        val server = com.sun.net.httpserver.HttpServer.create(
+            java.net.InetSocketAddress("127.0.0.1", 0), 0,
+        )
+        server.createContext("/audio") { exchange ->
+            val range = exchange.requestHeaders.getFirst("Range")
+            val match = Regex("""bytes=(\d+)-(\d+)""").find(range.orEmpty())
+            if (match == null) {
+                exchange.sendResponseHeaders(403, -1)
+                exchange.close()
+                return@createContext
+            }
+
+            val from = match.groupValues[1].toLong()
+            val requestedEnd = match.groupValues[2].toLong()
+            requestedStarts += from
+            if (from >= refusalBoundary) {
+                refusedStarts += from
+                exchange.sendResponseHeaders(403, -1)
+                exchange.close()
+                return@createContext
+            }
+
+            val end = minOf(requestedEnd, media.lastIndex.toLong())
+            val slice = media.copyOfRange(from.toInt(), end.toInt() + 1)
+            exchange.responseHeaders.set("Accept-Ranges", "bytes")
+            exchange.responseHeaders.set("Content-Type", "audio/wav")
+            exchange.responseHeaders.set("Content-Range", "bytes $from-$end/${media.size}")
+            exchange.sendResponseHeaders(206, slice.size.toLong())
+            exchange.responseBody.use { it.write(slice) }
+        }
+        server.start()
+
+        val output = Output(acceleration = 2)
+        val resolutions = AtomicInteger()
+        val recoveryPositionMs = java.util.concurrent.atomic.AtomicLong(-1L)
+        lateinit var player: DesktopPlaybackEngine
+        val track = song("late-refusal-${System.nanoTime()}")
+        player = DesktopPlaybackEngine({}, {}, output, sourceTimeoutMs = 8_000) { _, _, _, _ ->
+            if (resolutions.incrementAndGet() == 1) {
+                Result.success(DesktopLiveResolution(
+                    DesktopStream(
+                        url = "http://127.0.0.1:${server.address.port}/audio",
+                        sourceId = "youtube",
+                        windowedReads = true,
+                    ),
+                ))
+            } else {
+                recoveryPositionMs.set(player.state.value.positionMs)
+                Result.success(DesktopLiveResolution(alternateSource))
+            }
+        }.also { engines += it }
+
+        try {
+            player.load(track)
+            waitFor("initial source PCM") { output.writes > 0 && player.state.value.song?.videoId == track.videoId }
+            val initialSeekCount = player.state.value.seeks
+            waitFor("late CDN range refusal") { refusedStarts.isNotEmpty() }
+            waitFor("engine re-resolves the failed YouTube source") { resolutions.get() >= 2 }
+            val heardPositionAtRecovery = recoveryPositionMs.get()
+            assertTrue(
+                heardPositionAtRecovery >= 1_000L,
+                "recovery started at ${heardPositionAtRecovery}ms instead of preserving a played position",
+            )
+            assertTrue(requestedStarts.any { it >= refusalBoundary }, "the server never saw the refused range")
+
+            waitFor("replacement deck installed") {
+                player.state.value.seeks > initialSeekCount && player.state.value.streamSourceId == null
+            }
+            val positionAtSwap = player.state.value.positionMs
+            assertTrue(
+                positionAtSwap in (heardPositionAtRecovery - 500L)..(heardPositionAtRecovery + 1_000L),
+                "replacement started at ${positionAtSwap}ms; recovery should resume near ${heardPositionAtRecovery}ms",
+            )
+
+            waitFor("alternate PCM resumes beyond the recovered playhead") {
+                player.state.value.isPlaying &&
+                    !player.state.value.awaitingAudio &&
+                    player.state.value.positionMs >= heardPositionAtRecovery + 1_000L
+            }
+            assertEquals(2, resolutions.get(), "recovery should resolve one alternate source")
+            assertEquals(track.videoId, player.state.value.song?.videoId)
+            assertNull(player.state.value.error)
+
+            val writes = output.writeStartedAtNanos.toList()
+            val maximumGapMs = writes.zipWithNext().maxOfOrNull { (before, after) ->
+                (after - before) / 1_000_000L
+            } ?: 0L
+            println("PLAYBACK_RECOVERY_MAX_WRITE_GAP_MS=$maximumGapMs")
+            assertTrue(
+                maximumGapMs < 3_000L,
+                "output stopped for ${maximumGapMs}ms during decoder recovery",
+            )
+        } finally {
+            server.stop(0)
+        }
     }
 
     @Test fun `an expired speculative URL is resolved again on selection`() {
