@@ -2346,3 +2346,9 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 - Then complete individual playlist pin visibility/ordering and persistent folders, preserving account-scoped remote IDs and local playlist IDs.
 
 - Review correction before CI: the new warm selector is scoped exclusively to playlist/album release headers; generic artist/other collection artwork auras retain the original colour selection and lifted accent fallback. Focused regression tests cover both paths.
+
+
+### Windows CI #287 — initial compile failure and correction
+- Initial application commit `6bb041b994ecf7e07ca5d3790217f3dd7808283a` failed exact-head run [#287](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50497478600) at Kotlin compilation: `DesktopApp.kt:12167` referenced `collectionAmbienceExtentPx`, but the helper had been dropped during a source splice. Tests and overlay already referenced the new helper; no ZIP was produced.
+- The same review also found that the original shared contrast threshold had inadvertently changed while introducing the release-only warm selector. The repair restores the original 1.30 threshold for non-release collection ambience and isolates the 1.18 threshold to playlist/album warm-colour selection; it also removes a duplicate `lerp` import.
+- Repair commit adds back the full-header extent helper used by the header modifier and its focused test. Do not mark the ambience cycle complete until a new exact-head Windows Portable ZIP run passes.

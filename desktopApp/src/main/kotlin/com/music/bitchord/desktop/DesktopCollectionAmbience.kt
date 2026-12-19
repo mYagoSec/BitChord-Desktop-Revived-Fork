@@ -2,7 +2,6 @@ package com.music.bitchord.desktop
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 
 /**
@@ -40,7 +39,7 @@ internal fun collectionReleaseAmbienceColor(
     val candidates = artworkColors.filter { color ->
         colorChroma(color) >= MIN_AMBIENCE_CHROMA &&
             warmOrangeAffinity(color) >= MIN_WARM_ORANGE_AFFINITY &&
-            collectionAmbienceContrastRatio(color, background) >= MIN_AMBIENCE_CONTRAST
+            collectionAmbienceContrastRatio(color, background) >= MIN_RELEASE_AMBIENCE_CONTRAST
     }
     return candidates.maxByOrNull { color ->
         collectionAmbienceContrastRatio(color, background) *
@@ -55,6 +54,22 @@ internal fun collectionAmbienceContrastRatio(foreground: Color, background: Colo
     return (maxOf(first, second) + 0.05f) / (minOf(first, second) + 0.05f)
 }
 
+/**
+ * Gives the glow a stable extent through the full collection header and a soft overlap into
+ * the first tracks. The overlay moves with the LazyColumn, so restore the current scroll offset.
+ */
+internal fun collectionAmbienceExtentPx(
+    headerBottomInPagePx: Float?,
+    scrollOffsetPx: Int,
+    fadeExtensionPx: Float,
+    fallbackHeightPx: Float,
+): Float {
+    if (headerBottomInPagePx == null || !headerBottomInPagePx.isFinite()) {
+        return fallbackHeightPx.coerceAtLeast(1f)
+    }
+    return (headerBottomInPagePx + scrollOffsetPx + fadeExtensionPx).coerceAtLeast(1f)
+}
+
 private fun warmOrangeAffinity(color: Color): Float {
     val warmth = (color.red - color.blue).coerceIn(0f, 1f)
     val expectedGreen = color.red * ORANGE_GREEN_RATIO
@@ -66,7 +81,8 @@ private fun colorChroma(color: Color): Float =
     maxOf(color.red, color.green, color.blue) - minOf(color.red, color.green, color.blue)
 
 private const val MIN_AMBIENCE_CHROMA = 0.12f
-private const val MIN_AMBIENCE_CONTRAST = 1.18f
+private const val MIN_AMBIENCE_CONTRAST = 1.30f
+private const val MIN_RELEASE_AMBIENCE_CONTRAST = 1.18f
 private const val FALLBACK_LIFT_FRACTION = 0.28f
 private const val MIN_WARM_ORANGE_AFFINITY = 0.46f
 private const val ORANGE_GREEN_RATIO = 0.42f
