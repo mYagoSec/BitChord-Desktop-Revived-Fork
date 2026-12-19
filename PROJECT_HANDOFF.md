@@ -1999,3 +1999,33 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 - PR #11 remains open, draft, unmerged, base `custom`, head `test/integrated-windows-build`. The current application commit is `8f313490f45c5db598c1cdc851d93a45c16fc261`; this section itself is documentation-only.
 - Upstream `Bntagaaa/BitChord-Desktop-Revived` remains untouched.
 
+
+---
+
+## 12. Integrated late-CDN playback recovery regression — Windows CI #271 in progress (2026-12-19)
+
+### Application test commit
+- Test-only commit: `65c9c37d98b0354e8c92c2b283cff17931b2f08e`, message `test(playback): cover late CDN refusal recovery`.
+- Only `desktopApp/src/test/kotlin/com/music/bitchord/desktop/DesktopInstantPlaybackEngineTest.kt` changed. No production playback code, resolver behavior, UI, audio quality or timeout budgets were changed.
+- The test creates a 20-second WAV source and serves it through a local HTTP Range server. It returns valid 206 byte ranges through offset `1,048,575` and returns 403 for a range beginning at or beyond `1,048,576` (the first byte after 1 MiB). The stream is marked `sourceId = "youtube"` and uses windowed reads, so the real FFmpeg decoder and decode-ahead worker exercise the range-failure path.
+- The injected resolver returns the refused HTTP source on the first call and a local WAV file on the next call. The test verifies that the engine performs the second resolve, the heard position is already beyond 1 second, the replacement deck is installed near that playhead rather than restarting at zero, PCM resumes for at least another second, and the track has no playback error.
+- The test output collector records monotonic timestamps for PCM writes and prints `PLAYBACK_RECOVERY_MAX_WRITE_GAP_MS`; it asserts that the largest interval between writes remains below 3 seconds. This is a deterministic regression threshold, not a claim of bit-perfect or gapless audio.
+
+### Explicit coverage boundary
+- This exercises the desktop engine → FFmpeg range reader → decode-ahead failure → replacement resolve/open/prime → playhead-preserving deck swap path.
+- The resolver in this test is deliberately injected. Its media URL is `127.0.0.1`, not a real minted `googlevideo.com` URL, so `StreamResolver.onPlaybackRefused` correctly does not exclude a real InnerTubeX client profile for this synthetic URL. The test therefore does **not** claim to prove the `InnerTubeXResolver` minted-URL/profile-exclusion mapping. That remains a separate resolver-level coverage item if it can be tested without adding fragile reflection/test-only production hooks.
+- Actual audible-gap acceptance on the user's Windows machine and the cold first-play (EJS/PoToken + source resolution + FFmpeg + first PCM) measurement remain manual/diagnostic tasks. The 1 MiB fast-path and recovery fixes do not yet prove the reported 10–20 second cold-start delay is fully solved.
+
+### Windows CI #271
+- Workflow: [Windows Portable ZIP #271](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50438897603), exact test commit `65c9c37d98b0354e8c92c2b283cff17931b2f08e`.
+- Status at this checkpoint: **in progress**. Job `155630139137`; runner setup and checkout passed; Gradle cache setup was still running; Windows desktop tests, portable build, Automix runtime/model verification, ZIP packaging, updater validation and upload had not started yet.
+- Do not push another application change until this exact-head workflow finishes. Inspect the test log and the printed maximum PCM write gap after completion; if it fails, fix the cause rather than weakening the recovery assertions.
+
+### Confirmed prerequisite — Windows CI #270
+- Workflow [Windows Portable ZIP #270](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50436216386) passed for application SHA `8f313490f45c5db598c1cdc851d93a45c16fc261`: Windows desktop tests, portable build, Automix native runtime/on-demand model verification, ZIP packaging, real in-place updater validation and upload all succeeded.
+- Artifact `BitChord-Custom-Portable-dev-test`: ID `17288609675`, size `279,897,786` bytes, SHA-256 `7ac480930c76382c94d5a041993280d3e53b317ac23a0ae218ec36e8706d0fec`, expires `2026-12-26T03:25:56Z`. It is available from the #270 Actions run → Artifacts.
+
+### Live repository state
+- PR #11 remains open, draft and unmerged; base `custom`; head branch `test/integrated-windows-build`; current application test commit is `65c9c37d98b0354e8c92c2b283cff17931b2f08e`.
+- Keep `custom` unchanged. Do not merge or retarget the PR without explicit approval. The upstream repository `Bntagaaa/BitChord-Desktop-Revived` remains read-only and untouched.
+- This handoff update is documentation-only and uses `[skip ci]`; it must not be mistaken for a tested application commit.
