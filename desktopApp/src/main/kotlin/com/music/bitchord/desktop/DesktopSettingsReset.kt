@@ -33,6 +33,8 @@ internal object DesktopSettingsReset {
         "playlists",
         "playlist_downloads",
         "pinned_playlists",
+        "pinned_playlists_v2",
+        "pinned_playlists_migrated_v2",
     )
 
     private val PRESERVED_USER_DATA_PREFIXES = listOf(

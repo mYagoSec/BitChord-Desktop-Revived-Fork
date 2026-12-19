@@ -85,21 +85,58 @@ internal object DesktopAppUiHost : AppUiHost {
         _homeRecentsViewType.value = value
     }
 
-    /** Playlist pins are local preferences, shared by Library cards and playlist overflow menus. */
-    private const val KEY_PINNED_PLAYLISTS = "pinned_playlists"
-    private val _pinnedPlaylists = MutableStateFlow(
-        persistence.string(KEY_PINNED_PLAYLISTS, "").split('\n').filter(String::isNotBlank).distinct(),
+    /**
+     * The old unscoped key is intentionally read-only after migration. Typed pins are stored
+     * separately so an old YouTube browse ID can never be confused with a tagged record.
+     */
+    private const val KEY_PINNED_PLAYLISTS_LEGACY = "pinned_playlists"
+    private const val KEY_PINNED_PLAYLISTS_V2 = "pinned_playlists_v2"
+    private const val KEY_PINNED_PLAYLISTS_MIGRATED_V2 = "pinned_playlists_migrated_v2"
+    private val pinMigration = DesktopPlaylistPinStore.migrate(
+        legacyRaw = persistence.string(KEY_PINNED_PLAYLISTS_LEGACY, ""),
+        typedRaw = persistence.string(KEY_PINNED_PLAYLISTS_V2, ""),
+        migrationComplete = persistence.boolean(KEY_PINNED_PLAYLISTS_MIGRATED_V2, false),
     )
-    override val pinnedPlaylists: StateFlow<List<String>> = _pinnedPlaylists
+    private val _playlistPins = MutableStateFlow(pinMigration.pins)
+    val playlistPins: StateFlow<List<DesktopPlaylistPin>> = _playlistPins
 
-    fun togglePinnedPlaylist(browseId: String): Boolean {
-        if (browseId.isBlank()) return false
-        val existing = _pinnedPlaylists.value
-        val updated = if (browseId in existing) existing.filterNot { it == browseId }
-            else existing + browseId
-        persistence.saveString(KEY_PINNED_PLAYLISTS, updated.joinToString("\n"))
-        _pinnedPlaylists.value = updated
-        return browseId in updated
+    private val _pinnedPlaylists = MutableStateFlow<List<String>>(emptyList())
+    override val pinnedPlaylists: StateFlow<List<String>> = _pinnedPlaylists
+    private var activePinAccountId: String? = null
+
+    init {
+        if (pinMigration.needsPersist) {
+            persistence.saveString(KEY_PINNED_PLAYLISTS_V2, DesktopPlaylistPinStore.encode(pinMigration.pins))
+            persistence.saveBoolean(KEY_PINNED_PLAYLISTS_MIGRATED_V2, true)
+        }
+    }
+
+    fun setActiveAccountId(accountId: String?) {
+        activePinAccountId = accountId?.takeIf(String::isNotBlank)
+        publishRemotePins()
+    }
+
+    fun toggleRemotePin(accountId: String, browseId: String): Boolean {
+        val updated = DesktopPlaylistPinStore.toggleRemote(_playlistPins.value, accountId, browseId)
+        savePlaylistPins(updated)
+        return DesktopPlaylistPin.Remote(accountId, browseId) in _playlistPins.value
+    }
+
+    fun toggleLocalPin(localPlaylistId: String): Boolean {
+        val updated = DesktopPlaylistPinStore.toggleLocal(_playlistPins.value, localPlaylistId)
+        savePlaylistPins(updated)
+        return DesktopPlaylistPin.Local(localPlaylistId) in _playlistPins.value
+    }
+
+    private fun savePlaylistPins(updated: List<DesktopPlaylistPin>) {
+        if (updated == _playlistPins.value) return
+        persistence.saveString(KEY_PINNED_PLAYLISTS_V2, DesktopPlaylistPinStore.encode(updated))
+        _playlistPins.value = updated
+        publishRemotePins()
+    }
+
+    private fun publishRemotePins() {
+        _pinnedPlaylists.value = DesktopPlaylistPinStore.remoteBrowseIds(_playlistPins.value, activePinAccountId)
     }
 
     private val _librarySort = MutableStateFlow(
