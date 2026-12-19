@@ -72,38 +72,35 @@ class DesktopCollectionAmbienceTest {
     }
 
     @Test
-    fun releaseAmbienceSpansFullHeaderPlusSoftFadeAndFollowsScrolling() {
+    fun releaseAmbienceEndsAtHeaderBoundaryAndFollowsScrollingWithoutTrackSpill() {
         assertEquals(
-            650f,
+            530f,
             collectionAmbienceExtentPx(
                 headerBottomInPagePx = 430f,
                 scrollOffsetPx = 100,
-                fadeExtensionPx = 120f,
-                fallbackHeightPx = 420f,
+                fallbackHeightPx = 280f,
             ),
             0.001f,
         )
     }
 
     @Test
-    fun releaseAmbienceUsesSafeFullHeaderFallbackBeforeLayoutMeasurement() {
+    fun releaseAmbienceUsesCompactSafeFallbackBeforeLayoutMeasurement() {
         assertEquals(
-            420f,
+            280f,
             collectionAmbienceExtentPx(
                 headerBottomInPagePx = null,
                 scrollOffsetPx = 0,
-                fadeExtensionPx = 120f,
-                fallbackHeightPx = 420f,
+                fallbackHeightPx = 280f,
             ),
             0.001f,
         )
         assertEquals(
-            420f,
+            280f,
             collectionAmbienceExtentPx(
                 headerBottomInPagePx = Float.NaN,
                 scrollOffsetPx = 0,
-                fadeExtensionPx = 120f,
-                fallbackHeightPx = 420f,
+                fallbackHeightPx = 280f,
             ),
             0.001f,
         )

@@ -12124,10 +12124,11 @@ private fun DesktopCollectionPage(
     val ambienceDensity = LocalDensity.current
     var collectionPageTopPx by remember(collection.browseId) { mutableStateOf(0f) }
     var collectionAmbienceEndPx by remember(collection.browseId) { mutableStateOf(0f) }
-    val collectionAmbienceFadeExtensionPx = with(ambienceDensity) { 112.dp.toPx() }
-    val collectionAmbienceFallbackHeightPx = with(ambienceDensity) { 420.dp.toPx() }
+    // Keep the wash inside the measured release header; it must not spill into the track list.
+    val collectionAmbienceFallbackHeightPx = with(ambienceDensity) { 280.dp.toPx() }
     val collectionAmbienceHeightPx = collectionAmbienceEndPx.takeIf { it > 0f }
         ?: collectionAmbienceFallbackHeightPx
+    val collectionHeaderFadeColor = MaterialTheme.colorScheme.background
     val scrollbarTrackWidthPx = with(LocalDensity.current) { 18.dp.toPx() }
     val scrollbarVerticalInsetPx = with(LocalDensity.current) { 8.dp.toPx() }
     val scrollbarMinimumThumbHeightPx = with(LocalDensity.current) { 24.dp.toPx() }
@@ -12198,52 +12199,36 @@ private fun DesktopCollectionPage(
                             ) 1f else 0f
                         }
                         .drawWithContent {
-                            // A broad vertical wash establishes the warm ambient field without
-                            // creating a horizontal band or a geometric lower edge.
+                            // One broad horizontal terracotta field, like the reference: it spans
+                            // artwork and copy without creating isolated circular spotlights.
+                            drawRect(
+                                Brush.horizontalGradient(
+                                    colorStops = arrayOf(
+                                        0f to animatedGlowColor.copy(alpha = if (DesktopTheme.isDark) 0.12f else 0.07f),
+                                        0.16f to animatedGlowColor.copy(alpha = if (DesktopTheme.isDark) 0.26f else 0.16f),
+                                        0.48f to animatedGlowColor.copy(alpha = if (DesktopTheme.isDark) 0.31f else 0.19f),
+                                        0.78f to animatedGlowColor.copy(alpha = if (DesktopTheme.isDark) 0.23f else 0.13f),
+                                        1f to animatedGlowColor.copy(alpha = if (DesktopTheme.isDark) 0.09f else 0.055f),
+                                    ),
+                                ),
+                            )
+                            // Fade the wash back to the page surface at the header's lower edge.
+                            // This cover is limited to the measured header height; nothing extends
+                            // into the first tracks.
                             drawRect(
                                 Brush.verticalGradient(
                                     colorStops = arrayOf(
-                                        0f to animatedGlowColor.copy(alpha = 0.035f),
-                                        0.12f to animatedGlowColor.copy(alpha = 0.095f),
-                                        0.34f to animatedGlowColor.copy(alpha = 0.16f),
-                                        0.56f to animatedGlowColor.copy(alpha = 0.145f),
-                                        0.74f to animatedGlowColor.copy(alpha = 0.095f),
-                                        0.88f to animatedGlowColor.copy(alpha = 0.038f),
-                                        1f to Color.Transparent,
+                                        0f to Color.Transparent,
+                                        0.76f to Color.Transparent,
+                                        0.91f to collectionHeaderFadeColor.copy(alpha = 0.62f),
+                                        1f to collectionHeaderFadeColor,
                                     ),
                                     startY = 0f,
                                     endY = size.height,
                                 ),
                             )
-                            // Main glow sits behind the artwork/title area and spreads broadly
-                            // into the description instead of terminating above it.
-                            drawRect(
-                                Brush.radialGradient(
-                                    colorStops = arrayOf(
-                                        0f to animatedGlowColor.copy(alpha = 0.20f),
-                                        0.34f to animatedGlowColor.copy(alpha = 0.16f),
-                                        0.68f to animatedGlowColor.copy(alpha = 0.075f),
-                                        1f to Color.Transparent,
-                                    ),
-                                    center = Offset(size.width * 0.36f, size.height * 0.22f),
-                                    radius = size.width * 0.92f,
-                                ),
-                            )
-                            // A second, weaker source keeps the right-hand title and copy from
-                            // looking detached when the artwork is aligned to the left.
-                            drawRect(
-                                Brush.radialGradient(
-                                    colorStops = arrayOf(
-                                        0f to animatedGlowColor.copy(alpha = 0.105f),
-                                        0.42f to animatedGlowColor.copy(alpha = 0.065f),
-                                        1f to Color.Transparent,
-                                    ),
-                                    center = Offset(size.width * 0.80f, size.height * 0.18f),
-                                    radius = size.width * 0.72f,
-                                ),
-                            )
                             drawContent()
-                        },
+                        }     },
                 )
             }
             LazyColumn(
@@ -12320,7 +12305,6 @@ private fun DesktopCollectionPage(
                                 collectionAmbienceEndPx = collectionAmbienceExtentPx(
                                     headerBottomInPagePx = headerBottomInPagePx,
                                     scrollOffsetPx = collectionListState.firstVisibleItemScrollOffset,
-                                    fadeExtensionPx = collectionAmbienceFadeExtensionPx,
                                     fallbackHeightPx = collectionAmbienceFallbackHeightPx,
                                 )
                             }
@@ -12615,7 +12599,7 @@ private fun DesktopCollectionPage(
                         }
                     }
                     val description = collection.description?.trim()?.takeIf { it.isNotBlank() }
-                    val releaseDescriptionAccent = DesktopTheme.palette.navAccent
+                    val releaseDescriptionAccent = DESKTOP_APPLE_MUSIC_RED
                     val blurb: @Composable () -> Unit = {
                         if (description != null) {
                             Column(
@@ -13013,10 +12997,13 @@ private fun DesktopCollectionPage(
                                 modifier = Modifier.weight(1f).then(
                                     if (compactCollectionHeader) Modifier.heightIn(min = artworkSize) else Modifier
                                 ),
-                                verticalArrangement = if (compactCollectionHeader) Arrangement.SpaceBetween else Arrangement.Top,
+                                verticalArrangement = Arrangement.Top,
                             ) {
                                 Column(Modifier.padding(top = if (compactCollectionHeader) 12.dp else 0.dp)) {
                                     headline()
+                                }
+                                if (compactCollectionHeader && description != null) {
+                                    Spacer(Modifier.height(10.dp))
                                 }
                                 Column {
                                     if (description != null) {

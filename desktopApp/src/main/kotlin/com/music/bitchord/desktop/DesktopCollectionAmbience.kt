@@ -55,19 +55,18 @@ internal fun collectionAmbienceContrastRatio(foreground: Color, background: Colo
 }
 
 /**
- * Gives the glow a stable extent through the full collection header and a soft overlap into
- * the first tracks. The overlay moves with the LazyColumn, so restore the current scroll offset.
+ * Keeps the overlay exactly inside the measured collection header. The overlay follows the
+ * LazyColumn while scrolling, so restore only the current scroll offset — never add track spill.
  */
 internal fun collectionAmbienceExtentPx(
     headerBottomInPagePx: Float?,
     scrollOffsetPx: Int,
-    fadeExtensionPx: Float,
     fallbackHeightPx: Float,
 ): Float {
     if (headerBottomInPagePx == null || !headerBottomInPagePx.isFinite()) {
         return fallbackHeightPx.coerceAtLeast(1f)
     }
-    return (headerBottomInPagePx + scrollOffsetPx + fadeExtensionPx).coerceAtLeast(1f)
+    return (headerBottomInPagePx + scrollOffsetPx).coerceAtLeast(1f)
 }
 
 private fun warmOrangeAffinity(color: Color): Float {
