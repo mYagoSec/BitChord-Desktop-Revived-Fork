@@ -2,6 +2,7 @@ package com.music.bitchord.desktop
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class DesktopPlaybackDiagnosticsTest {
 
@@ -23,6 +24,26 @@ class DesktopPlaybackDiagnosticsTest {
             DesktopPlaybackCounts(rangeCacheHits = 0, rangeCacheMisses = 1, rangeCacheBypasses = 0, decodeUnderruns = 1),
             second.snapshotCounts(),
         )
+    }
+
+    @Test
+    fun `prefetched PCM readiness is separate from click-relative decoder stages`() {
+        val binding = DesktopPlaybackDiagnosticsBinding()
+        binding.mark("input")
+        binding.mark("probe")
+        binding.mark("open")
+        binding.mark("pcm")
+
+        val trace = DesktopPlaybackTrace(8, System.nanoTime())
+        binding.attach(trace)
+
+        assertTrue(trace.snapshotPrefetchedPcmAgeMs() != null)
+        assertEquals(emptySet(), trace.snapshotStages(),
+            "pre-click decoder stages must not appear in click-relative timings")
+
+        // Subsequent PCM after promotion belongs to the live click trace.
+        binding.mark("pcm")
+        assertEquals(setOf("pcm"), trace.snapshotStages())
     }
 
     @Test
