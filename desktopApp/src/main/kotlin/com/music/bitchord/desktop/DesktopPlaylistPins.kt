@@ -25,7 +25,7 @@ internal object DesktopPlaylistPinStore {
 
     fun decode(encoded: String): List<DesktopPlaylistPin> =
         encoded.lineSequence()
-            .map(String::removeSuffixCarriageReturn)
+            .map { it.removeSuffix("\r") }
             .filter(String::isNotBlank)
             .mapNotNull(::decodePin)
             .distinct()
@@ -43,7 +43,7 @@ internal object DesktopPlaylistPinStore {
         if (migrationComplete) return DesktopPlaylistPinMigration(current, needsPersist = false)
 
         val legacy = legacyRaw.lineSequence()
-            .map(String::removeSuffixCarriageReturn)
+            .map { it.removeSuffix("\r") }
             .filter(String::isNotBlank)
             .map { DesktopPlaylistPin.UnassignedLegacy(it) }
             .toList()
@@ -103,11 +103,11 @@ internal object DesktopPlaylistPinStore {
 
     private fun encodePin(pin: DesktopPlaylistPin): String = when (pin) {
         is DesktopPlaylistPin.Remote ->
-            "r|\u0024{encodeValue(pin.accountId)}|\u0024{encodeValue(pin.browseId)}"
+            "r|${encodeValue(pin.accountId)}|${encodeValue(pin.browseId)}"
         is DesktopPlaylistPin.Local ->
-            "l|\u0024{encodeValue(pin.localPlaylistId)}"
+            "l|${encodeValue(pin.localPlaylistId)}"
         is DesktopPlaylistPin.UnassignedLegacy ->
-            "u|\u0024{encodeValue(pin.browseId)}"
+            "u|${encodeValue(pin.browseId)}"
     }
 
     private fun decodePin(line: String): DesktopPlaylistPin? {
@@ -122,12 +122,12 @@ internal object DesktopPlaylistPinStore {
             "l" -> if (fields.size == 2) {
                 decodeValue(fields[1])
                     ?.takeIf(String::isNotBlank)
-                    ?.let(DesktopPlaylistPin::Local)
+                    ?.let { DesktopPlaylistPin.Local(it) }
             } else null
             "u" -> if (fields.size == 2) {
                 decodeValue(fields[1])
                     ?.takeIf(String::isNotBlank)
-                    ?.let(DesktopPlaylistPin::UnassignedLegacy)
+                    ?.let { DesktopPlaylistPin.UnassignedLegacy(it) }
             } else null
             else -> null
         }
@@ -142,5 +142,5 @@ internal object DesktopPlaylistPinStore {
             String(Base64.getUrlDecoder().decode(value), StandardCharsets.UTF_8)
         }.getOrNull()
 
-    private fun String.removeSuffixCarriageReturn(): String = removeSuffix("\r")
+
 }
