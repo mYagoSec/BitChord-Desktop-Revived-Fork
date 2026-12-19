@@ -2438,3 +2438,31 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - Then in its own cycle add the title's Apple Music Red accent and a restrained equalizer indicator. The indicator must be static when Reduce animation is enabled, and must not animate while playback is paused/loading/not actually advancing.
 - Keep broader red accent coverage for relevant collection actions/icons as another scoped pass; never recolour destructive/error states or unrelated surfaces.
 - PR #11 remains open/draft/unmerged, base `custom`, head branch `test/integrated-windows-build`. Do not alter `custom`, merge the PR or touch upstream.
+
+
+## 28. Live now-playing source and sink-advancement state — Windows CI #291 queued (2026-12-19)
+
+### Application change
+- Application commit: `bc911d5586678cc60ab9da08e565264db86d7482`, `fix(playlist): derive now-playing rows from live playback state`.
+- `LocalNowPlaying` now receives the current song from `playback.song`, not the UI's optimistic `selectedSong`. A row therefore reflects what the playback engine actually reports; selecting a next track before the engine switches no longer moves the active-row highlight prematurely.
+- The snapshot carries the real transport flags (`isPlaying`, the already-derived buffering state) and a reference to the stable `PlaybackPosition` object. `isActivelyAdvancing` requires a current song, active playback, no loading/buffering and the sink's explicit `position.advancing` signal.
+- The playhead object is passed by reference. The root composition does not read its changing position or advancement property, avoiding a root-level recompose on every playhead sample. A future row indicator can read the advancing signal at row scope.
+- Playlist matching continues to use exact `setVideoId` identity from the prior cycle; non-playlist rows retain their existing track matching. The artwork ambience source remains `selectedSong` deliberately and was not changed.
+- Added focused tests for paused state, buffering, a non-advancing sink, missing current song and a live transition of the sink's advancing flag.
+
+### Static preflight
+- Exact replacements were checked against the current files; only `DesktopApp.kt`, `DesktopPlaylistNowPlaying.kt` and `DesktopPlaylistNowPlayingTest.kt` changed.
+- The `LocalNowPlaying` provider no longer reads `selectedSong`; all three references use the typed snapshot.
+- No row accent colour, equalizer artwork/animation, settings, audio engine, queue mutation or playback behavior was changed in this slice.
+- The source-level diff was re-fetched from the commit and reviewed. Focused runtime tests and Windows compilation remain subject to the exact-head workflow below.
+
+### Validation — exact-head Windows Portable ZIP #291 queued
+- Workflow: [Windows Portable ZIP #291](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50522383222), run ID `50522383222`; queued for exact application SHA `bc911d5586678cc60ab9da08e565264db86d7482`.
+- Do not push application code until this run completes and its portable ZIP artifact is inspected. If it fails, stop at the first real test/compile/package error and make only the smallest correction.
+- No artifact or CI pass is claimed yet.
+
+### Next scope after #291 passes
+- Separate visual cycle: in Apple Music Red mode, tint only the actively current collection-row title with `#FA243C` and add a restrained three-bar equalizer marker beside it.
+- The marker may animate only while the exact row matches the live snapshot and `isActivelyAdvancing` is true. When Reduce animation is on, render a fixed non-animated bar shape; paused/loading/buffering/non-advancing playback must never animate. Current accent mode keeps the original row appearance.
+- Keep broader collection action/icon red coverage separate. Sidebar pins/folders follow after the current-track visual pass.
+- PR #11 remains open/draft/unmerged, base `custom`, development branch `test/integrated-windows-build`. Do not alter `custom`, merge the PR or touch upstream.
