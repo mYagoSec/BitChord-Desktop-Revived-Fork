@@ -1693,6 +1693,13 @@ class DesktopPlaybackEngine internal constructor(
             else state
         }
 
+        // If the early open is still in flight, let it finish rather than starting a second
+        // resolver/FFmpeg open. The Ready/Failed command below will complete or resume fallback.
+        if (track.proactiveRecoveryPending) {
+            DesktopTrackLog.log("waiting for prepared alternate decoder for '${track.song.title}'")
+            return
+        }
+
         // A replacement may already be decoded in parallel from a future range refusal.
         // Prefer it over a second source walk, then re-seek it to the live playhead.
         if (track.preparedRecovery != null) {
@@ -2265,6 +2272,10 @@ class DesktopPlaybackEngine internal constructor(
                     command.failed.proactiveRecoveryPending = false
                     if (current === command.failed) {
                         DesktopTrackLog.log("proactive decoder preparation failed for '${command.failed.song.title}': ${command.reason}")
+                        if (command.failed.recoveryRequested) {
+                            command.failed.recoveryRequested = false
+                            requestDecoderRecovery(command.failed, "proactive preparation failed: ${command.reason}")
+                        }
                     }
                 }
                 is Command.Upcoming -> {
