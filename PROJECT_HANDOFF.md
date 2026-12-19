@@ -2426,11 +2426,12 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - Focused tests cover exact duplicate selection across filtered placeholders, empty/unplayable input, duplicate-entry discrimination, ambiguous legacy state, non-duplicate fallback and queue identity across media-version replacement.
 - This slice does not add the equalizer animation or change the title accent. It also does not yet gate active-row state on the playback `isPlaying` flag; that is reserved for the next playing-state/indicator slice.
 
-### Validation — exact-head Windows Portable ZIP #290 pending
-- Workflow: [Windows Portable ZIP #290](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50520896451), run ID `50520896451`; it is testing the exact application SHA `f951374c8ae4b5bf601d09cc770c5f63b2d3e165`.
-- Latest inspected state: job is in progress in `Windows desktop tests`; setup, checkout, JDK 21, Gradle cache, local.properties and version validation have passed. Portable build, Automix packaging verification, ZIP packaging, updater tests and artifact upload are pending.
-- The job-log endpoint currently returns BlobNotFound while the step is active. No artifact is available yet; do not treat this run as passed.
-- Do not push application code until this exact-head run is completed and its artifact inspected. If it fails, stop, inspect the first actual failing test/compile diagnostic and prepare the smallest correction.
+### Validation — exact-head Windows Portable ZIP #290 passed
+- Workflow: [Windows Portable ZIP #290](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50520896451), run ID `50520896451`; it tested the exact application SHA `f951374c8ae4b5bf601d09cc770c5f63b2d3e165`.
+- Every job step passed: Windows desktop tests, portable application build, Automix native runtime/on-demand model packaging verification, ZIP packaging, actual portable in-place update-helper exercise and artifact upload. The build log records `BUILD SUCCESSFUL` for the desktop build and the packaging stage.
+- The update-helper checks passed for replacing the portable folder at the same path, rejection of an invalid/missing BitChord executable marker, rollback after a simulated folder-swap failure, ZIP traversal rejection without changing the original folder, and installation/verification of the actual produced portable ZIP.
+- Artifact: `BitChord-Custom-Portable-dev-test`; ID `17322524596`; size `279,935,770` bytes; SHA-256 `f2abf92d325dbd952d2b5c68d62b94319f5ec99875f019c20b8a7c544fb50fde`; expires `2026-12-26T18:13:20Z`. [Download from Actions artifacts](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50520896451/artifacts/17322524596).
+- This is the Windows Portable ZIP, not an installer. Automated tests, compilation, packaging and updater validation passed. Manually checking that the exact clicked duplicate remains highlighted correctly while switching, pausing and resuming tracks remains a user-side acceptance check.
 
 ### Next slice after #290 is green
 - Add the live playing-state input to playlist-row presentation using the real `playback.song` and `playback.isPlaying`, not `selectedSong`, row selection or hover.
