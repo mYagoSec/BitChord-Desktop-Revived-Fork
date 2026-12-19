@@ -14284,7 +14284,7 @@ private fun DesktopSongRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 fontWeight = FontWeight.Medium,
-                color = if (song.isNowPlaying()) DesktopForeground else DesktopForeground.copy(alpha = 0.75f),
+                color = if (song.isNowPlaying(LocalNowPlaying.current.song)) DesktopForeground else DesktopForeground.copy(alpha = 0.75f),
             )
             Text(listOfNotNull(song.artist.takeIf(String::isNotBlank), song.viewCountText, song.durationText).joinToString(" · "), color = DesktopSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
