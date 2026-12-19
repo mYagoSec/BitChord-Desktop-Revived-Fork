@@ -2126,8 +2126,8 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 ### Application commit
 - Commit: `0ddd7ea0454793469c964dfd53b8b0b4d18e58c8`, `fix(playback): retain PCM timing after prefetch promotion`.
 - `DesktopAudioDecoder` now routes input/probe/open/PCM stage marks through the same `DesktopPlaybackDiagnosticsBinding` already shared with range reads and decode-ahead. If the decoder is created for a prepared deck before a click trace exists, the binding preserves only the first pre-click PCM-ready timestamp; it does not inject pre-click input/probe/open timestamps into the later click-relative timeline.
-- On promotion, the binding transfers the PCM-ready fact into `DesktopPlaybackTrace`, which reports `prefetchedPcmReadyBeforeClick` and `prefetchedPcmAgeMs`. Once attached, subsequent decoder stage marks go to the click trace normally.
-- Added a regression test proving pre-click decoder stages do not appear as click-relative stages, while a pre-click PCM-ready timestamp is preserved and later PCM marks attach to the click trace.
+- On promotion, the binding transfers the PCM-ready fact into `DesktopPlaybackTrace`, which reports `prefetchedPcmReadyBeforePromotion` and `prefetchedPcmAgeAtPromotionMs`. The age is measured when the prepared deck is promoted, not from the exact UI click timestamp. Once attached, subsequent decoder stage marks go to the playback trace normally.
+- Added a regression test proving pre-promotion decoder stages do not appear as click-relative stages, while a pre-promotion PCM-ready timestamp is preserved and later PCM marks attach to the playback trace.
 - This supplements Section 15: `prefetchedDecoderAgeMs` describes deck age; `prefetchedPcmAgeMs` now separately says how long actual PCM was ready before the user selected it.
 
 ### Windows CI #277
