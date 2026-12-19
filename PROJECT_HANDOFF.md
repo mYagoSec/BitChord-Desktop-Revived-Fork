@@ -2738,7 +2738,7 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 ### Current CI and next work
 - Application correction commit: `b9fd57250775eacd5751e47cdb0fe532ad9b2c91` (`style(collection): move primary actions beside creator and strengthen description`). Exact-head Windows Portable ZIP [#303](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50540467119), run ID `50540467119`, is currently `in_progress`; the job has completed checkout/setup and `Windows desktop tests` is running. No ZIP artifact exists yet.
 - PR #11 remains open/draft/unmerged with base `custom`; keep the work on `test/integrated-windows-build`. Do not modify `custom`, merge PR #11, or touch upstream.
-- After #303 passes, ask the user to verify the absent privacy line, the new identity-adjacent Play/Shuffle/Download row, secondary controls, and bold rose description in both wide and stacked layouts. Then start the separate ambience redesign cycle.
+- #303 is green and fully packaged. Continue into the newly approved header correction in Section 39; combine the higher description placement/strong red treatment with the bounded header-only ambience as one focused visual cycle, then exact-head Windows Portable ZIP CI before any sidebar feature work.
 
  
 ## 39. Collection visual correction and playlist organization — newly approved scope (2026-12-19)
