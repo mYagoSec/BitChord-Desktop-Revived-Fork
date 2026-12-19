@@ -2855,3 +2855,12 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - Do not change the app while #306 is active. Commit this cleanup separately, then run a new exact-head Windows Portable ZIP so the final application code—not only the currently tested SHA—is validated.
 - At this checkpoint, #306 remains `in_progress`; the Windows desktop tests step is still active, no artifact is listed, and GitHub's run `updated_at` has not advanced beyond `2026-12-19T23:02:15Z`. The active job log endpoint currently returns `BlobNotFound`; inspect again after the step/job completes.
 - This is resource cleanup, not evidence that the audible-stall fix itself failed. Audible zero still requires a real extended listening test on the user's Windows machine.
+
+
+## 44. Retire stale proactive preparation on active-deck changes — review note (2026-12-19)
+
+- Additional static review found that the global `proactiveRecoveryJob` is cancelled on a new explicit load and on engine release, but not on every natural active-deck retirement (`finishTrack`, plain handoff, or `promoteUpcoming`).
+- The command handler correctly closes a late `ProactiveRecoveryReady` result when its owner is no longer current, so this is not the same ownership leak recorded in section 43. It can, however, spend resolver/network/FFmpeg work preparing an alternate decoder for a track that has already ended or been replaced.
+- Consider a narrowly scoped follow-up alongside the section 43 cleanup: associate the proactive job with its owning `Track`, and cancel/clear that job when that exact current deck is retired. Preserve the existing stale-command close/cancel path, because cancellation can race with a result already enqueued.
+- Do not apply this while Windows Portable ZIP #306 is active. First inspect the exact-head result, then decide whether the owner-aware cancellation can be included with the shutdown queue cleanup without broadening playback behavior.
+- No playback behavior or application source was changed for this observation. CI #306 is still `in_progress` at this snapshot.
