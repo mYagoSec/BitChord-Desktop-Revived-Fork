@@ -12228,7 +12228,7 @@ private fun DesktopCollectionPage(
                                 ),
                             )
                             drawContent()
-                        }     },
+                        },
                 )
             }
             LazyColumn(
