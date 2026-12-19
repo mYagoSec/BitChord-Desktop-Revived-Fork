@@ -117,6 +117,36 @@ class DesktopRangeStreamTest {
     }
 
     @Test
+    fun `a CDN refusal at the next megabyte is reported and retained as a read failure`() {
+        val requested = CopyOnWriteArrayList<String>()
+        val refused = CopyOnWriteArrayList<Pair<String, Int>>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/audio") { exchange ->
+            requested += exchange.requestHeaders.getFirst("Range").orEmpty()
+            exchange.sendResponseHeaders(403, -1)
+            exchange.close()
+        }
+        server.start()
+        val url = "http://127.0.0.1:${server.address.port}/audio"
+        try {
+            val stream = DesktopRangeStream(
+                url,
+                windowBytes = 64 * 1024,
+                cache = null,
+                onPlaybackRefused = { refusedUrl, status -> refused += refusedUrl to status },
+            )
+            stream.seek(1_048_576L)
+
+            assertEquals(-1, stream.read(ByteArray(16), 16))
+            assertEquals(listOf(url to 403), refused)
+            assertEquals("Audio range request returned HTTP 403", stream.failure?.message)
+            assertEquals(listOf("bytes=1048576-1114111"), requested)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
     fun `reads a whole file a window at a time`() = serve { url, requested ->
         val stream = DesktopRangeStream(url, windowBytes = 32 * 1024)
         val collected = ArrayList<Byte>(body.size)

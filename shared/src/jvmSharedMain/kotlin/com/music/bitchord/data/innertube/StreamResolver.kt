@@ -462,6 +462,10 @@ object StreamResolver {
         return stream
     }
 
+    /** Only VISIONOS uses the upstream no-preflight path; other clients retain the CDN probe. */
+    internal fun shouldPreflightProbe(clientName: String): Boolean =
+        clientName != VisionOsClient.CLIENT_NAME
+
     /**
      * A probed stream from [InnerTubeXResolver], or null to fall through to extraction.
      *
@@ -483,18 +487,26 @@ object StreamResolver {
                 TrackLog.w(TAG, "InnerTubeX failed for $videoId: ${e.javaClass.simpleName}: ${e.message}")
                 return null
             } ?: return null
-            // VISIONOS remains the no-PoToken fast resolver, but its CDN URLs can be
-            // authorised only for the first megabyte. Run the same offset probe as every
-            // other profile before playback, so a later 403 is caught before the track
-            // reaches the affected range and the resolver can choose another client.
+            // VISIONOS is the upstream fast path: do not make a second network request
+            // (the offset probe) a prerequisite for the first audio. If the CDN later refuses
+            // a range, DesktopRangeStream reports that refusal and the desktop decoder recovery
+            // path re-resolves the track with the refused profile excluded.
+            if (!shouldPreflightProbe(found.clientName)) {
+                TrackLog.d(
+                    TAG,
+                    "resolved $videoId via ${found.profileId} @ ${found.kbps}kbps (fast-path)",
+                )
+                return Stream(found.url, found.kbps, found.mimeType, found.loudnessDb)
+            }
+
+            // Other InnerTubeX clients keep the blocking validation: their media URLs must
+            // prove that the audio bytes beyond the first-megabyte boundary are reachable.
             val verdict = timed("$videoId InnerTubeX ${found.profileId} probe") { probe(found.url) }
             if (verdict == Probe.OK) {
-                val via = if (found.clientName == VisionOsClient.CLIENT_NAME) {
-                    "${found.profileId} (fast-path, validated)"
-                } else {
-                    "InnerTubeX ${found.profileId}"
-                }
-                TrackLog.d(TAG, "resolved $videoId via $via @ ${found.kbps}kbps")
+                TrackLog.d(
+                    TAG,
+                    "resolved $videoId via InnerTubeX ${found.profileId} @ ${found.kbps}kbps",
+                )
                 return Stream(found.url, found.kbps, found.mimeType, found.loudnessDb)
             }
             TrackLog.w(TAG, "InnerTubeX ${found.profileId} minted an unusable URL for $videoId: $verdict")

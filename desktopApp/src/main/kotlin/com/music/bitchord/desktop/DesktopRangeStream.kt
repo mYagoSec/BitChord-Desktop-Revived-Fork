@@ -40,6 +40,7 @@ internal class DesktopRangeStream(
     private val requestTimeoutMs: Long = 6_000,
     private val networkRead: ((Long) -> Unit)? = null,
     private val prefetchNext: Boolean = false,
+    private val onPlaybackRefused: (String, Int) -> Unit = StreamResolver::onPlaybackRefused,
 ) {
     init { require(windowBytes >= 1 && (cache == null || windowBytes <= DesktopAudioCache.MAX_SPAN)) }
     @Volatile var unsupportedRange: Boolean = false
@@ -110,7 +111,7 @@ internal class DesktopRangeStream(
             }
         }
         if (status != 200 && status != 206) {
-            StreamResolver.onPlaybackRefused(url, status)
+            onPlaybackRefused(url, status)
             failure = IOException("Audio range request returned HTTP $status")
             return false
         }

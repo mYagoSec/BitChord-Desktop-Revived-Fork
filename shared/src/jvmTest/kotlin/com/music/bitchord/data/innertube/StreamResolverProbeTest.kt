@@ -12,10 +12,18 @@ import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class StreamResolverProbeTest {
+
+    @Test
+    fun `VISIONOS fast path bypasses the blocking media preflight while other clients retain it`() {
+        assertFalse(StreamResolver.shouldPreflightProbe(VisionOsClient.CLIENT_NAME))
+        assertTrue(StreamResolver.shouldPreflightProbe("IOS"))
+    }
+
 
     @Test
     fun `probe rejects a CDN refusal beyond the first megabyte`() = runBlocking {
