@@ -2672,7 +2672,7 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 ### PR / branch isolation
 - PR #11 remains open/draft/unmerged with base `custom`. Do not change `custom`, merge PR #11, or touch upstream.
 
-## 37. Typed account-scoped sidebar playlist pins — implementation pushed; Windows Portable ZIP #300 in progress (2026-12-19)
+## 37. Typed account-scoped sidebar playlist pins — implementation pushed; Windows Portable ZIP #301 in progress (2026-12-19)
 
 ### Application implementation
 - Feature commit: `584530379ff4e7afa73df31277ed6294b457c31f`, `feat(sidebar): add account-scoped playlist pins`.
@@ -2696,11 +2696,12 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - Second run: [Windows Portable ZIP #300](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50535097166), run ID `50535097166`; tested exact SHA `2f9c9d9991669229a6f91c44b0abaa43e389af2f`; completed with `failure` in `Windows desktop tests`. Setup, JDK 21, Gradle cache, local.properties and version validation passed. The native Windows SMTC C++ target built successfully with zero warnings/errors; desktopRuntime, shared JVM tests and desktopUi JVM tests ran successfully before `:desktopApp:compileKotlin` stopped the workflow. Portable build, Automix packaging verification, ZIP, updater exercise and upload were correctly skipped.
 - Exact #300 compiler diagnostics: `DesktopApp.kt:8420`, `8464` and `8477` passed nullable `String?` browse IDs where `String` was required. `DesktopPlaylistPins.kt:27` returned a `Sequence<DesktopPlaylistPin>` from a function declared to return `List<DesktopPlaylistPin>`.
 - Compile correction commit: `dea2ef0cbb95829449b964a2e209b43d567d8036`, `fix(sidebar): resolve nullable playlist ids and materialize pins`. Pinned rows now capture a non-null browse ID before constructing the unpin action; unpinned rows guard nullable IDs before legacy lookup or pin actions; the decoder terminates with `.toList()`. Only `DesktopApp.kt` and `DesktopPlaylistPins.kt` changed in this correction.
-- Current exact-head validation: [Windows Portable ZIP #301](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50535643511), run ID `50535643511`; exact tested SHA `dea2ef0cbb95829449b964a2e209b43d567d8036`. Last checked immediately after push: `in_progress`; no conclusion or artifact is available yet. Recheck this run before any further application changes.
+- Current exact-head validation: [Windows Portable ZIP #301](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50535643511), run ID `50535643511`; exact tested app SHA `dea2ef0cbb95829449b964a2e209b43d567d8036`. Rechecked at `2026-12-19T20:31:07Z`: run and job remain `in_progress`; `Windows desktop tests` is still running, while portable build, Automix verification, ZIP packaging, in-place updater exercise and upload are pending. GitHub has not exposed the active job logs yet (job-log endpoint returned 404 while running), and no artifact exists. The reusable workflow has a 30-minute job timeout. The PR head now includes the later docs-only handoff commit `65076a0c03a7b4a696f4a4a18acfa396ad2aa4b1` (`[skip ci]`); the application source tested by #301 remains the exact `dea2ef0` commit.
+- Static follow-up review confirmed: active-account changes call `setActiveAccountId`; account-scoped remote pins feed the existing Library/Home compatibility projection; local pins are excluded from it; the mixed pinned list preserves stored ordering; legacy IDs are only assigned when the matching playlist is explicitly pinned. No additional source edit was justified during this run.
 - Do not stack unrelated application changes while #301 runs. Once it completes, inspect the exact result; fix only actual diagnostics and run exact-head validation again if needed.
 
 ### Next tasks
-1. Complete exact-head Windows Portable ZIP #300 and inspect its test/build/package/updater results.
+1. Complete exact-head Windows Portable ZIP #301 and inspect its test/build/package/updater results.
 2. After a green ZIP, obtain manual Windows acceptance for the sidebar pins and the preceding Apple Music Red header icons.
 3. Only after pins and pinned ordering are validated, consider the separately scoped persistent playlist folders.
 4. PR #11 remains open/draft/unmerged, base `custom`; do not edit `custom`, merge the PR, or touch upstream.
