@@ -34,6 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
 
 /** YouTube stream extraction through InnerTubeX's live-benchmarked client catalog and cipher tiers. */
@@ -343,6 +344,11 @@ object InnerTubeXResolver {
      */
     fun onRefused(url: String): String? {
         val refused = streamRegistry.onRefused(url) ?: return null
+        TrackLog.w(
+            TAG,
+            "InnerTubeX: ${refused.profileId} refused ${refused.videoId}; skipping it for this track",
+            about = refused.videoId,
+        )
         if (refused.profileId == VisionOsClient.PROFILE_ID) {
             VisionOsClient.clearCache(refused.videoId)
         } else {
@@ -398,36 +404,53 @@ internal class InnerTubeXStreamRegistry(
         require(maxRemembered > 0)
     }
 
-    private val minted = ConcurrentHashMap<String, InnerTubeXResolver.Extracted>()
+    // Access-ordered and guarded as one unit: updating/reading a URL must not
+    // discard every active stream when the bounded registry reaches capacity.
+    private val minted = LinkedHashMap<String, InnerTubeXResolver.Extracted>(16, 0.75f, true)
     private val excluded = ConcurrentHashMap<String, ConcurrentHashMap<String, Long>>()
 
     fun remember(extracted: InnerTubeXResolver.Extracted) {
-        if (minted.size >= maxRemembered) minted.clear()
-        minted[extracted.url] = extracted
+        synchronized(minted) {
+            minted[extracted.url] = extracted
+            while (minted.size > maxRemembered) {
+                val oldest = minted.entries.iterator()
+                if (!oldest.hasNext()) break
+                oldest.next()
+                oldest.remove()
+            }
+        }
     }
 
-    fun headersFor(url: String): Map<String, String>? = minted[url]?.headers
+    fun headersFor(url: String): Map<String, String>? =
+        synchronized(minted) { minted[url]?.headers }
 
     fun onRefused(url: String): InnerTubeXRefusedStream? {
-        val refused = minted.remove(url) ?: return null
+        val refused = synchronized(minted) { minted.remove(url) } ?: return null
         exclude(refused.videoId, refused.profileId)
         return InnerTubeXRefusedStream(refused.videoId, refused.profileId)
     }
 
     fun exclude(videoId: String, profileId: String) {
-        excluded.getOrPut(videoId) { ConcurrentHashMap() }[profileId] = nowMs() + exclusionMs
+        excluded.compute(videoId) { _, current ->
+            val profiles = current ?: ConcurrentHashMap()
+            profiles[profileId] = nowMs() + exclusionMs
+            profiles
+        }
     }
 
     fun excludedFor(videoId: String): Set<String> {
-        val entries = excluded[videoId] ?: return emptySet()
+        var activeProfiles = emptySet<String>()
         val now = nowMs()
-        entries.entries.removeAll { it.value <= now }
-        if (entries.isEmpty()) excluded.remove(videoId, entries)
-        return entries.keys.toSet()
+        excluded.computeIfPresent(videoId) { _, profiles ->
+            profiles.entries.removeAll { it.value <= now }
+            activeProfiles = profiles.keys.toSet()
+            if (profiles.isEmpty()) null else profiles
+        }
+        return activeProfiles
     }
 
     fun clear() {
         excluded.clear()
-        minted.clear()
+        synchronized(minted) { minted.clear() }
     }
 }

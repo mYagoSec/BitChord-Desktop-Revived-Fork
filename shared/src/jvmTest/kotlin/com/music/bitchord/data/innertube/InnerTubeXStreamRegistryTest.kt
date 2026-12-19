@@ -46,6 +46,32 @@ class InnerTubeXStreamRegistryTest {
     }
 
     @Test
+    fun `the bounded URL registry evicts only the least recently used stream`() {
+        val registry = InnerTubeXStreamRegistry(maxRemembered = 2)
+        val firstUrl = "https://rr1.googlevideo.com/videoplayback?id=video-first"
+        val secondUrl = "https://rr2.googlevideo.com/videoplayback?id=video-second"
+        val thirdUrl = "https://rr3.googlevideo.com/videoplayback?id=video-third"
+
+        registry.remember(extracted("video-first", firstUrl, "IOS", mapOf("User-Agent" to "first")))
+        registry.remember(extracted("video-second", secondUrl, "WEB", mapOf("User-Agent" to "second")))
+
+        // Refreshing an existing identity must update it without clearing its peers.
+        registry.remember(extracted("video-first", firstUrl, "IOS", mapOf("User-Agent" to "first-updated")))
+        assertEquals(mapOf("User-Agent" to "second"), registry.headersFor(secondUrl))
+        assertEquals(mapOf("User-Agent" to "first-updated"), registry.headersFor(firstUrl))
+
+        // The most recently used URL stays; only the older unneeded identity is evicted.
+        registry.remember(extracted("video-third", thirdUrl, "ANDROID", mapOf("User-Agent" to "third")))
+        assertNull(registry.headersFor(secondUrl))
+        assertEquals(mapOf("User-Agent" to "first-updated"), registry.headersFor(firstUrl))
+        assertEquals(mapOf("User-Agent" to "third"), registry.headersFor(thirdUrl))
+        assertNull(registry.onRefused(secondUrl))
+        assertEquals("video-first", registry.onRefused(firstUrl)?.videoId)
+        assertEquals(setOf("IOS"), registry.excludedFor("video-first"))
+        assertEquals("video-third", registry.onRefused(thirdUrl)?.videoId)
+    }
+
+    @Test
     fun `a refused profile exclusion expires after its cooldown`() {
         var now = 1_000L
         val registry = InnerTubeXStreamRegistry(
