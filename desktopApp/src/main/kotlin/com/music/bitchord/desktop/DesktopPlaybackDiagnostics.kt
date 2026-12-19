@@ -86,7 +86,7 @@ internal class DesktopPlaybackTrace(private val id: Long, private val click: Lon
 
     fun mark(stage: String) { points.putIfAbsent(stage, System.nanoTime()) }
     internal fun snapshotStages(): Set<String> = points.keys.toSet()
-    internal fun snapshotPrefetchedPcmAgeMs(): Long? = prefetchedPcmAgeAtPromotionMs
+    internal fun snapshotPrefetchedPcmAgeAtPromotionMs(): Long? = prefetchedPcmAgeAtPromotionMs
     internal fun markPrefetchedPcmReady(readyAtNanos: Long) {
         prefetchedPcmAgeAtPromotionMs = ((System.nanoTime() - readyAtNanos).coerceAtLeast(0L) / 1_000_000L)
     }
