@@ -2507,13 +2507,32 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - No Compose root reads the changing playhead; only the stable `PlaybackPosition` object is updated by the service collector.
 - No queue logic, engine/audio output, remote protocol, playback transport, appearance or settings are changed.
 
-### Validation — exact-head Windows Portable ZIP #293 queued
-- Workflow: [Windows Portable ZIP #293](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50525124823), run ID `50525124823`; exact application SHA `6a06c3d5327e64b846a8a315c1d4389c82fa7802`.
-- The queued workflow is the required Windows desktop test + build + Automix packaging + portable ZIP + real update-helper cycle. No pass or artifact is claimed yet.
-- Do not push further application code until #293 finishes and its result/artifact is inspected. If compilation or a test fails, inspect the first actual diagnostic and make the smallest correction in a new exact-head run.
+### Validation — exact-head Windows Portable ZIP #293 failed at Kotlin compilation
+- Workflow: [Windows Portable ZIP #293](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50525124823), run ID `50525124823`; exact tested app SHA `6a06c3d5327e64b846a8a315c1d4389c82fa7802`.
+- The Windows desktop test workflow step failed during `:desktopApp:compileKotlin` with two linked diagnostics at `DesktopPlaybackService.kt:159`: unresolved reference `map` and consequent unresolved lambda `it`. This was a missing import for the remote-active StateFlow operators, not a failing assertion or Windows native compiler problem.
+- Earlier prerequisites and the C++ Windows SMTC native build passed. Kotlin desktop compilation failed before the desktop test source set was compiled; portable build, Automix verification, ZIP packaging, updater tests and artifact upload were skipped. No artifact was produced.
+- The minimal correction is recorded in section 31. The failure is not counted as a successful validation.
 
 ### Next visual slice after #293 passes
 - Playlist rows only, Apple Music Red mode only: tint the exact current entry title `#FA243C` and replace its left-side track number with a small three-bar equalizer marker. All other rows keep their number; Current accent mode preserves the existing appearance.
 - Animate bars only for the exact current playlist entry when the corrected `PlaybackPosition.advancing` is true. Pause/loading/awaitingAudio and Reduce animation render static bars; no animation state/transition should be created for the static branch.
 - Broader collection action/icon red coverage remains a separate pass. Sidebar playlist pins/folders remain later work.
 - PR #11 remains open/draft/unmerged, base `custom`, development branch `test/integrated-windows-build`. Do not edit `custom`, merge PR #11 or touch upstream.
+
+
+## 31. Remote clock flow import correction — Windows Portable ZIP #294 queued (2026-12-19)
+
+### Application correction
+- Commit: `b710d7dd0d45548a5874d56a3110e978ce478f38`, `fix(playback): import remote clock flow operators`.
+- Added only the two missing imports, `kotlinx.coroutines.flow.map` and `kotlinx.coroutines.flow.distinctUntilChanged`, to `DesktopPlaybackService.kt`. No executable code, flow behavior, helper, tests or other source files changed.
+- The exact CI #293 compiler log had no additional Kotlin diagnostics.
+
+### Validation — exact-head Windows Portable ZIP #294 queued
+- Workflow: [Windows Portable ZIP #294](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50525694641), run ID `50525694641`; exact tested application SHA `b710d7dd0d45548a5874d56a3110e978ce478f38`.
+- No green validation or artifact is claimed yet. Wait for this exact SHA's Windows tests, desktop build, Automix, ZIP packaging and actual updater verification.
+- Do not push application code while #294 is queued or running. If it reports another first-failure diagnostic, inspect and correct only that issue before progressing.
+
+### Next visual slice after the local clock bridge passes
+- Playlist rows only and Apple Music Red mode only: tint the exact current entry title `#FA243C` and replace its left-side track number with a small three-bar equalizer marker. All other rows keep their number; Current accent mode preserves the current appearance.
+- Animate only while the exact current playlist entry is actively advancing. Paused/loading/awaiting-audio and Reduce animation states render a static marker and create no animation transition.
+- Broader collection action/icon red coverage and sidebar playlist pins/folders are separate later cycles.
