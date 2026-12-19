@@ -2175,14 +2175,22 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 
 ---
 
-## 18. Warm-up generation guard and diagnostic label precision — next application cycle (2026-12-19)
+## 18. Warm-up generation guard and diagnostic label precision — Windows CI #279 in progress (2026-12-19)
 
-### Findings from post-CI review of #278
-- `scheduleWarmLocked` currently cancels the previous `Job`, but the coroutine does not verify its identity/generation before calling `warmupPolicy.markStarted()` and entering the prewarm body. A delayed job cancelled at the delay boundary can still pass through a non-suspending section; add a monotonically increasing generation and check both generation and current `Job` before marking it started. Re-check cancellation/current generation after persistent player-cache setup and immediately before `extractor.prewarm()`. A superseded job must not update policy state or enter a new prewarm cycle.
-- `DesktopPlaybackDiagnosticsBinding.markPrefetchedPcmReady` records the age at deck promotion, not necessarily at the exact UI click timestamp. Rename the log fields from `prefetchedPcmReadyBeforeClick` / `prefetchedPcmAgeMs` to `prefetchedPcmReadyBeforePromotion` / `prefetchedPcmAgeAtPromotionMs` so the report states the measured event accurately.
-- `DesktopAudioDecoder.open` has a legacy `trace` argument that creates `this.diagnosticsBinding` when a binding is not passed. Its input/probe/open marks currently refer to the shadowing parameter `diagnosticsBinding`, so a direct caller that supplies only `trace` loses those marks. Use `this.diagnosticsBinding` and add a real WAV decoder regression test covering input, probe, open and first PCM.
+### Application commit
+- Commit: `9f96bfb0dff5d26a4fe953d128fe03cc6e83e347`, `fix(playback): harden warmup and diagnostics`.
+- Added a monotonic generation to `InnerTubeXWarmupPolicy`. Each delayed, promoted or session-restarted warm-up receives a new generation; a stale generation cannot mark the current job as started.
+- `scheduleWarmLocked` now checks both current `Job` identity and generation before changing policy state. It checks cancellation and the generation again after persistent player-cache setup and immediately before `extractor.prewarm()`. This prevents a cancelled startup/session job from entering a second prewarm after a newer job replaced it.
+- Corrected prefetched PCM metric semantics: the binding captures the age when the prepared deck is promoted, so fields are now `prefetchedPcmReadyBeforePromotion` and `prefetchedPcmAgeAtPromotionMs`, not fields that implied the UI click timestamp was measured.
+- Fixed the legacy `DesktopAudioDecoder.open(trace = ...)` path: input/probe/open marks now use `this.diagnosticsBinding`, avoiding the shadowing nullable parameter. Direct callers that supply only the legacy trace now receive the complete decoder stage timeline.
+- Added a real WAV decoder regression that opens with the trace argument only and asserts input/probe/open and first PCM marks. Added a warm-up policy regression showing an old generation cannot mark a newer job started. Existing five scheduling/session tests were migrated to generation-aware `markStarted`.
+
+### Windows CI #279
+- Workflow: [Windows Portable ZIP #279](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50454980911), exact application SHA `9f96bfb0dff5d26a4fe953d128fe03cc6e83e347`.
+- Setup, checkout, JDK 21, Gradle cache, properties and version validation passed. Windows desktop tests were running; portable build, Automix verification, ZIP packaging, real updater exercise and artifact upload remained pending at this checkpoint.
+- Do not push another application-code commit while this exact-head workflow is active. Inspect the real WAV regression and the generation tests in the completed Windows result before proceeding.
 
 ### Validation requirements
-- Keep this follow-up isolated from playback/quality/timeout behavior; only concurrency guards, diagnostic labels and trace fallback are in scope.
-- Add a stale-generation policy test and the decoder trace-only fallback regression test. Run the complete Windows Portable ZIP workflow on the exact application SHA; only ask for manual acceptance after that full build and updater test pass.
-- Current accepted portable artifact from #278 remains available through 2026-12-26 06:30:21 UTC, but do not ask the user to test it because this final hardening cycle is not yet validated.
+- Keep this follow-up isolated from playback/quality/timeout behavior; no change to the 12-second InnerTubeX extraction budget, codecs, bitrates, buffering, or UI thread.
+- The #278 artifact `17295868300` is retained until 2026-12-26 06:30:21 UTC, but do not ask the user to test it because #279 hardening is still being validated.
+- Once #279 is completely green, run one consolidated Windows acceptance test for cold first play versus the following warm track, audible recovery after a source failure, and the memory/CPU cost of idle startup prewarm. The actual prewarm speedup remains a hypothesis until these Windows logs are measured.
