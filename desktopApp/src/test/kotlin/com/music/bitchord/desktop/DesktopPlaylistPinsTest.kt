@@ -138,13 +138,16 @@ class DesktopPlaylistPinsTest {
             initial,
             DesktopPlaylistPinStore.toggleRemote(initial, "account-a", ""),
         )
+        val accountBPins = DesktopPlaylistPinStore.toggleRemote(initial, "account-b", "VLplaylist")
         assertEquals(
-            initial,
-            DesktopPlaylistPinStore.toggleRemote(initial, "account-b", "VLplaylist"),
+            initial + DesktopPlaylistPin.Remote("account-b", "VLplaylist"),
+            accountBPins,
         )
+        assertEquals(listOf("VLplaylist"), DesktopPlaylistPinStore.remoteBrowseIds(accountBPins, "account-a"))
+        assertEquals(listOf("VLplaylist"), DesktopPlaylistPinStore.remoteBrowseIds(accountBPins, "account-b"))
         assertEquals(
-            emptyList(),
-            DesktopPlaylistPinStore.toggleRemote(initial, "account-a", "VLplaylist"),
+            listOf(DesktopPlaylistPin.Remote("account-b", "VLplaylist")),
+            DesktopPlaylistPinStore.toggleRemote(accountBPins, "account-a", "VLplaylist"),
         )
     }
 
@@ -163,7 +166,9 @@ class DesktopPlaylistPinsTest {
         val valid = DesktopPlaylistPin.Remote("account-a", "VLplaylist")
         val encoded = listOf(
             DesktopPlaylistPinStore.encode(listOf(valid)),
+            // Valid Base64 alphabet, but malformed UTF-8 bytes; never accept replacement characters as IDs.
             "r|not-base64|not-base64",
+            "r|%%%|%%%",
             "l|",
             DesktopPlaylistPinStore.encode(listOf(valid)),
         ).joinToString("\n")

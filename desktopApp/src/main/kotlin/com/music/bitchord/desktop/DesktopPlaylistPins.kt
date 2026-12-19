@@ -1,5 +1,7 @@
 package com.music.bitchord.desktop
 
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 
@@ -140,7 +142,13 @@ internal object DesktopPlaylistPinStore {
 
     private fun decodeValue(value: String): String? =
         runCatching {
-            String(Base64.getUrlDecoder().decode(value), StandardCharsets.UTF_8)
+            val bytes = Base64.getUrlDecoder().decode(value)
+            val decoded = StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes))
+                .toString()
+            decoded.takeIf { encodeValue(it) == value }
         }.getOrNull()
 
 
