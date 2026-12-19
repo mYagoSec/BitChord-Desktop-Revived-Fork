@@ -13539,13 +13539,15 @@ private fun DesktopCollectionSongRow(
             song.isNowPlaying(nowPlayingState.song)
         }
         val accentMode = LocalDesktopAccentMode.current
+        val reduceAnimation = LocalDesktopReduceAnimation.current
         val rowVisual = desktopPlaylistNowPlayingVisual(
             isPlaylist = collectionType == BrowseType.PLAYLIST,
             isCurrentEntry = nowPlaying,
             accentMode = accentMode,
-            reduceAnimation = LocalDesktopReduceAnimation.current,
-            // Only the exact current red-mode playlist entry observes the mutable sink clock.
-            isActivelyAdvancing = collectionType == BrowseType.PLAYLIST &&
+            reduceAnimation = reduceAnimation,
+            // Do not subscribe to the mutable playhead when motion is reduced.
+            isActivelyAdvancing = !reduceAnimation &&
+                collectionType == BrowseType.PLAYLIST &&
                 nowPlaying && accentMode == DesktopAccentMode.APPLE_MUSIC_RED &&
                 nowPlayingState.isActivelyAdvancing,
             currentTitleColor = DesktopForeground,
@@ -13585,6 +13587,7 @@ private fun DesktopCollectionSongRow(
             DesktopPlaylistNowPlayingEqualizer(
                 color = rowVisual.indicatorColor,
                 animated = rowVisual.animateIndicator,
+                accessibilityLabel = desktopPlaylistNowPlayingAccessibilityLabel(number),
             )
         } else {
             Text(

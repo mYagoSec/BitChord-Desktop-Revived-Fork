@@ -17,6 +17,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 internal data class DesktopPlaylistNowPlayingVisual(
@@ -54,28 +56,36 @@ internal fun desktopPlaylistNowPlayingVisual(
  * The static branch does not create an infinite transition. Paused, buffering and reduced-motion
  * states therefore draw fixed bars without scheduling animation frames.
  */
+internal fun desktopPlaylistNowPlayingAccessibilityLabel(trackNumber: Int): String =
+    DesktopStrings.format(
+        "d_now_playing_track",
+        trackNumber,
+        fallback = "Now playing, track %1\$d",
+    )
+
 @Composable
 internal fun DesktopPlaylistNowPlayingEqualizer(
     color: Color,
     animated: Boolean,
+    accessibilityLabel: String,
     modifier: Modifier = Modifier,
 ) {
     if (animated) {
-        AnimatedDesktopPlaylistEqualizer(color, modifier)
+        AnimatedDesktopPlaylistEqualizer(color, accessibilityLabel, modifier)
     } else {
-        StaticDesktopPlaylistEqualizer(color, modifier)
+        StaticDesktopPlaylistEqualizer(color, accessibilityLabel, modifier)
     }
 }
 
 @Composable
-private fun StaticDesktopPlaylistEqualizer(color: Color, modifier: Modifier) {
-    Canvas(modifier.width(28.dp).height(18.dp)) {
+private fun StaticDesktopPlaylistEqualizer(color: Color, accessibilityLabel: String, modifier: Modifier) {
+    Canvas(modifier.width(28.dp).height(18.dp).semantics { contentDescription = accessibilityLabel }) {
         drawDesktopEqualizerBars(color, 0.34f, 0.76f, 0.48f)
     }
 }
 
 @Composable
-private fun AnimatedDesktopPlaylistEqualizer(color: Color, modifier: Modifier) {
+private fun AnimatedDesktopPlaylistEqualizer(color: Color, accessibilityLabel: String, modifier: Modifier) {
     val transition = rememberInfiniteTransition(label = "playlist-now-playing-equalizer")
     val first by transition.animateFloat(
         initialValue = 0.28f,
@@ -104,7 +114,7 @@ private fun AnimatedDesktopPlaylistEqualizer(color: Color, modifier: Modifier) {
         ),
         label = "playlist-equalizer-last",
     )
-    Canvas(modifier.width(28.dp).height(18.dp)) {
+    Canvas(modifier.width(28.dp).height(18.dp).semantics { contentDescription = accessibilityLabel }) {
         drawDesktopEqualizerBars(color, first, middle, last)
     }
 }

@@ -476,15 +476,22 @@ internal fun DesktopSettingsScreen(
             )
         }
         val accentMode by DesktopAppearanceSettings.accentMode.collectAsState()
+        val accentTitle = DesktopStrings["d_accent_style", "Accent style"]
         row(
-            "Primary Play button",
-            "Choose the current accent or Apple Music Red without changing the rest of the app theme.",
+            accentTitle,
+            DesktopStrings[
+                "d_accent_style_subtitle",
+                "Choose Current or Apple Music Red. Red also highlights the currently playing playlist track.",
+            ],
             "Current Apple Music Red",
             icon = true,
         ) {
             DesktopSettingsControl(
-                "Primary Play button",
-                "This preference changes the main Play button on album, playlist and artist pages.",
+                accentTitle,
+                DesktopStrings[
+                    "d_accent_style_control_subtitle",
+                    "Apple Music Red colors the primary Play button and marks the active playlist track.",
+                ],
                 icon = DesktopIcons.Settings.Brightness,
             ) {
                 DesktopSettingsSegmentedControl(

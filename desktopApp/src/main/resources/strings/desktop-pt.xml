@@ -96,4 +96,8 @@
     <string name="d_off">Desligado</string>
     <string name="d_ui_scale">Escala da interface</string>
     <string name="d_ui_scale_subtitle">Aumente ou diminua o tamanho do texto, dos controles e dos painéis no BitChord.</string>
+    <string name="d_accent_style">Estilo de destaque</string>
+    <string name="d_accent_style_subtitle">Escolhe o destaque atual ou o vermelho do Apple Music. O vermelho também realça a faixa que está a tocar numa playlist.</string>
+    <string name="d_accent_style_control_subtitle">O vermelho do Apple Music colore o botão Reproduzir principal e assinala a faixa ativa na playlist.</string>
+    <string name="d_now_playing_track">A tocar agora, faixa %1$d</string>
 </resources>

@@ -57,6 +57,11 @@ class DesktopPlaylistNowPlayingIndicatorTest {
     }
 
     @Test
+    fun `accessibility label retains the replaced track number`() {
+        assertTrue(desktopPlaylistNowPlayingAccessibilityLabel(7).contains("7"))
+    }
+
+    @Test
     fun `paused buffering and reduced motion keep a visible static indicator`() {
         val paused = visual(isActivelyAdvancing = false)
         val buffering = visual(isActivelyAdvancing = false)
