@@ -2277,7 +2277,7 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 - Keep each implementation isolated in its own commit and Windows Portable ZIP cycle. Do not change PR base, merge PR #11, edit `custom`, or touch upstream.
 
 
-## 21. Playlist/album collection header hierarchy — Windows CI pending (2026-12-19)
+## 21. Playlist/album collection header hierarchy — Windows CI #284 passed (2026-12-19)
 
 ### Application change
 - Current cycle scope is only the release header hierarchy. Description typography, ambience, Apple Music Red, sidebar playlist pins and folders remain separate future cycles.
@@ -2288,8 +2288,10 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 - Added a pure metadata formatter with focused tests for album facts, playlist facts and empty optional values. The implementation does not modify the old ambience wash or description styling.
 
 ### Validation
-- Application source and focused tests are committed together. Windows Portable ZIP CI must pass on the exact application commit before this stage is marked validated.
-- CI result and artifact are to be recorded here after the workflow finishes. PR #11 remains open/draft/unmerged; base `custom`; head `test/integrated-windows-build`. Do not alter `custom` or upstream.
+- Application commit: `fe6cabeeba2af610504057a21004c38fff8aeb64` (`feat(collection): reorganize playlist and album headers`). Focused metadata formatter tests are included.
+- Exact-head Windows Portable ZIP workflow [#284](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50493595800) passed all steps: Windows desktop tests, portable application build, Automix runtime/model packaging, ZIP packaging, in-place update-helper tests, and artifact upload. Logs include `BUILD SUCCESSFUL`, zero native compiler errors, and the expected updater PASS checks.
+- Artifact: `BitChord-Custom-Portable-dev-test`, ID `17312218166`, size `279,916,442` bytes (279.9 MB), SHA-256 `059c6d3e0445cdd4893e3793110908d11eb30a4deca505a5a929e43ac70f0b29`, expires `2026-12-26T13:46:35Z`.
+- This is CI/build validation; it does not replace manual visual acceptance. PR #11 remains open/draft/unmerged; base `custom`; head `test/integrated-windows-build`. Do not alter `custom` or upstream.
 
 ### Next work
 - First finish this exact-head Windows Portable ZIP cycle and inspect test logs/artifact.
