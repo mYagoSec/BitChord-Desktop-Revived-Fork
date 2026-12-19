@@ -2781,3 +2781,13 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 4. Implement persistent folders in their own focused model/UI cycle: create/edit/colour/pin/collapse, folder page, context-menu/drag membership and stable account-safe recovery.
 5. Integrate pinned destinations and then folders into the Add to playlist picker, with the conditional “Fixadas” heading and no duplicate rows.
 6. After every coherent application commit, run the exact-head full Windows Portable ZIP workflow before stacking the next app change. Docs-only handoff updates may use `[skip ci]`. Keep PR #11 open/draft/unmerged and never modify `custom` or upstream.
+
+
+## 40. Header ambience/description correction — Windows Portable ZIP #304 in progress (2026-12-19)
+
+- Focused app commit: `a8816cb9f16b3e94670c77ded169ecbdd7fb730a`, `style(collection): contain warm ambience and lift red description`.
+- Exact-head workflow [#304](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50542138652), run ID `50542138652`, is validating application SHA `a8816cb9f16b3e94670c77ded169ecbdd7fb730a`. At handoff update, setup/JDK completed and Gradle cache setup was running; no result or ZIP artifact yet.
+- Implementation removes the old 112dp extension entirely. The measured overlay now ends at the lower edge of the collection header, with a 280dp pre-measure fallback, a broad horizontal warm colour field and a short fade back to the page surface at the header edge. Radial spotlights have been removed.
+- Wide-header layout now places the description immediately after title/metadata with a controlled 10dp gap, rather than vertically distributing the upper and lower blocks with `SpaceBetween`. Release description uses the stable saturated `DESKTOP_APPLE_MUSIC_RED` token and keeps 16sp/24sp Bold typography.
+- `DesktopCollectionAmbienceTest` now verifies the exact measured header boundary (no added extension), scroll restoration and compact fallback. CI is still required; visual acceptance remains pending.
+- **Do not stack another application change during #304.** After it completes, inspect the exact logs/artifact. If it fails, fix only the reported issue. Once this header cycle is green, continue with sidebar right-click Pin/Unpin + drag order, then a separate persistent folder model/UI cycle, then pinned/folder grouping in the Add to playlist picker, following Section 39. Do not ask the user to test an interim package if it is already clear the next agreed cycle will supersede it.
