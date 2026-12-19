@@ -3104,6 +3104,10 @@ class DesktopPlaybackEngine internal constructor(
                 }
                 is Command.ReplaceUpcoming -> command.track.close()
                 is Command.RecoverCurrent -> { command.replacement.close(); command.pendingSubstitute?.cancel() }
+                is Command.ProactiveRecoveryReady -> {
+                    command.replacement.close()
+                    command.pendingSubstitute?.cancel()
+                }
                 else -> Unit
             }
         }

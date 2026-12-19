@@ -66,6 +66,7 @@ class DesktopInstantPlaybackEngineTest {
             return count * format.bytesPerSample
         }
         override fun framesPlayed() = frames
+        fun playedMs() = frames * 1_000L / format.sampleRate
         override fun pause() {}
         override fun resume() {}
         override fun flush() {}
@@ -296,6 +297,9 @@ class DesktopInstantPlaybackEngineTest {
 
         val requestedStarts = CopyOnWriteArrayList<Long>()
         val refusedStarts = CopyOnWriteArrayList<Long>()
+        val refusedRequestSeen = CountDownLatch(1)
+        val allowRefusal = CountDownLatch(1)
+        val refusalResponseSent = CountDownLatch(1)
         val server = com.sun.net.httpserver.HttpServer.create(
             java.net.InetSocketAddress("127.0.0.1", 0), 0,
         )
@@ -313,8 +317,14 @@ class DesktopInstantPlaybackEngineTest {
             requestedStarts += from
             if (from >= refusalBoundary) {
                 refusedStarts += from
-                exchange.sendResponseHeaders(403, -1)
-                exchange.close()
+                refusedRequestSeen.countDown()
+                try {
+                    val released = allowRefusal.await(4, TimeUnit.SECONDS)
+                    exchange.sendResponseHeaders(if (released) 403 else 503, -1)
+                    exchange.close()
+                } finally {
+                    refusalResponseSent.countDown()
+                }
                 return@createContext
             }
 
@@ -348,7 +358,7 @@ class DesktopInstantPlaybackEngineTest {
                 val writesBeforeResolve = output.writes
                 kotlinx.coroutines.delay(250)
                 val snapshot = player.state.value
-                recoveryPositionMs.set(snapshot.positionMs)
+                recoveryPositionMs.set(output.playedMs())
                 writesAtRecoveryResolution.set(output.writes)
                 originalStillPlayingDuringResolution.set(
                     snapshot.song?.videoId == track.videoId && snapshot.isPlaying &&
@@ -362,6 +372,14 @@ class DesktopInstantPlaybackEngineTest {
             player.load(track)
             waitFor("initial source PCM") { output.writes > 0 && player.state.value.song?.videoId == track.videoId }
             val initialSeekCount = player.state.value.seeks
+            assertTrue(refusedRequestSeen.await(6, TimeUnit.SECONDS), "the future range was never requested")
+            waitFor("original audio advances before the future range is refused") {
+                val state = player.state.value
+                state.song?.videoId == track.videoId && state.isPlaying &&
+                    !state.awaitingAudio && output.playedMs() >= 1_000L
+            }
+            allowRefusal.countDown()
+            assertTrue(refusalResponseSent.await(3, TimeUnit.SECONDS), "the future range refusal was not returned")
             waitFor("late CDN range refusal") { refusedStarts.isNotEmpty() }
             waitFor("alternate resolution while the original audio is still advancing") {
                 resolutions.get() >= 2 && originalStillPlayingDuringResolution.get()

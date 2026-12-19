@@ -2864,3 +2864,23 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - Consider a narrowly scoped follow-up alongside the section 43 cleanup: associate the proactive job with its owning `Track`, and cancel/clear that job when that exact current deck is retired. Preserve the existing stale-command close/cancel path, because cancellation can race with a result already enqueued.
 - Do not apply this while Windows Portable ZIP #306 is active. First inspect the exact-head result, then decide whether the owner-aware cancellation can be included with the shutdown queue cleanup without broadening playback behavior.
 - No playback behavior or application source was changed for this observation. CI #306 is still `in_progress` at this snapshot.
+
+
+## 45. Windows Portable ZIP #306 failure — deterministic test and shutdown cleanup (2026-12-19)
+
+### Exact failure
+- Windows Portable ZIP [#306](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50551240725) completed with **failure** for application SHA `c887fa797e35c4930b71802ae8e673667958bddd`; there is no artifact because later packaging steps were skipped.
+- The desktop test task reported `1165 tests completed, 1 failed, 6 skipped`. The other test tasks completed before it: `:desktopRuntime:test`, `:shared:jvmTest`, and `:desktopUi:jvmTest`.
+- The only failing test was `DesktopInstantPlaybackEngineTest > late CDN refusal reopens an alternate source at the heard position`, at line 370. Mapping that line against the checked-in source identifies the extra lower-bound assertion `heardPositionAtRecovery >= 1,000ms`. The workflow console did not include the assertion's runtime value or the JUnit HTML/XML report, so the precise value is not claimed.
+- Diagnosis from the test arrangement: the local server returned the future-range 403 immediately when the prefetch request arrived. FFmpeg/decode-ahead can fetch future ranges during opening, before one second of output has actually been heard. The test then incorrectly required the initial recovery resolver position to be at least 1,000ms, even though its separate 250ms observation already verifies that the original deck remains playing and output writes advance during preparation.
+
+### Corrective changes
+- Make the test refusal deterministic: the local server signals that the future range request arrived, then holds the 403 response until the test confirms the original track is playing, not awaiting audio, and the output sink has accepted at least 1,000ms of frames. Only then is the refusal released.
+- Measure the preparation position against the test sink's actual `framesPlayed()` clock (`playedMs()`), rather than a potentially delayed UI state snapshot. Keep the heard-position/no-rewind assertion and the PCM write-gap ceiling.
+- Add explicit shutdown-drain ownership handling for `Command.ProactiveRecoveryReady`: close its queued replacement decoder and cancel its pending substitute if shutdown wins the race before command processing.
+- No codec, bitrate, sample-rate, decode-ahead, network-window, first-playback startup or output-engine behavior is changed by this corrective patch.
+- The stale-preparation-on-natural-track-change review note in section 44 remains separate; do not add broad cancellation logic to this patch without new evidence.
+
+### Next validation
+- Re-run the full Windows Portable ZIP workflow against the exact new application commit. The failed #306 is diagnostic only and must not be treated as a green build or usable ZIP.
+- After a green exact-head run, retain the real extended Windows listening check as the only way to establish whether audible stalls have reached zero.
