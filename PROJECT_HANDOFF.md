@@ -2844,3 +2844,14 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - The next real listening session must specifically check whether the previous short pause disappears during extended YouTube playback. Until that test is performed, do not claim the audible-stall count has reached zero.
 - PR #11 remains open/draft/unmerged, base `custom`; the development branch remains isolated. Do not merge, retarget, modify `custom` or touch upstream.
 
+
+
+## 43. Shutdown queue cleanup gap found during static review (2026-12-19)
+
+- While Windows Portable ZIP #306 is running, static review confirmed one narrow resource-ownership hole in `DesktopAudioEngine.closeEverything()`.
+- The proactive task transfers a prepared `Track` and optional `pendingSubstitute` into `Command.ProactiveRecoveryReady`. Normal command processing either stores that replacement on the failed track or closes it when stale. However, the shutdown drain in `closeEverything()` currently has no explicit `ProactiveRecoveryReady` case; its `else -> Unit` drops the command.
+- If release/shutdown races after the command is queued but before it is processed, `current.close()` cannot close the replacement because ownership has not yet transferred to `failed.preparedRecovery`. The replacement decoder and pending substitute can therefore remain unclosed/cancelled.
+- Exact small fix to apply **only after #306 finishes**: in the `closeEverything()` command drain, add `is Command.ProactiveRecoveryReady -> { command.replacement.close(); command.pendingSubstitute?.cancel() }`.
+- Do not change the app while #306 is active. Commit this cleanup separately, then run a new exact-head Windows Portable ZIP so the final application code—not only the currently tested SHA—is validated.
+- At this checkpoint, #306 remains `in_progress`; the Windows desktop tests step is still active, no artifact is listed, and GitHub's run `updated_at` has not advanced beyond `2026-12-19T23:02:15Z`. The active job log endpoint currently returns `BlobNotFound`; inspect again after the step/job completes.
+- This is resource cleanup, not evidence that the audible-stall fix itself failed. Audible zero still requires a real extended listening test on the user's Windows machine.
