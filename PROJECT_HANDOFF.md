@@ -2736,6 +2736,6 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - Artifact: `BitChord-Custom-Portable-dev-test`, ID `17329174129`, size `280,006,981` bytes, SHA-256 `83a2b677744bbb2bda1adca49185c6955866592c033e8b2af204c5d7c6f4dfc0`, expires `2026-12-26T20:49:27Z`. The user manually tested this artifact and reported the pin functionality works.
 
 ### Current CI and next work
-- Application correction commit: `PENDING_SHA`; exact-head Windows Portable ZIP #303 must pass all test/build/package/update/upload stages before the user tests it.
+- Application correction commit: `b9fd57250775eacd5751e47cdb0fe532ad9b2c91` (`style(collection): move primary actions beside creator and strengthen description`). Exact-head Windows Portable ZIP [#303](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50540467119), run ID `50540467119`, is currently `in_progress`; the job has completed checkout/setup and `Windows desktop tests` is running. No ZIP artifact exists yet.
 - PR #11 remains open/draft/unmerged with base `custom`; keep the work on `test/integrated-windows-build`. Do not modify `custom`, merge PR #11, or touch upstream.
 - After #303 passes, ask the user to verify the absent privacy line, the new identity-adjacent Play/Shuffle/Download row, secondary controls, and bold rose description in both wide and stacked layouts. Then start the separate ambience redesign cycle.
