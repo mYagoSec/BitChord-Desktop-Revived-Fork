@@ -2352,3 +2352,20 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 - Initial application commit `6bb041b994ecf7e07ca5d3790217f3dd7808283a` failed exact-head run [#287](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50497478600) at Kotlin compilation: `DesktopApp.kt:12167` referenced `collectionAmbienceExtentPx`, but the helper had been dropped during a source splice. Tests and overlay already referenced the new helper; no ZIP was produced.
 - The same review also found that the original shared contrast threshold had inadvertently changed while introducing the release-only warm selector. The repair restores the original 1.30 threshold for non-release collection ambience and isolates the 1.18 threshold to playlist/album warm-colour selection; it also removes a duplicate `lerp` import.
 - Repair commit adds back the full-header extent helper used by the header modifier and its focused test. Do not mark the ambience cycle complete until a new exact-head Windows Portable ZIP run passes.
+
+
+## 24. Stricter implementation and validation cadence (2026-12-19)
+The user explicitly requested that we prioritize careful, well-finished changes over speed and avoid repeatedly stacking changes that cause CI failures. This is now the mandatory workflow for every remaining feature (including Apple Music Red, playlist pins and folders):
+
+1. **One small, independently reviewable scope per cycle.** Split large requests into the smallest coherent vertical slice. Do not combine unrelated UI, persistence, state, animation or refactors in one change.
+2. **Inspect before editing.** Read the exact current implementation, adjacent call sites, existing persistence model, relevant tests and the actual current branch head. Identify invariants and likely edge cases before writing code.
+3. **Preflight the patch before committing.** Review the complete diff, check imports and references, make sure helpers invoked by production code exist, and inspect all changed call sites. Search for unintended changes outside the requested scope. Prefer pure policy helpers and focused unit tests for state/identity decisions.
+4. **Test the smallest layer first.** Add/run focused tests for the change and regressions for preserved behavior. Explicitly cover empty/null/fallback, duplicate entries, pause/loading, account/identity boundaries and reduced-motion cases where applicable. Do not use the full CI as the first compile/test feedback when a local or focused check is available.
+5. **One application commit, then exact-head Windows Portable ZIP CI.** Do not push more application code while that run is active. Do not proceed to the next feature until every CI step passes and the artifact is inspected. Docs-only handoff updates using `[skip ci]` are allowed while a workflow is active.
+6. **If CI fails, stop and diagnose.** Read the completed run's logs, identify the first actual cause, make the smallest correction, re-review the entire correction, and run a new exact-head Windows Portable workflow. Do not mark the feature complete or start a dependent feature before the corrected run succeeds.
+7. **Close the cycle explicitly.** Record commit SHA, test outcome, workflow URL, artifact ID/hash/expiry, and known manual visual/behavioral checks in this file. Only then begin the next small scope.
+
+### Current ambience cycle status
+- Application repair head: `08ec6f990776c137d75c4edb97e2a9e15bbab17e`.
+- Static preflight reviewed after the #287 failure: the missing `collectionAmbienceExtentPx` helper is present; the duplicate `lerp` import is gone; non-release contrast remains at the original 1.30 and warm release contrast is isolated at 1.18; the overlay has two radial sources and no arch/DstIn mask; the full header is measured; and focused tests cover warm-release selection, the existing non-release aura and measured/fallback extent.
+- Exact-head Windows Portable workflow #288 is still running its Windows desktop test step as of this handoff update. There is no ZIP yet. Do not start Apple Music Red until #288 is green and its artifact is verified.
