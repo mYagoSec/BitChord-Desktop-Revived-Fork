@@ -113,11 +113,59 @@ internal object DesktopSourceRegistry {
         if (song.title.isBlank() || song.isVideo) return emptyList()
         for (query in DesktopTrackMatcher.queries(song)) {
             val candidates = DesktopSearchClient.search(query, SearchFilter.SONGS)
-                .getOrDefault(emptyList())
+                .fold(
+                    onSuccess = { it },
+                    onFailure = { failure ->
+                        DesktopTrackLog.log(
+                            "YouTube Music search for '${song.title}' failed: ${failure.message ?: "unknown error"}",
+                        )
+                        emptyList()
+                    },
+                )
                 .mapNotNull { (it as? SearchResult.Track)?.song }
             DesktopTrackMatcher.ranked(candidates, song).ifEmpty { null }?.let { return it }
         }
         return emptyList()
+    }
+
+    /**
+     * Try the exact uploaded row first, then search YouTube Music's Songs catalogue for another
+     * confidently identical recording. A video explicitly selected by the listener, or pinned
+     * to its original upload, is never silently replaced.
+     */
+    private suspend fun resolveYouTubeWithFallback(
+        youtube: SourceAdapter,
+        song: Song,
+        quality: String?,
+    ): DesktopStream? {
+        val original = youtube.resolve(song, quality)
+        val originalStream = original.getOrNull()
+        if (originalStream != null && playableHere(youtube, originalStream)) {
+            return originalStream
+        }
+
+        val reason = original.exceptionOrNull()?.message
+            ?: if (originalStream == null) "YouTube returned no playable stream" else "the returned stream is not playable here"
+        DesktopTrackLog.log(
+            "${youtube.descriptor.name} could not play the selected upload for '${song.title}': $reason",
+        )
+        if (song.isVideo || DesktopOriginalVersion.isPinned(song.videoId)) {
+            DesktopTrackLog.log("not searching for a replacement; this upload is explicitly selected")
+            return null
+        }
+
+        val alternative = withTimeoutOrNull(YOUTUBE_MATCH_TIMEOUT_MS) {
+            openBest(youtube, song, quality, excludeVideoId = song.videoId)
+        }
+        if (alternative != null) {
+            DesktopTrackLog.log(
+                "YouTube Music found another matching recording for '${song.title}' at " +
+                    alternative.format.summary.ifBlank { "an unstated format" },
+            )
+        } else {
+            DesktopTrackLog.log("YouTube Music found no playable alternative for '${song.title}'")
+        }
+        return alternative
     }
 
     /**
@@ -243,16 +291,13 @@ internal object DesktopSourceRegistry {
             // Android walks on to other active sources when the pinned source cannot produce a
             // stream.
             for (fallback in available.filter { it !== owned && it.config.id != excludedSourceId }) {
-                val matched = fallback.match(song) ?: continue
-                fallback.resolve(matched, quality).getOrNull()
-                    ?.takeIf { playableHere(fallback, it) }
-                    ?.let {
-                        DesktopTrackLog.log(
-                            "  fell through to ${fallback.descriptor.name} at " +
-                                it.format.summary.ifBlank { "an unstated format" },
-                        )
-                        return@runCatching it
-                    }
+                openBest(fallback, song, quality)?.let { stream ->
+                    DesktopTrackLog.log(
+                        "  fell through to ${fallback.descriptor.name} at " +
+                            stream.format.summary.ifBlank { "an unstated format" },
+                    )
+                    return@runCatching stream
+                }
             }
             error("${owned.descriptor.name} did not return an audio stream")
         }
@@ -264,10 +309,7 @@ internal object DesktopSourceRegistry {
                 it.config.id != excludedSourceId &&
                 !DesktopOriginalVersion.isPinned(song.videoId)
         }) {
-            val matched = source.match(song) ?: continue
-            source.resolve(matched, quality).getOrNull()
-                ?.takeIf { playableHere(source, it) }
-                ?.let { return@runCatching it }
+            openBest(source, song, quality)?.let { return@runCatching it }
         }
         if (addonsOnly) error("No higher priority source returned this track")
         val youtube = available.firstOrNull {
@@ -283,10 +325,8 @@ internal object DesktopSourceRegistry {
             )
         // A held-back addon row carries that addon's id, which means nothing to YouTube.
         val target = if (heldBack) youtube.match(song) ?: error("No other source has a copy of this track") else song
-        youtube.resolve(target, quality).fold(
-            onSuccess = { it ?: error("${youtube.descriptor.name} did not return an audio stream") },
-            onFailure = { throw it },
-        )
+        resolveYouTubeWithFallback(youtube, target, quality)
+            ?: error("${youtube.descriptor.name} could not play the selected upload or find a matching alternative")
     }
 
     /**
@@ -340,7 +380,7 @@ internal object DesktopSourceRegistry {
         val lookup = scope.async {
             withTimeoutOrNull(SUBSTITUTE_TIMEOUT_MS) { firstSubstitute(higher, song, quality) }
         }
-        val fallback = scope.async { youtube.resolve(song, quality).getOrNull() }
+        val fallback = scope.async { resolveYouTubeWithFallback(youtube, song, quality) }
 
         var keepLookup = false
         try {
@@ -361,7 +401,10 @@ internal object DesktopSourceRegistry {
 
             val youtubeStream = fallback.await()
                 ?: lookup.await()
-                ?: error("No enabled music source could play this track")
+                ?: error(
+                    "YouTube Music could not play the selected upload and no exact alternative was found; " +
+                        "no other enabled source returned a playable stream",
+                )
             // Still running means it lost the race rather than ran out of answers.
             val pending = lookup.takeIf { it.isActive }
             keepLookup = pending != null
@@ -472,8 +515,11 @@ internal object DesktopSourceRegistry {
         source: SourceAdapter,
         song: Song,
         quality: String?,
+        excludeVideoId: String? = null,
     ): DesktopStream? {
-        val matches = source.matches(song)
+        val matches = source.matches(song).filterNot { match ->
+            excludeVideoId != null && match.videoId == excludeVideoId
+        }
         if (matches.isEmpty()) {
             // A leg cancelled by a sibling winning the race has not missed anything.
             if (currentCoroutineContext().isActive) {
@@ -558,6 +604,8 @@ internal object DesktopSourceRegistry {
 
     /** How long the live path waits on the sources before starting on whatever YouTube has. */
     private const val SUBSTITUTE_TIMEOUT_MS = 20_000L
+    /** Budget for searching and opening an alternate YouTube Music recording after the original fails. */
+    private const val YOUTUBE_MATCH_TIMEOUT_MS = 15_000L
 
     /**
      * The patient second look's budget. Longer than the race's, because nobody is waiting on the

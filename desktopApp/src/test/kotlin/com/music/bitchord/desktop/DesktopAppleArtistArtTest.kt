@@ -4,6 +4,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.test.assertFalse
 
 class DesktopAppleArtistArtTest {
     private val pageUrl = "https://music.apple.com/gb/artist/ariana-grande/412778295"
@@ -45,6 +47,46 @@ class DesktopAppleArtistArtTest {
         assertEquals(image.replace("{w}", "1600").replace("{h}", "900").replace("{c}", "bb").replace("{f}", "jpg"), art.heroUrl)
         assertEquals(0xFF090907.toInt(), art.background)
         assertNull(art.logoUrl)
+    }
+
+    @Test
+    fun wideStaticArtworkIsPreservedAsAFullBleedHeroWithoutMotion() {
+        val art = assertNotNull(parse("""
+            {"artistLogo":null,
+             "wideArtwork":{"dictionary":{"url":"$image","width":1920,"height":1080,"bgColor":"252524"}},
+             "circleArtwork":{"dictionary":{"url":"$image","width":800,"height":800}}}
+        """))
+
+        assertNull(art.wideVideoUrl)
+        assertNull(art.squareVideoUrl)
+        assertTrue(art.hasWideArtwork)
+        assertNull(art.portraitUrl)
+        assertEquals(
+            image.replace("{w}", "1600").replace("{h}", "900").replace("{c}", "bb").replace("{f}", "jpg"),
+            art.heroUrl,
+        )
+        assertFalse(shouldUseCircularArtistFallback(art))
+    }
+
+    @Test
+    fun wideColorBackdropIsUsedBehindTheSeparateCircularPortrait() {
+        val art = assertNotNull(parse("""
+            {"artistLogo":null,
+             "artwork":{"dictionary":{"url":"$image","width":800,"height":800,"bgColor":"252524"}},
+             "colorBackdropArtwork":{"dictionary":{"url":"$image","width":1920,"height":1080,"bgColor":"1A2233"}}}
+        """))
+
+        assertEquals(
+            image.replace("{w}", "1600").replace("{h}", "900").replace("{c}", "bb").replace("{f}", "jpg"),
+            art.heroUrl,
+        )
+        assertEquals(
+            image.replace("{w}", "380").replace("{h}", "380").replace("{c}", "bb").replace("{f}", "jpg"),
+            art.portraitUrl,
+        )
+        assertEquals(0xFF1A2233.toInt(), art.background)
+        assertFalse(art.hasWideArtwork)
+        assertTrue(shouldUseCircularArtistFallback(art))
     }
 
     @Test

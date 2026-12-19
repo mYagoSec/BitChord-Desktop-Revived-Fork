@@ -9,6 +9,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.buildJsonObject
@@ -47,8 +49,13 @@ internal object DesktopDiscordRpc {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var rpc: KizzyRPC? = null
-    private var ipc: DesktopDiscordIpc? = null
-    private var lastKey: String? = null
+    @Volatile private var ipc: DesktopDiscordIpc? = null
+    @Volatile private var lastKey: String? = null
+    @Volatile private var lastSentAtMs: Long = 0L
+    private var lastLocalRefreshAtMs: Long = 0L
+
+    private val publishMutex = Mutex()
+    private val reconnectMutex = Mutex()
 
     private val _localClient = MutableStateFlow(false)
 
@@ -58,13 +65,26 @@ internal object DesktopDiscordRpc {
     /** Looks for a local Discord. Cheap, and the answer changes when one starts. */
     fun refreshLocalClient() {
         scope.launch {
-            val found = DesktopDiscordIpc.connect(APPLICATION_ID)
-            if (found != null) {
-                ipc?.close()
-                ipc = found
-                _localClient.value = true
-            } else {
-                _localClient.value = ipc != null
+            reconnectMutex.withLock {
+                // Avoid repeatedly opening the named pipe while the client is unavailable.
+                if (ipc != null) return@withLock
+                val now = System.currentTimeMillis()
+                if (now - lastLocalRefreshAtMs < LOCAL_CLIENT_RETRY_INTERVAL_MS) return@withLock
+                lastLocalRefreshAtMs = now
+                // Connecting performs a blocking handshake. Keep it outside the publish lock so
+                // an unresponsive Discord client cannot hold up playback-state cleanup or sends.
+                val found = DesktopDiscordIpc.connect(APPLICATION_ID)
+                publishMutex.withLock {
+                    if (found != null && ipc == null) {
+                        ipc = found
+                        lastKey = null
+                        lastSentAtMs = 0L
+                        _localClient.value = true
+                    } else {
+                        found?.close()
+                        if (ipc == null) _localClient.value = false
+                    }
+                }
             }
         }
     }
@@ -124,83 +144,102 @@ internal object DesktopDiscordRpc {
             return
         }
         val key = "${song.videoId}|${state.durationMs}|$speed"
-        if (key == lastKey) return
-        lastKey = key
+        if (key == lastKey && System.currentTimeMillis() - lastSentAtMs < PRESENCE_REFRESH_INTERVAL_MS) return
         val position = state.positionMs
         val duration = state.durationMs.takeIf { it > 0 } ?: 0L
         scope.launch {
-            val now = System.currentTimeMillis()
-            val elapsed = (position / speed).toLong()
-            val remaining = ((duration - position).coerceAtLeast(0L) / speed).toLong()
-            val title = if (speed != 1.0f) {
-                "${song.title} [${String.format(Locale.ROOT, "%.2fx", speed)}]"
-            } else {
-                song.title
-            }
-            // The socket first, and the gateway only if there is no socket:
-            // publishing through both would put the same presence up twice.
-            val local = ipc
-            if (local != null) {
+            // Serialize publishes and only remember a key after Discord accepts it.
+            // A failed IPC/gateway request must remain eligible for the next retry.
+            publishMutex.withLock {
+                val now = System.currentTimeMillis()
+                if (key == lastKey && now - lastSentAtMs < PRESENCE_REFRESH_INTERVAL_MS) return@withLock
+                val elapsed = (position / speed).toLong()
+                val remaining = ((duration - position).coerceAtLeast(0L) / speed).toLong()
+                val title = if (speed != 1.0f) {
+                    "${song.title} [${String.format(Locale.ROOT, "%.2fx", speed)}]"
+                } else {
+                    song.title
+                }
+                // The socket first, and the gateway only if there is no socket:
+                // publishing through both would put the same presence up twice.
+                val local = ipc
+                if (local != null) {
+                    val sent = runCatching {
+                        local.setActivity(ipcActivity(song, title, now - elapsed, now + remaining))
+                    }.isSuccess
+                    if (sent) {
+                        lastKey = key
+                        lastSentAtMs = System.currentTimeMillis()
+                        return@withLock
+                    }
+                    // A client that has quit takes its socket with it.
+                    ipc = null
+                    _localClient.value = false
+                }
+                if (_token.value.isBlank()) return@withLock
                 val sent = runCatching {
-                    local.setActivity(ipcActivity(song, title, now - elapsed, now + remaining))
-                }.isSuccess
-                if (sent) return@launch
-                // A client that has quit takes its socket with it.
-                ipc = null
-                _localClient.value = false
-            }
-            if (_token.value.isBlank()) return@launch
-            runCatching {
-                val client = rpc ?: KizzyRPC(
-                    token = _token.value,
-                    os = if (DesktopPlatform.isWindows) "Windows" else "Linux",
-                    browser = "Discord Client",
-                    device = "desktop",
-                    userAgent = USER_AGENT,
-                    superPropertiesBase64 = superProperties(),
-                ).also { rpc = it }
+                    val client = rpc ?: KizzyRPC(
+                        token = _token.value,
+                        os = if (DesktopPlatform.isWindows) "Windows" else "Linux",
+                        browser = "Discord Client",
+                        device = "desktop",
+                        userAgent = USER_AGENT,
+                        superPropertiesBase64 = superProperties(),
+                    ).also { rpc = it }
 
-                client.setActivity(
-                    name = DesktopDiscordSettings.activityName.value
-                        .ifBlank { DesktopDiscordSettings.APP_NAME },
-                    details = title,
-                    state = song.artist,
-                    detailsUrl = watchUrl(song),
-                    // Never null: an activity with no large image falls back to
-                    // whatever icon the application id points at, which is not
-                    // ours to set.
-                    largeImage = RpcImage.ExternalImage(
-                        song.artworkAt(ART_PX)?.takeIf { it.startsWith("http") } ?: FALLBACK_ART_URL,
-                    ),
-                    smallImage = null,
-                    largeText = song.albumName,
-                    buttons = buttonLabels(song).takeIf { it.isNotEmpty() },
-                    type = when (DesktopDiscordSettings.activityType.value) {
-                        "playing" -> KizzyRPC.Type.PLAYING
-                        "watching" -> KizzyRPC.Type.WATCHING
-                        "competing" -> KizzyRPC.Type.COMPETING
-                        else -> KizzyRPC.Type.LISTENING
-                    },
-                    statusDisplayType = if (DesktopDiscordSettings.useDetails.value) {
-                        KizzyRPC.StatusDisplayType.DETAILS
-                    } else {
-                        KizzyRPC.StatusDisplayType.STATE
-                    },
-                    since = now,
-                    startTime = now - elapsed,
-                    endTime = now + remaining,
-                    applicationId = APPLICATION_ID,
-                    status = DesktopDiscordSettings.status.value,
-                )
+                    client.setActivity(
+                        name = DesktopDiscordSettings.activityName.value
+                            .ifBlank { DesktopDiscordSettings.APP_NAME },
+                        details = title,
+                        state = song.artist,
+                        detailsUrl = watchUrl(song),
+                        // Never null: an activity with no large image falls back to
+                        // whatever icon the application id points at, which is not
+                        // ours to set.
+                        largeImage = RpcImage.ExternalImage(
+                            song.artworkAt(ART_PX)?.takeIf { it.startsWith("http") } ?: FALLBACK_ART_URL,
+                        ),
+                        smallImage = null,
+                        largeText = song.albumName,
+                        buttons = buttonLabels(song).takeIf { it.isNotEmpty() },
+                        type = when (DesktopDiscordSettings.activityType.value) {
+                            "playing" -> KizzyRPC.Type.PLAYING
+                            "watching" -> KizzyRPC.Type.WATCHING
+                            "competing" -> KizzyRPC.Type.COMPETING
+                            else -> KizzyRPC.Type.LISTENING
+                        },
+                        statusDisplayType = if (DesktopDiscordSettings.useDetails.value) {
+                            KizzyRPC.StatusDisplayType.DETAILS
+                        } else {
+                            KizzyRPC.StatusDisplayType.STATE
+                        },
+                        since = now,
+                        startTime = now - elapsed,
+                        endTime = now + remaining,
+                        applicationId = APPLICATION_ID,
+                        status = DesktopDiscordSettings.status.value,
+                    )
+                }.isSuccess
+                if (sent) {
+                    lastKey = key
+                    lastSentAtMs = System.currentTimeMillis()
+                }
             }
         }
     }
 
     fun clear() {
-        lastKey = null
-        runCatching { ipc?.setActivity(null) }
-        rpc?.closeRPC()
-        rpc = null
+        // A pause/disable can arrive while a publish is still in flight. Serialize the clear
+        // behind that publish so it cannot be overwritten by a late SET_ACTIVITY.
+        scope.launch {
+            publishMutex.withLock {
+                lastKey = null
+                lastSentAtMs = 0L
+                runCatching { ipc?.setActivity(null) }
+                rpc?.closeRPC()
+                rpc = null
+            }
+        }
     }
 
     /**
@@ -294,6 +333,8 @@ internal object DesktopDiscordRpc {
     private const val FALLBACK_ART_URL =
         "https://raw.githubusercontent.com/kushagrasinghx/BitChord/main/app/src/main/ic_launcher-playstore.png"
     private const val CLIENT_VERSION = "0.0.83"
+    private const val PRESENCE_REFRESH_INTERVAL_MS = 30_000L
+    private const val LOCAL_CLIENT_RETRY_INTERVAL_MS = 15_000L
     private const val CLIENT_BUILD = "352675"
     private const val USER_AGENT =
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) discord/0.0.83 Chrome/120.0.0.0 Electron/28.2.10 Safari/537.36"

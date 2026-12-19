@@ -30,10 +30,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
 
 /** YouTube stream extraction through InnerTubeX's live-benchmarked client catalog and cipher tiers. */
@@ -72,8 +77,10 @@ object InnerTubeXResolver {
     private var prefs: ConfigStore? = null
     private var poTokens: TokenProvider? = null
     private var playerDir: File? = null
+    private val warmupLock = Any()
     private var warmup: Job? = null
-    private val warmed = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val warmupPolicy = InnerTubeXWarmupPolicy()
+    private val playerCacheMutex = Mutex()
     private val playerCacheConfigured = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /**
@@ -88,30 +95,69 @@ object InnerTubeXResolver {
         playerDir = File(filesDir, "innertubex_players").apply { mkdirs() }
     }
 
-    private suspend fun ensureWarmed() {
-        if (playerCacheConfigured.compareAndSet(false, true)) {
-            cipherService.setPreprocessedPlayerCache(::readPlayer, ::writePlayer)
+    private suspend fun configurePlayerCache() {
+        if (playerCacheConfigured.get()) return
+        playerCacheMutex.withLock {
+            if (!playerCacheConfigured.get()) {
+                cipherService.setPreprocessedPlayerCache(::readPlayer, ::writePlayer)
+                playerCacheConfigured.set(true)
+            }
         }
-        if (warmed.compareAndSet(false, true)) {
-            warm(0)
+    }
+
+    private suspend fun ensureWarmed() {
+        // The first extraction and the startup task must install the persistent cache only once.
+        configurePlayerCache()
+        synchronized(warmupLock) {
+            if (warmupPolicy.ensureImmediate()) {
+                TrackLog.d(TAG, "Promoting InnerTubeX warm-up to immediate for first extraction")
+                scheduleWarmLocked(0)
+            }
         }
     }
 
     /**
-     * Pays the cold costs before a track needs them: the player config, the EJS
-     * solver (8.7s in QuickJS when zemer-cipher lacks the player's hash), and the
-     * BotGuard WebView behind WEB_REMIX's PoToken. Measured cold, those put an
-     * age-restricted track 15-20s from first audio when paid on the play path.
+     * Called by desktop after the window is interactive and account restoration is complete.
+     * Config, cipher/EJS and BotGuard preparation runs asynchronously outside the UI startup path.
      */
-    private fun warm(delayMs: Long) {
+    fun scheduleWarmupAfterStartup() {
+        synchronized(warmupLock) {
+            if (warmupPolicy.scheduleAfterStartup()) {
+                TrackLog.d(TAG, "Scheduling InnerTubeX warm-up in ${WARM_DELAY_MS}ms after desktop startup")
+                scheduleWarmLocked(WARM_DELAY_MS)
+            }
+        }
+    }
+
+    /** Must be called with [warmupLock] held. */
+    private fun scheduleWarmLocked(delayMs: Long) {
         warmup?.cancel()
+        val generation = warmupPolicy.nextGeneration()
         warmup = scope.launch {
             delay(delayMs)
+            val thisJob = currentCoroutineContext()[Job] ?: return@launch
+            val mayStart = synchronized(warmupLock) {
+                warmup === thisJob && warmupPolicy.markStarted(generation)
+            }
+            if (!mayStart) return@launch
             val start = MonotonicClock.nowMs()
             runCatching {
+                configurePlayerCache()
+                currentCoroutineContext().ensureActive()
+                val stillCurrent = synchronized(warmupLock) {
+                    warmup === thisJob && warmupPolicy.isCurrentGeneration(generation)
+                }
+                if (!stillCurrent) throw CancellationException("InnerTubeX warm-up was superseded")
                 innerTube.cookie = Innertube.cookie
                 innerTube.visitorData = Innertube.ensureVisitorData()
                 innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
+                currentCoroutineContext().ensureActive()
+                val stillCurrentBeforePrewarm = synchronized(warmupLock) {
+                    warmup === thisJob && warmupPolicy.isCurrentGeneration(generation)
+                }
+                if (!stillCurrentBeforePrewarm) {
+                    throw CancellationException("InnerTubeX warm-up was superseded")
+                }
                 extractor.prewarm()
             }.onFailure { if (it is CancellationException) throw it }
                 .onFailure { TrackLog.w(TAG, "InnerTubeX warm-up failed: ${it.message}") }
@@ -206,11 +252,8 @@ object InnerTubeXResolver {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** What each minted URL was, so its fetch can be dressed and its refusal attributed. */
-    private val minted = ConcurrentHashMap<String, Extracted>()
-
-    /** Clients refused a track mid-playback, by videoId, and until when. */
-    private val excluded = ConcurrentHashMap<String, ConcurrentHashMap<String, Long>>()
+    /** The media URLs currently mapped to the exact client profile that minted them. */
+    private val streamRegistry = InnerTubeXStreamRegistry()
 
     /**
      * InnerTubeX picks one format per ask and has no bitrate ceiling of its own:
@@ -234,8 +277,7 @@ object InnerTubeXResolver {
         val gl = Innertube.currentRegion
         if (VisionOsClient.PROFILE_ID !in blocked) {
             VisionOsClient.resolveAudio(videoId, maxKbps, requireM4a, visitor, hl, gl)?.let { fast ->
-                if (minted.size >= MAX_REMEMBERED) minted.clear()
-                minted[fast.url] = fast
+                streamRegistry.remember(fast)
                 return fast
             }
         }
@@ -266,8 +308,7 @@ object InnerTubeXResolver {
             profileId = stream.profileId,
             headers = stream.headers,
         )
-        if (minted.size >= MAX_REMEMBERED) minted.clear()
-        minted[extracted.url] = extracted
+        streamRegistry.remember(extracted)
         return extracted
     }
 
@@ -339,7 +380,7 @@ object InnerTubeXResolver {
     }
 
     /** Headers the media fetch for [url] must carry, when InnerTubeX minted it. */
-    fun headersFor(url: String): Map<String, String>? = minted[url]?.headers
+    fun headersFor(url: String): Map<String, String>? = streamRegistry.headersFor(url)
 
     /**
      * Records that googlevideo refused [url] mid-playback.
@@ -347,8 +388,12 @@ object InnerTubeXResolver {
      * @return the videoId it was minted for, or null when InnerTubeX did not mint it.
      */
     fun onRefused(url: String): String? {
-        val refused = minted.remove(url) ?: return null
-        exclude(refused.videoId, refused.profileId)
+        val refused = streamRegistry.onRefused(url) ?: return null
+        TrackLog.w(
+            TAG,
+            "InnerTubeX: ${refused.profileId} refused ${refused.videoId}; skipping it for this track",
+            about = refused.videoId,
+        )
         if (refused.profileId == VisionOsClient.PROFILE_ID) {
             VisionOsClient.clearCache(refused.videoId)
         } else {
@@ -360,31 +405,99 @@ object InnerTubeXResolver {
 
     fun exclude(videoId: String, profileId: String) {
         TrackLog.w(TAG, "InnerTubeX: $profileId refused $videoId; skipping it for this track", about = videoId)
-        excluded.getOrPut(videoId) { ConcurrentHashMap() }[profileId] = MonotonicClock.nowMs() + EXCLUDE_MS
+        streamRegistry.exclude(videoId, profileId)
     }
 
     fun onSessionChanged() {
-        excluded.clear()
-        minted.clear()
+        streamRegistry.clear()
         VisionOsClient.clearCache()
         // A new cookie or visitor means a new player config and PoToken binding,
         // but only re-warm eagerly if fallback extraction was already initialized.
-        if (prefs != null && warmed.get()) warm(0)
+        if (prefs != null) synchronized(warmupLock) {
+            if (warmupPolicy.restartAfterSessionChange()) scheduleWarmLocked(0)
+        }
     }
 
-    private fun excludedFor(videoId: String): Set<String> {
-        val entries = excluded[videoId] ?: return emptySet()
-        val now = MonotonicClock.nowMs()
-        entries.entries.removeAll { it.value <= now }
-        return entries.keys.toSet()
-    }
+    private fun excludedFor(videoId: String): Set<String> = streamRegistry.excludedFor(videoId)
 
     private const val PLAYER_CONFIG_URL =
         "https://raw.githubusercontent.com/ZemerTeam/zemer-cipher/master/library/src/main/assets/player_configs.json"
     private const val LOW_KBPS = 64
-    private const val EXCLUDE_MS = 10 * 60 * 1000L
-    private const val MAX_REMEMBERED = 64
-    /** Off the cold-start path; the first tap on a track is rarely sooner. */
+    /** Delay after desktop becomes interactive; first playback promotes it to immediate. */
     private const val WARM_DELAY_MS = 2_000L
     private const val KEPT_PLAYERS = 3
+}
+
+
+/**
+ * Keeps the identity of each InnerTubeX-minted media URL so a late CDN refusal can exclude
+ * exactly the client profile that produced it, for this video only.
+ *
+ * This state is isolated from extraction/networking so the attribution and cooldown policy can
+ * be tested deterministically without calling YouTube or reflecting into the resolver singleton.
+ */
+internal data class InnerTubeXRefusedStream(
+    val videoId: String,
+    val profileId: String,
+)
+
+internal class InnerTubeXStreamRegistry(
+    private val nowMs: () -> Long = { MonotonicClock.nowMs() },
+    private val exclusionMs: Long = 10 * 60 * 1000L,
+    private val maxRemembered: Int = 64,
+) {
+    init {
+        require(exclusionMs > 0L)
+        require(maxRemembered > 0)
+    }
+
+    // Access-ordered and guarded as one unit: updating/reading a URL must not
+    // discard every active stream when the bounded registry reaches capacity.
+    private val minted = LinkedHashMap<String, InnerTubeXResolver.Extracted>(16, 0.75f, true)
+    private val excluded = ConcurrentHashMap<String, ConcurrentHashMap<String, Long>>()
+
+    fun remember(extracted: InnerTubeXResolver.Extracted) {
+        synchronized(minted) {
+            minted[extracted.url] = extracted
+            while (minted.size > maxRemembered) {
+                val oldest = minted.entries.iterator()
+                if (!oldest.hasNext()) break
+                oldest.next()
+                oldest.remove()
+            }
+        }
+    }
+
+    fun headersFor(url: String): Map<String, String>? =
+        synchronized(minted) { minted[url]?.headers }
+
+    fun onRefused(url: String): InnerTubeXRefusedStream? {
+        val refused = synchronized(minted) { minted.remove(url) } ?: return null
+        exclude(refused.videoId, refused.profileId)
+        return InnerTubeXRefusedStream(refused.videoId, refused.profileId)
+    }
+
+    fun exclude(videoId: String, profileId: String) {
+        excluded.compute(videoId) { _, current ->
+            val profiles = current ?: ConcurrentHashMap()
+            profiles[profileId] = nowMs() + exclusionMs
+            profiles
+        }
+    }
+
+    fun excludedFor(videoId: String): Set<String> {
+        var activeProfiles = emptySet<String>()
+        val now = nowMs()
+        excluded.computeIfPresent(videoId) { _, profiles ->
+            profiles.entries.removeAll { it.value <= now }
+            activeProfiles = profiles.keys.toSet()
+            if (profiles.isEmpty()) null else profiles
+        }
+        return activeProfiles
+    }
+
+    fun clear() {
+        excluded.clear()
+        synchronized(minted) { minted.clear() }
+    }
 }

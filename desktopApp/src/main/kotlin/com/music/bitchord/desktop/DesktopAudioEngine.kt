@@ -187,6 +187,7 @@ class DesktopPlaybackEngine internal constructor(
         var startUs: Long,
         /** Consecutive automatic reopen attempts since this deck last produced audible PCM. */
         var recoveryAttempt: Int = 0,
+        val diagnosticsBinding: DesktopPlaybackDiagnosticsBinding? = null,
     ) {
         var gain = 1f
         /** Prevents one empty decoder from spawning a recovery on every 100 ms poll. */
@@ -213,6 +214,14 @@ class DesktopPlaybackEngine internal constructor(
 
         fun freshForSelection(): Boolean =
             System.nanoTime() - openedAtNanos < 60_000_000_000L && sourceExpiresAtMs > System.currentTimeMillis() + 5_000
+
+        fun attachTrace(newTrace: DesktopPlaybackTrace?) {
+            trace = newTrace
+            if (newTrace != null) {
+                diagnosticsBinding?.attach(newTrace)
+                newTrace.markPrefetchedReuse(openedAtNanos)
+            }
+        }
 
         fun dropTempo() {
             // The converter's history is from before whatever moved the decoder.
@@ -509,6 +518,11 @@ class DesktopPlaybackEngine internal constructor(
         return try {
             (if (prefetch) prefetchGate else openGate).withLock { withContext(Dispatchers.IO) {
                 currentCoroutineContext().ensureActive()
+                val diagnosticsBinding = when {
+                    trace != null -> DesktopPlaybackDiagnosticsBinding(trace)
+                    prefetch && DesktopPlaybackDiagnostics.enabled -> DesktopPlaybackDiagnosticsBinding()
+                    else -> null
+                }
                 val decoder = DesktopAudioDecoder()
                 rawDecoder = decoder
                 val openingJob = currentCoroutineContext()[Job]
@@ -523,6 +537,7 @@ class DesktopPlaybackEngine internal constructor(
                     cacheIdentity = stream.rangeCacheIdentity(song.videoId),
                     cancelled = { openingJob?.isCancelled == true || !running.get() },
                     trace = trace,
+                    diagnosticsBinding = diagnosticsBinding,
                 ) }
                 val openFailure = opened.exceptionOrNull()
                 if (openFailure != null) {
@@ -550,6 +565,7 @@ class DesktopPlaybackEngine internal constructor(
                                 else -> 8
                             },
                         name = "BitChord-Decode ${song.title.take(24)}",
+                        diagnosticsBinding = diagnosticsBinding,
                     )
                     wrappedDecoder = ahead
                     rawDecoder = null
@@ -562,6 +578,7 @@ class DesktopPlaybackEngine internal constructor(
                             trace = trace,
                             startUs = startAtMs * 1_000,
                             recoveryAttempt = recoveryAttempt,
+                            diagnosticsBinding = diagnosticsBinding,
                         ),
                     )
                 }
@@ -1252,6 +1269,29 @@ class DesktopPlaybackEngine internal constructor(
                 Thread.sleep(DECODE_POLL_SLEEP_MS)
                 return
             }
+
+            // A truncated response can look like a clean EOF to FFmpeg. Check it before the
+            // crossfade's normal end-padding path, using the heard playhead rather than decoder
+            // read-ahead. Live HLS windows are intentionally excluded.
+            if (decodeState == DesktopDecodeState.EOF) {
+                val earlyEofRemainingUs = desktopPrematureEofRemainingUs(
+                    durationUs = track.decoder.durationUs,
+                    heardPositionUs = playhead.at(sink.framesPlayed()),
+                    isLiveOrUnbounded = desktopStreamUsesLiveWindow(
+                        url = track.stream.url,
+                        transport = track.stream.transport,
+                    ),
+                )
+                if (earlyEofRemainingUs != null) {
+                    requestDecoderRecovery(
+                        track,
+                        "decoder reached EOF ${earlyEofRemainingUs / 1_000}ms before the advertised track end",
+                    )
+                    Thread.sleep(DECODE_POLL_SLEEP_MS)
+                    return
+                }
+            }
+
             if (fadeRemaining > 0 && upcoming != null) {
                 val channels = sink.format.channels.coerceAtLeast(1)
                 val wanted = MIX_END_PADDING_FRAMES * channels
@@ -1273,6 +1313,7 @@ class DesktopPlaybackEngine internal constructor(
                 Thread.sleep(DECODE_POLL_SLEEP_MS)
                 return
             }
+
             finishTrack(track)
             return
         }
@@ -1990,7 +2031,7 @@ class DesktopPlaybackEngine internal constructor(
                     framesWritten = sink.framesPlayed()
                     endBlend()
                     if (prepared != null) {
-                        prepared.trace = command.trace
+                        prepared.attachTrace(command.trace)
                         startTrack(prepared, command.playWhenReady)
                     } else command.resolve()
                 }

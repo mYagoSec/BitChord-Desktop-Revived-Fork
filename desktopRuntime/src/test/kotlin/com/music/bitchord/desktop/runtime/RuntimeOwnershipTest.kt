@@ -50,6 +50,18 @@ class RuntimeOwnershipTest {
         assertNull(cache["a"])
     }
 
+    @Test fun getIfPresentReturnsOnlyWarmValuesWithoutStartingAProducer() = runTest {
+        SharedLoadCache<String, ByteArray>(backgroundScope, 64, { it.size.toLong() }).use { cache ->
+            assertNull(cache.getIfPresent("cover"))
+            var loads = 0
+            val expected = ByteArray(8)
+            assertSame(expected, cache.load("cover") { loads++; expected })
+            assertSame(expected, cache.getIfPresent("cover"))
+            assertEquals(1, loads)
+            assertEquals(0, cache.pendingLoads)
+        }
+    }
+
     @Test fun simultaneousReadersShareOneProducerAndTheSameDecodedObject() = runTest {
         SharedLoadCache<String, ByteArray>(backgroundScope, 64, { it.size.toLong() }).use { cache ->
             val ready = CompletableDeferred<Unit>()

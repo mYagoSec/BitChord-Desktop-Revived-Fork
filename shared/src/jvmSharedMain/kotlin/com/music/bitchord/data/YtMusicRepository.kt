@@ -18,6 +18,7 @@ import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.MoodGenreSection
 import com.music.bitchord.data.model.playlistMoves
 import com.music.bitchord.data.model.PlaylistPrivacy
+import com.music.bitchord.data.model.PlaylistVideoOrder
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.ShelfItem
@@ -33,10 +34,92 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonObject
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * A playlist's ownership is not always stated by its library card. Keep the three
+ * possible answers distinct so an unreadable header is never mistaken for a subscription.
+ */
+data class PlaylistOwnershipSnapshot(
+    val owned: Set<String>,
+    val saved: Set<String>,
+    val unknown: Set<String>,
+)
+
+/** Classifies only what the playlist page actually confirms. */
+internal fun classifyPlaylistOwnership(
+    rows: List<Pair<String, Boolean?>>,
+): PlaylistOwnershipSnapshot {
+    val unique = rows.distinctBy { it.first }
+    return PlaylistOwnershipSnapshot(
+        owned = unique.filter { it.second == true }.mapTo(linkedSetOf()) { it.first },
+        saved = unique.filter { it.second == false }.mapTo(linkedSetOf()) { it.first },
+        unknown = unique.filter { it.second == null }.mapTo(linkedSetOf()) { it.first },
+    )
+}
+
+
+/**
+ * The Home recap stays a shelf rather than duplicating the full History page.
+ * Keep more of the account's recent listening visible while preserving newest-first order.
+ */
+internal const val HOME_RECENTLY_PLAYED_SHELF_LIMIT = 72
+
+internal fun homeRecentlyPlayedShelfItems(songs: List<Song>): List<ShelfItem> =
+    songs.distinctBy(Song::videoId)
+        .take(HOME_RECENTLY_PLAYED_SHELF_LIMIT)
+        .map { song ->
+            ShelfItem(
+                title = song.title,
+                subtitle = song.artist,
+                thumbnailUrl = song.thumbnailUrl,
+                videoId = song.videoId,
+                browseId = null,
+            )
+        }
+
+/**
+ * Artist cards from the active account's actual YouTube Music subscriptions.
+ * The UC channel-id check matches the desktop's artist browse-id classification.
+ */
+internal const val NEW_FOLLOWED_ARTISTS_SHELF_LIMIT = 18
+
+internal fun homeFollowedArtistShelfItems(items: List<ShelfItem>): List<ShelfItem> =
+    items.asSequence()
+        .filter { item ->
+            item.videoId == null &&
+                !item.isVideo &&
+                item.title.isNotBlank() &&
+                item.browseId?.startsWith("UC") == true
+        }
+        .distinctBy(ShelfItem::browseId)
+        .take(NEW_FOLLOWED_ARTISTS_SHELF_LIMIT)
+        .toList()
+
+/**
+ * Appends the optional followed-artists shelf after the primary feed is visible.
+ * Browse IDs provide the stable identity shared by provider cards.
+ */
+fun appendFollowedArtistsShelf(
+    existing: List<HomeShelf>,
+    followed: HomeShelf?,
+): List<HomeShelf> {
+    if (followed == null || followed.items.isEmpty()) return existing
+
+    val seenBrowseIds = existing.asSequence()
+        .flatMap { it.items.asSequence() }
+        .mapNotNullTo(HashSet()) { it.browseId }
+    val uniqueItems = followed.items.filter { item ->
+        val browseId = item.browseId
+        browseId == null || seenBrowseIds.add(browseId)
+    }
+    return if (uniqueItems.isEmpty()) existing else existing + followed.copy(items = uniqueItems)
+}
 
 /** Suspend API over Innertube. Every call returns a Result so the UI can show a real error. */
 object YtMusicRepository {
@@ -77,6 +160,17 @@ object YtMusicRepository {
         shelvesOf(browseId)
     }
 
+    /** Only the first provider page is needed for a compact New-page artist row. */
+    suspend fun followedArtistsForNew(): Result<HomeShelf?> = call("new:followed-artists") {
+        if (Innertube.cookie == null) return@call null
+        val artists = homeFollowedArtistShelfItems(
+            InnertubeParser.parseLibraryItems(Innertube.browse(SUBSCRIPTIONS_BROWSE_ID)),
+        )
+        artists.takeIf { it.isNotEmpty() }?.let { items ->
+            HomeShelf(title = "Artists you follow", items = items)
+        }
+    }
+
     val HOME_SUPPLEMENT_BROWSE_IDS = listOf(
         "FEmusic_new_releases",
         "FEmusic_explore",
@@ -115,19 +209,11 @@ object YtMusicRepository {
             emptyList()
         }
 
-        val allSongs = ytSongs.distinctBy { it.videoId }.take(RECENT_LIMIT)
-        if (allSongs.isEmpty()) return null
+        val recentItems = homeRecentlyPlayedShelfItems(ytSongs)
+        if (recentItems.isEmpty()) return null
         return HomeShelf(
             title = RECENT_TITLE,
-            items = allSongs.map {
-                ShelfItem(
-                    title = it.title,
-                    subtitle = it.artist,
-                    thumbnailUrl = it.thumbnailUrl,
-                    videoId = it.videoId,
-                    browseId = null,
-                )
-            },
+            items = recentItems,
         )
     }
 
@@ -278,7 +364,6 @@ object YtMusicRepository {
     private const val RECENT_TITLE = "Recents"
 
     /** Enough to scroll through, short of turning the shelf into the history page. */
-    private const val RECENT_LIMIT = 48
 
     private suspend fun shelvesOf(browseId: String): List<HomeShelf> =
         InnertubeParser.parseHome(Innertube.browse(browseId))
@@ -548,7 +633,7 @@ object YtMusicRepository {
      * Finishes syncing the liked collection into [LikeState], following
      * [firstToken] page by page until the feed runs dry.
      *
-     * Unlike [songsPaged]'s [MAX_PAGES], this is deliberately unbounded: it
+     * Unlike [itemsPaged]'s [MAX_PAGES], this is deliberately unbounded: it
      * seeds only video ids (not the full [Song]s), so syncing a long Liked
      * Music library stays cheap, and stopping at a page cap would leave every
      * liked track past that page reading as "not liked" — the very symptom
@@ -770,9 +855,9 @@ object YtMusicRepository {
      * Every track behind a browse id, following continuations.
      *
      * A playlist page returns its first ~100 rows and a token for the rest, so
-     * a long list otherwise arrives silently truncated. Capped at
-     * [MAX_PAGES] so a runaway feed can't hold the UI open forever, and a
-     * failed page keeps whatever was already collected.
+     * a long list otherwise arrives silently truncated. Follow continuations until
+     * the server reports that the listing is complete. A repeated token or failed
+     * page fails the operation rather than returning a misleading partial list.
      *
      * Holds its caller until the last page lands, so it belongs behind things
      * nobody is watching — the library sync, an artist's back catalogue. For
@@ -786,16 +871,25 @@ object YtMusicRepository {
                 response = Innertube.browse("VL${playlistId.removePrefix("VL")}")
             }
         }
-        var page = 1
+        // Follow the server's continuation until it is exhausted. Do not cap playlists
+        // at an arbitrary page count: large personal libraries can legitimately contain
+        // thousands of entries. A repeated token indicates a looping response and must fail
+        // rather than silently presenting a truncated playlist as complete.
+        val seenTokens = HashSet<String>()
         while (true) {
             // Same shelf-scoping as pageOf: a playlist (Liked Music and the
             // Library Songs auto-playlist included) is read from its own
             // shelf so a trailing "Suggested tracks" shelf never joins in.
             val shelf = InnertubeParser.parsePlaylistShelf(response)
-            (shelf?.songs ?: InnertubeParser.collectSongsDeep(response)).forEach { out[it.videoId] = it }
+            (shelf?.songs ?: InnertubeParser.collectSongsDeep(response)).forEach {
+                out[it.setVideoId ?: it.videoId] = it
+            }
             val token = shelf?.continuation ?: InnertubeParser.continuationToken(response)
-            if (token == null || page++ >= MAX_PAGES) break
-            response = runCatching { Innertube.browseContinuation(token) }.getOrNull() ?: break
+            if (token == null) break
+            if (!seenTokens.add(token)) error("playlist continuation repeated; refusing to report an incomplete listing")
+            // Let the request fail. Returning a partial list here would make callers believe
+            // the entire collection had loaded and could lead to destructive bulk operations.
+            response = Innertube.browseContinuation(token)
         }
         return out.values.toList()
     }
@@ -842,6 +936,7 @@ object YtMusicRepository {
 
     /** Saved and own playlists; also what the "add to playlist" picker lists. */
     private const val LIBRARY_PLAYLISTS = "FEmusic_liked_playlists"
+    private const val SUBSCRIPTIONS_BROWSE_ID = "FEmusic_library_corpus_artists"
 
     /**
      * What the playlists shelf is called in a [LibraryPage].
@@ -859,7 +954,7 @@ object YtMusicRepository {
         PLAYLISTS_SHELF to LIBRARY_PLAYLISTS,
         "Albums" to "FEmusic_liked_albums",
         "Artists" to "FEmusic_library_corpus_track_artists",
-        "Subscriptions" to "FEmusic_library_corpus_artists",
+        "Subscriptions" to SUBSCRIPTIONS_BROWSE_ID,
         "Podcasts" to "FEmusic_library_non_music_audio_list",
     )
 
@@ -926,6 +1021,27 @@ object YtMusicRepository {
         InnertubeParser.parseLibraryItems(Innertube.browse(LIBRARY_PLAYLISTS))
     }
 
+    /**
+     * Resolves which library playlists are actually owned by the active account.
+     * The library feed combines created and saved playlists; the playlist's own header
+     * is the reliable ownership signal. Requests are bounded to avoid flooding Innertube.
+     */
+    suspend fun playlistOwnership(browseIds: List<String>): Result<PlaylistOwnershipSnapshot> =
+        call("playlist-ownership") {
+            val candidates = browseIds.filter { it.startsWith("VL") }.distinct()
+            val semaphore = Semaphore(3)
+            val results = coroutineScope {
+                candidates.map { browseId ->
+                    async {
+                        semaphore.withPermit {
+                            browseId to InnertubeParser.parsePlaylistOwned(Innertube.browse(browseId))
+                        }
+                    }
+                }.awaitAll()
+            }
+            classifyPlaylistOwnership(results)
+        }
+
     /** Creates a playlist, optionally seeded with [videoIds]; returns its id. */
     suspend fun createPlaylist(
         title: String,
@@ -946,6 +1062,13 @@ object YtMusicRepository {
         videoIds: List<String>,
     ): Result<Map<String, String>> =
         call("playlist:add") { Innertube.addToPlaylist(playlistId, videoIds) }
+
+    /** Per-occurrence form for undo/history; repeated video IDs retain separate set-video IDs. */
+    suspend fun addToPlaylistEntries(
+        playlistId: String,
+        videoIds: List<String>,
+    ): Result<List<Pair<String, String>>> =
+        call("playlist:add:entries") { Innertube.addToPlaylistEntries(playlistId, videoIds) }
 
     /** [entries] are (setVideoId, videoId) pairs — see [Song.setVideoId]. */
     suspend fun removeFromPlaylist(
@@ -968,18 +1091,20 @@ object YtMusicRepository {
      */
     suspend fun playlistEntries(browseId: String): Result<List<Song>> = call("entries:$browseId") {
         val out = LinkedHashMap<String, Song>()
+        val seenTokens = HashSet<String>()
         var response = Innertube.browse(browseId)
-        var page = 1
         while (true) {
             val shelf = InnertubeParser.parsePlaylistShelf(response) ?: break
             shelf.songs.forEach { song ->
                 val setVideoId = song.setVideoId ?: error("playlist entry without an id")
-                out.putIfAbsent(setVideoId, song)
+                if (out.putIfAbsent(setVideoId, song) != null) {
+                    error("duplicate playlist entry id; refusing to reorder an ambiguous listing")
+                }
             }
             val token = shelf.continuation ?: break
-            // Same cap as [songsPaged] — a playlist past it can't be listed
-            // whole, and a partial list can't be reordered safely.
-            if (page++ >= MAX_PAGES) error("playlist too long to reorder")
+            // No fixed page cap: a playlist must be read completely before we offer to reorder
+            // it. Detect a repeated continuation so a server loop fails safely instead.
+            if (!seenTokens.add(token)) error("playlist continuation repeated; refusing to reorder an incomplete listing")
             response = Innertube.browseContinuation(token)
         }
         out.values.toList()
@@ -999,6 +1124,10 @@ object YtMusicRepository {
             Innertube.movePlaylistItems(playlistId, batch)
         }
     }
+
+    /** Updates the server-side sort preference for an owned YouTube Music playlist. */
+    suspend fun setPlaylistVideoOrder(playlistId: String, order: PlaylistVideoOrder): Result<Unit> =
+        call("playlist:sort") { Innertube.setPlaylistVideoOrder(playlistId, order) }
 
     private const val MOVE_BATCH = 50
 

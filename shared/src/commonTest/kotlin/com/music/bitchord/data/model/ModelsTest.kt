@@ -21,6 +21,23 @@ class ModelsTest {
         assertEquals("https://example.test/cover.jpg", "https://example.test/cover.jpg".artworkAt(720))
     }
 
+
+    @Test
+    fun legacySongConstructorPreservesAvailabilityAlongsideAutoplay() {
+        val unavailableAutoplaySong = Song(
+            videoId = "unavailable",
+            title = "Unavailable track",
+            artist = "Test Artist",
+            thumbnailUrl = null,
+            fromAutoplay = true,
+            isAvailable = false,
+        )
+
+        assertEquals(QueueTier.AUTOPLAY, unavailableAutoplaySong.queueTier)
+        assertEquals(true, unavailableAutoplaySong.fromAutoplay)
+        assertEquals(false, unavailableAutoplaySong.isAvailable)
+    }
+
     private fun album(id: String) = ShelfItem(id, "", null, null, id)
     private fun song(id: String) = ShelfItem(id, "", null, id, null)
 

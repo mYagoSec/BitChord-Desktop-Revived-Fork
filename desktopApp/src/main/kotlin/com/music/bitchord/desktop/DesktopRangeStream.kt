@@ -25,6 +25,7 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -40,6 +41,8 @@ internal class DesktopRangeStream(
     private val requestTimeoutMs: Long = 6_000,
     private val networkRead: ((Long) -> Unit)? = null,
     private val prefetchNext: Boolean = false,
+    private val onPlaybackRefused: (String, Int) -> Unit = StreamResolver::onDesktopPlaybackRefused,
+    private val diagnosticsBinding: DesktopPlaybackDiagnosticsBinding? = null,
 ) {
     init { require(windowBytes >= 1 && (cache == null || windowBytes <= DesktopAudioCache.MAX_SPAN)) }
     @Volatile var unsupportedRange: Boolean = false
@@ -53,6 +56,7 @@ internal class DesktopRangeStream(
     private var windowStart = -1L
     private var prefetchedStart = -1L
     private var prefetchFuture: CompletableFuture<RangeResponse?>? = null
+    private val reportedPrefetchRefusals = ConcurrentHashMap.newKeySet<Long>()
     private val rangeClient: OkHttpClient by lazy {
         Http.client.newBuilder()
             .callTimeout(requestTimeoutMs, TimeUnit.MILLISECONDS)
@@ -62,7 +66,7 @@ internal class DesktopRangeStream(
     private val expiresAt = minOf(System.currentTimeMillis() + 24 * 60 * 60 * 1000L,
         Regex("(?:^|&)expire=(\\d+)(?:&|$)").find(uri.rawQuery.orEmpty())?.groupValues?.get(1)
             ?.toLongOrNull()?.takeIf { it in 1..Long.MAX_VALUE / 1000 }?.times(1000) ?: Long.MAX_VALUE)
-    private val cacheKey = if (uri.userInfo != null || headers.keys.any { it.equals("Authorization", true) || it.equals("Cookie", true) }) null
+    private val cacheKey = if (cache == null || uri.userInfo != null || headers.keys.any { it.equals("Authorization", true) || it.equals("Cookie", true) }) null
         else DesktopAudioCache.identity("$cacheIdentity|$url|$windowBytes|" + headers.toSortedMap(String.CASE_INSENSITIVE_ORDER).entries.joinToString())
 
     fun position(): Long = position
@@ -85,13 +89,17 @@ internal class DesktopRangeStream(
 
     private fun fetchWindowFor(at: Long): Boolean {
         val start = at - (at % windowBytes)
-        val key = if (cache == null) null else cacheKey?.takeIf { expiresAt > System.currentTimeMillis() }
-        key?.let { cache?.read(it, start) }?.let {
-            windowStart = start; length = it.total; window = it.bytes
-            DesktopPlaybackDiagnostics.cacheHit.incrementAndGet()
-            return holds(at)
+        val key = cacheKey?.takeIf { expiresAt > System.currentTimeMillis() }
+        if (key == null) {
+            diagnosticsBinding?.recordRangeCacheBypass()
+        } else {
+            cache?.read(key, start)?.let {
+                windowStart = start; length = it.total; window = it.bytes
+                diagnosticsBinding?.recordRangeCacheHit()
+                return holds(at)
+            }
+            diagnosticsBinding?.recordRangeCacheMiss()
         }
-        DesktopPlaybackDiagnostics.cacheMiss.incrementAndGet()
         val end = start + windowBytes - 1
         if (cancelled() || Thread.currentThread().isInterrupted) return false
         val started = if (networkRead != null) System.nanoTime() else 0L
@@ -110,7 +118,7 @@ internal class DesktopRangeStream(
             }
         }
         if (status != 200 && status != 206) {
-            StreamResolver.onPlaybackRefused(url, status)
+            reportPlaybackRefusal(start, status)
             failure = IOException("Audio range request returned HTTP $status")
             return false
         }
@@ -163,7 +171,10 @@ internal class DesktopRangeStream(
         prefetchFuture = null
         if (inFlight != null) {
             val prefetched = runCatching { inFlight.get(requestTimeoutMs, TimeUnit.MILLISECONDS) }.getOrNull()
-            if (prefetched != null && prefetched.statusCode in listOf(200, 206)) return prefetched
+            // Keep terminal responses (notably a late CDN 403) so fetchWindowFor can record
+            // the refusal immediately. Only transient gateway errors go through fetchRange's
+            // bounded 502-504 retry policy.
+            if (prefetched != null && prefetched.statusCode !in 502..504) return prefetched
         }
         return fetchRange(buildRangeRequest(start, end))
     }
@@ -174,15 +185,36 @@ internal class DesktopRangeStream(
         val nextEnd = minOf(nextStart + windowBytes - 1, length - 1)
         if (nextEnd < nextStart) return
         val request = buildRangeRequest(nextStart, nextEnd)
+        // Publish the future before enqueueing the HTTP request. The server can observe the
+        // request immediately; publishing afterwards lets a concurrent seek miss the in-flight
+        // future and issue the same byte range a second time.
+        val prefetched = CompletableFuture<RangeResponse?>()
         prefetchedStart = nextStart
-        prefetchFuture = enqueueRange(request)
-            .handle { response, _ -> response }
+        prefetchFuture = prefetched
+        val requestFuture = enqueueRange(request)
+        prefetched.whenComplete { _, _ ->
+            if (prefetched.isCancelled) requestFuture.cancel(true)
+        }
+        requestFuture.whenComplete { response, _ -> prefetched.complete(response) }
+        prefetched.whenComplete { response, failure ->
+            if (failure == null && response != null && response.statusCode in CDN_REFUSAL_CODES) {
+                // A refused future range is known while the current window is still playable.
+                reportPlaybackRefusal(nextStart, response.statusCode)
+            }
+        }
+    }
+
+    private fun reportPlaybackRefusal(start: Long, status: Int) {
+        if (status !in CDN_REFUSAL_CODES || reportedPrefetchRefusals.add(start)) {
+            onPlaybackRefused(url, status)
+        }
     }
 
     fun close() {
         prefetchFuture?.cancel(true)
         prefetchFuture = null
         prefetchedStart = -1L
+        reportedPrefetchRefusals.clear()
         window = ByteArray(0)
         windowStart = -1L
     }
@@ -250,6 +282,7 @@ internal class DesktopRangeStream(
 
     companion object {
         const val DEFAULT_WINDOW = 512 * 1024
+        private val CDN_REFUSAL_CODES = setOf(403, 404, 410)
 
         /** Cancels oversized/ignored range responses before they can allocate a whole track. */
         private fun readBoundedBytes(response: Response, limit: Int, onOversize: () -> Unit): ByteArray {
@@ -285,6 +318,7 @@ internal class DesktopWindowedAvio(
     cancelled: () -> Boolean = { false },
     rangeRead: ((Long) -> Unit)? = null,
     prefetchNext: Boolean = false,
+    diagnosticsBinding: DesktopPlaybackDiagnosticsBinding? = null,
 ) : AutoCloseable {
     val source = DesktopRangeStream(
         url = url,
@@ -295,6 +329,7 @@ internal class DesktopWindowedAvio(
         cancelled = cancelled,
         networkRead = rangeRead,
         prefetchNext = prefetchNext,
+        diagnosticsBinding = diagnosticsBinding,
     )
     private var readPacket: Read_packet_Pointer_BytePointer_int?
     private var seekPacket: Seek_Pointer_long_int?

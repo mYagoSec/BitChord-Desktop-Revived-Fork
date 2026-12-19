@@ -40,6 +40,25 @@ class DesktopSourceMatchTest {
     }
 
     @Test
+    fun `accented Brazilian song titles match their unaccented catalogue spelling`() {
+        val wanted = song("yt-original", "Uni Duni Tê", "Trem da Alegria", "3:20")
+        val catalogueCopy = song("yt-catalogue", "Uni Duni Te", "Trem da Alegria", "3:20")
+
+        val matches = DesktopTrackMatcher.ranked(listOf(catalogueCopy), wanted)
+
+        assertEquals(listOf("yt-catalogue"), matches.map { it.videoId })
+        assertEquals("uni duni te trem da alegria", DesktopTrackMatcher.queries(wanted).first())
+    }
+
+    @Test
+    fun `accent normalization does not accept a different recording version`() {
+        val wanted = song("yt-original", "Uni Duni Tê", "Trem da Alegria", "3:20")
+        val remix = song("yt-remix", "Uni Duni Te Remix", "Trem da Alegria", "3:20")
+
+        assertTrue(DesktopTrackMatcher.ranked(listOf(remix), wanted).isEmpty())
+    }
+
+    @Test
     fun `a lossless copy is opened before a lossy one when lossless is wanted`() {
         val candidates = listOf(
             song("ytm", "Shayar", "Prabhakar Raj", "4:08", "HIGH"),

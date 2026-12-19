@@ -621,7 +621,9 @@ object InnertubeParser {
         val songs = playlistScope?.let { playlist ->
             collectRenderers(playlist, "musicResponsiveListItemRenderer")
                 .mapNotNull { parseResponsiveListItem(it, pageCredit) }
-                .distinctBy { it.videoId }
+                // A track can be present more than once in one playlist. Its playlist entry
+                // id (setVideoId), not the video id, distinguishes those rows.
+                .distinctBy { it.setVideoId ?: it.videoId }
         }.orEmpty()
         val knownSongs = songs.mapTo(HashSet()) { it.videoId }
         val suggested = suggestionShelves
@@ -687,16 +689,38 @@ object InnertubeParser {
      * One track row. [fallback] is what the page it came from is billed to —
      * see [pageCredit] — and is used only where the row itself says nothing.
      */
+    private fun JsonObject.playlistRemovalEntry(): Pair<String, String>? =
+        o("menu")
+            ?.o("menuRenderer")
+            ?.a("items")
+            ?.firstNotNullOfOrNull { item ->
+                val service = item.o("menuServiceItemRenderer") ?: return@firstNotNullOfOrNull null
+                val endpoint = service.o("serviceEndpoint").o("playlistEditEndpoint")
+                val action = endpoint.a("actions")?.firstOrNull()
+                    ?.takeIf { it.s("action") == "ACTION_REMOVE_VIDEO" }
+                    ?: return@firstNotNullOfOrNull null
+                val setVideoId = action.s("setVideoId")?.takeIf(String::isNotBlank)
+                    ?: return@firstNotNullOfOrNull null
+                val videoId = action.s("removedVideoId")?.takeIf(String::isNotBlank)
+                    ?: return@firstNotNullOfOrNull null
+                setVideoId to videoId
+            }
+
     private fun parseResponsiveListItem(
         renderer: JsonObject?,
         fallback: Credits = Credits(),
     ): Song? {
         if (renderer == null) return null
+        // Greyed-out entries no longer have a play button or watch endpoint.
+        // Their playlist removal command still identifies the exact occurrence,
+        // including its video ID, so retain it instead of silently dropping the row.
+        val removalEntry = renderer.playlistRemovalEntry()
         val videoId = renderer.o("playlistItemData").s("videoId")
             ?: renderer.o("overlay")
                 .o("musicItemThumbnailOverlayRenderer").o("content")
                 .o("musicPlayButtonRenderer").o("playNavigationEndpoint")
                 .o("watchEndpoint").s("videoId")
+            ?: removalEntry?.second
             ?: return null
 
         val columns = renderer.a("flexColumns").orEmpty()
@@ -727,6 +751,7 @@ object InnertubeParser {
         val rowType = parts.firstOrNull { it.lowercase(Locale.ROOT) in TYPE_WORDS }?.lowercase(Locale.ROOT)
         // A track row on an album lists its play count where a search row
         // lists the artist, so a segment that reads as a tally is no credit.
+        val viewCountText = parseTrackViewCount(parts)
         val artist = parts.firstOrNull {
             !it.matches(DURATION) && it.lowercase(Locale.ROOT) !in TYPE_WORDS && !it.matches(TALLY)
         }
@@ -764,7 +789,12 @@ object InnertubeParser {
             // Only playlist rows carry one; on an album or a search hit this
             // is simply absent, which is what makes "remove from playlist"
             // offer itself exactly where it means something.
-            setVideoId = renderer.o("playlistItemData").s("playlistSetVideoId"),
+            setVideoId = renderer.o("playlistItemData").s("playlistSetVideoId")
+                ?.takeIf { it.isNotBlank() } ?: removalEntry?.first,
+            // YouTube marks unavailable playlist entries explicitly; absence of the flag
+            // means the row remains available (or the response doesn't provide a verdict).
+            isAvailable = renderer.s("musicItemRendererDisplayPolicy") != "MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT",
+            viewCountText = viewCountText,
             // The row type word is the clean signal when present ("All" tab);
             // otherwise a music-video upload gives itself away with widescreen
             // art where a catalogue track has square album cover art.
@@ -1034,6 +1064,12 @@ object InnertubeParser {
         /** The line under it — "Album • Artist • 2024", or a playlist's blurb. */
         val subtitle: String,
         val thumbnailUrl: String?,
+        /** A public playlist creator, when YouTube supplies a single-owner facepile. */
+        val authorName: String? = null,
+        val authorBrowseId: String? = null,
+        val authorThumbnailUrl: String? = null,
+        /** True when the facepile represents collaborators rather than one creator. */
+        val collaborative: Boolean = false,
     )
 
     /**
@@ -1061,6 +1097,31 @@ object InnertubeParser {
             .filter { it.isNotBlank() }
             .distinct()
             .joinToString(" • ")
+
+        // Playlist pages can expose a creator through the header's facepile.
+        // Its tap command is a stable channel browse id; the display text alone
+        // is not an identity, so never make a profile link from the name alone.
+        val facepile = header.o("facepile").o("avatarStackViewModel")
+        val authorCommand = facepile.o("rendererContext")
+            .o("commandContext").o("onTap").o("innertubeCommand")
+        val collaborative = authorCommand.o("showEngagementPanelEndpoint")
+            .o("identifier").s("tag") == "PAplaylist_collaborate"
+        val authorName = facepile.o("text").s("content")
+            ?.takeIf { it.isNotBlank() && !collaborative }
+        val authorBrowseId = authorCommand.o("browseEndpoint").s("browseId")
+            ?.takeIf { it.isNotBlank() && !collaborative }
+        val authorThumbnailUrl = if (collaborative) null else {
+            facepile.a("avatars").orEmpty()
+                .firstOrNull()
+                .o("avatarViewModel").o("image").a("sources").orEmpty()
+                .mapNotNull { source ->
+                    source.s("url")?.takeIf(String::isNotBlank)?.let { url ->
+                        url to (source.s("width")?.toIntOrNull() ?: 0)
+                    }
+                }
+                .maxByOrNull { it.second }
+                ?.first
+        }
         return BrowseHeader(
             title = title,
             subtitle = subtitle,
@@ -1068,6 +1129,10 @@ object InnertubeParser {
             // there — so the first image under the header is the cover.
             thumbnailUrl = collectRenderers(header, "musicThumbnailRenderer").firstOrNull()
                 .o("thumbnail").a("thumbnails").best(),
+            authorName = authorName,
+            authorBrowseId = authorBrowseId,
+            authorThumbnailUrl = authorThumbnailUrl,
+            collaborative = collaborative,
         )
     }
 
@@ -1606,6 +1671,10 @@ object InnertubeParser {
             """hours?|minutes?|seconds?)\b.*""",
         RegexOption.IGNORE_CASE,
     )
+
+    /** Keep explicit view labels only; plays, likes and track totals are not view counts. */
+    internal fun parseTrackViewCount(parts: List<String>): String? =
+        parts.firstOrNull { it.matches(TALLY) && it.contains("views", ignoreCase = true) }
     /** Header words that mark a page as a release, whose rows share its credit. */
     private val RELEASE_WORDS = setOf("album", "single", "ep")
     private val HEADER_RENDERERS = listOf(

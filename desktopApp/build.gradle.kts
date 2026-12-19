@@ -89,6 +89,7 @@ val lastfmApiKey = localProperty("LASTFM_API_KEY")
 val lastfmSecret = localProperty("LASTFM_SECRET")
 val driveClientId = localProperty("DRIVE_CLIENT_ID")
 val driveClientSecret = localProperty("DRIVE_CLIENT_SECRET")
+val youtubeDataClientId = localProperty("YOUTUBE_DATA_CLIENT_ID")
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
@@ -209,6 +210,7 @@ dependencies {
 
     testImplementation(kotlin("test"))
     testImplementation(compose.desktop.uiTestJUnit4)
+    testImplementation("com.squareup.okhttp3:mockwebserver:5.3.2")
 }
 
 kotlin {
@@ -234,6 +236,8 @@ val analysisNativeDir = layout.buildDirectory.dir("native/$targetOs")
 
 /** The tiny Windows frame bridge is independent of the optional analyser and SMTC libraries. */
 val windowNativeDir = layout.buildDirectory.dir("native-window/$targetOs")
+/** The WinRT media-controls bridge requires the Windows SDK and MSVC. */
+val smtcNativeDir = layout.buildDirectory.dir("native-smtc/$targetOs")
 
 /**
  * Whether this build is producing the analyser for a platform that is not the one running the
@@ -423,14 +427,67 @@ val buildWindowNative by tasks.registering {
     }
 }
 
+/**
+ * Builds the WinRT System Media Transport Controls bridge.
+ *
+ * C++/WinRT requires the Windows SDK/MSVC toolchain. Linux cross-builds intentionally skip this
+ * optional library; Windows hosts with CMake and Visual Studio build and package it explicitly.
+ */
+val buildSmtcNative by tasks.registering {
+    val cmakeSource = project.file("native/smtc")
+    val outputDir = smtcNativeDir.get().asFile
+    inputs.dir(cmakeSource)
+    inputs.property("target", targetOs)
+    outputs.dir(outputDir)
+    onlyIf {
+        if (targetOs != "windows" || !hostIsWindows) return@onlyIf false
+        val cmake = findOnPath("cmake")
+        if (cmake == null) {
+            logger.lifecycle("cmake not found — Windows media controls will be unavailable in this build.")
+        }
+        cmake != null
+    }
+    doLast {
+        val cmake = findOnPath("cmake")
+            ?: error("CMake disappeared while building the Windows media-controls bridge")
+        val javaHome = System.getProperty("java.home")
+        exec {
+            commandLine(
+                cmake.absolutePath,
+                "-S", cmakeSource.absolutePath,
+                "-B", outputDir.absolutePath,
+                "-DCMAKE_BUILD_TYPE=Release",
+            )
+            environment("JAVA_HOME", javaHome)
+            standardOutput = System.out
+            errorOutput = System.err
+        }.assertNormalExitValue()
+        exec {
+            commandLine(cmake.absolutePath, "--build", outputDir.absolutePath, "--config", "Release", "--verbose", "-j", "4")
+            environment("JAVA_HOME", javaHome)
+            standardOutput = System.out
+            errorOutput = System.err
+        }.assertNormalExitValue()
+    }
+}
+
 tasks.named<ProcessResources>("processResources") {
-    dependsOn(buildAnalysisNative, buildWindowNative)
+    dependsOn(buildAnalysisNative, buildWindowNative, buildSmtcNative)
     from(analysisNativeDir) {
         include("*.so", "*.dll", "*.dylib")
+        // On a native Windows host the dedicated MSVC task below produces the C++/WinRT
+        // bridge. Do not also package the optional MinGW ABI bridge at the same resource path.
+        if (targetOs == "windows" && hostIsWindows) {
+            exclude("bitchord_smtc.dll")
+        }
         into("native")
     }
     from(windowNativeDir) {
         include("*.dll")
+        into("native")
+    }
+    from(smtcNativeDir) {
+        include("bitchord_smtc.dll")
         into("native")
     }
 }
@@ -468,6 +525,7 @@ val windowsPortableAssemble by tasks.registering {
     val lastfmSharedSecret = lastfmSecret
     val driveOAuthClientId = driveClientId
     val driveOAuthClientSecret = driveClientSecret
+    val youtubeDataOAuthClientId = youtubeDataClientId
     val mainClass = composeMainClass
     // Declared, not implied.
     inputs.file(appJar)
@@ -476,6 +534,7 @@ val windowsPortableAssemble by tasks.registering {
     inputs.property("moduleIndex", moduleIndex)
     inputs.property("lastfm", lastfmKey.isNotBlank())
     inputs.property("driveOAuth", driveOAuthClientId.isNotBlank())
+    inputs.property("youtubeDataOAuth", youtubeDataOAuthClientId.isNotBlank())
     inputs.property("mainClass", mainClass)
     outputs.dir(stage)
     doLast {
@@ -513,6 +572,9 @@ val windowsPortableAssemble by tasks.registering {
                     if (driveOAuthClientSecret.isNotBlank()) {
                         append(" -Dbitchord.drive.clientSecret=$driveOAuthClientSecret")
                     }
+                }
+                if (youtubeDataOAuthClientId.isNotBlank()) {
+                    append(" -Dbitchord.youtubeData.clientId=$youtubeDataOAuthClientId")
                 }
                 appendLine(" -cp \"%HERE%lib\\*\" $mainClass %*")
                 appendLine("endlocal")
@@ -614,6 +676,9 @@ compose.desktop {
             if (driveClientSecret.isNotBlank()) {
                 jvmArgs("-Dbitchord.drive.clientSecret=$driveClientSecret")
             }
+        }
+        if (youtubeDataClientId.isNotBlank()) {
+            jvmArgs("-Dbitchord.youtubeData.clientId=$youtubeDataClientId")
         }
         if (listenTogetherServer.isNotBlank()) {
             jvmArgs("-Dbitchord.listentogether.server=$listenTogetherServer")

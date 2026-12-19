@@ -31,6 +31,7 @@ internal object DesktopWindowsMedia {
         val onNext: () -> Unit,
         val onPrevious: () -> Unit,
         val onStop: () -> Unit,
+        val onSeek: (Long) -> Unit,
     )
 
     private val available: Boolean by lazy {
@@ -81,17 +82,47 @@ internal object DesktopWindowsMedia {
         }
     }
 
+    /**
+     * Publishes just the timeline. Position changes often, while title/artwork do not; keeping
+     * this separate avoids reloading the thumbnail every time the playhead advances.
+     */
+    fun publishPosition(state: DesktopPlaybackState) {
+        if (!started.get()) return
+        runCatching {
+            nativeUpdatePosition(
+                state.positionMs.coerceAtLeast(0L),
+                state.durationMs.coerceAtLeast(0L),
+            )
+        }
+    }
+
     /** Called from the native side when a media key or the shell's card is used. */
     @JvmStatic
     fun onButton(button: Int) {
-        val target = controller ?: return
+        dispatchButton(controller, button)
+    }
+
+    /** Pure callback routing, separated so unit tests never have to start the WinRT message pump. */
+    internal fun dispatchButton(target: Controller?, button: Int) {
+        val callbackTarget = target ?: return
         when (button) {
-            BUTTON_PLAY -> target.onPlay()
-            BUTTON_PAUSE -> target.onPause()
-            BUTTON_NEXT -> target.onNext()
-            BUTTON_PREVIOUS -> target.onPrevious()
-            BUTTON_STOP -> target.onStop()
+            BUTTON_PLAY -> callbackTarget.onPlay()
+            BUTTON_PAUSE -> callbackTarget.onPause()
+            BUTTON_NEXT -> callbackTarget.onNext()
+            BUTTON_PREVIOUS -> callbackTarget.onPrevious()
+            BUTTON_STOP -> callbackTarget.onStop()
         }
+    }
+
+    /** The shell's seek bar sends an absolute position in milliseconds. */
+    @JvmStatic
+    fun onSeek(positionMs: Long) {
+        dispatchSeek(controller, positionMs)
+    }
+
+    /** Pure seek routing, shared by the native callback and the desktop unit tests. */
+    internal fun dispatchSeek(target: Controller?, positionMs: Long) {
+        target?.onSeek?.invoke(positionMs.coerceAtLeast(0L))
     }
 
     private external fun nativeStart(): Boolean
@@ -105,6 +136,8 @@ internal object DesktopWindowsMedia {
         positionMs: Long,
         durationMs: Long,
     )
+
+    private external fun nativeUpdatePosition(positionMs: Long, durationMs: Long)
 
     private const val LIBRARY = "bitchord_smtc"
 

@@ -22,6 +22,7 @@ import io.ktor.serialization.kotlinx.json.json
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.PlaylistMove
 import com.music.bitchord.data.model.PlaylistPrivacy
+import com.music.bitchord.data.model.PlaylistVideoOrder
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -1041,7 +1042,7 @@ object Innertube {
         }
         val status = response["status"]?.jsonPrimitive?.contentOrNull
         if (status != null && status != "STATUS_SUCCEEDED") {
-            error("YouTube Music refused the edit ($status)")
+            throw PlaylistEditRefusedException(status, response)
         }
         return response
     }
@@ -1060,28 +1061,56 @@ object Innertube {
      * Absences are normal and not an error — the add still happened; only the
      * id for undoing it is unknown.
      */
-    suspend fun addToPlaylist(playlistId: String, videoIds: List<String>): Map<String, String> {
-        val response = editPlaylist(playlistId) {
-            videoIds.forEach { videoId ->
-                addJsonObject {
-                    put("action", "ACTION_ADD_VIDEO")
-                    put("addedVideoId", videoId)
+    suspend fun addToPlaylist(playlistId: String, videoIds: List<String>): Map<String, String> =
+        addToPlaylistEntries(playlistId, videoIds).toMap()
+
+    /**
+     * Adds tracks and preserves one (videoId, setVideoId) pair per occurrence.
+     * Unlike the compatibility map above, this does not collapse repeated tracks.
+     */
+    suspend fun addToPlaylistEntries(playlistId: String, videoIds: List<String>): List<Pair<String, String>> {
+        if (videoIds.isEmpty()) return emptyList()
+        val response = try {
+            editPlaylist(playlistId) {
+                videoIds.forEach { videoId ->
+                    add(PlaylistEditResponse.addVideoAction(videoId))
                 }
             }
-        }
-        return (response["playlistEditResults"] as? JsonArray)
-            .orEmpty()
-            .mapNotNull { result ->
-                val added = (result as? JsonObject)
-                    ?.get("playlistEditVideoAddedResultData") as? JsonObject
-                    ?: return@mapNotNull null
-                val videoId = (added["videoId"] as? JsonPrimitive)?.contentOrNull
-                    ?: return@mapNotNull null
-                val setVideoId = (added["setVideoId"] as? JsonPrimitive)?.contentOrNull
-                    ?: return@mapNotNull null
-                videoId to setVideoId
+        } catch (failure: PlaylistEditRefusedException) {
+            if (!PlaylistEditResponse.offersAddAnyway(failure.response)) throw failure
+
+            Log.i(TAG, "YouTube Music marked a playlist batch as containing an existing track; retrying entries individually")
+            if (videoIds.size == 1) {
+                val retry = editPlaylist(playlistId) {
+                    add(PlaylistEditResponse.addVideoAction(videoIds.single(), addAnyway = true))
+                }
+                return PlaylistEditResponse.addedEntryList(retry)
             }
-            .toMap()
+
+            // One duplicate makes the whole batch fail. Retry each entry so that only the
+            // duplicates receive YouTube Music's explicit "Add anyway" action.
+            val added = ArrayList<Pair<String, String>>(videoIds.size)
+            for (videoId in videoIds) {
+                added += addPlaylistVideoEntries(playlistId, videoId)
+            }
+            return added
+        }
+        return PlaylistEditResponse.addedEntryList(response)
+    }
+
+    private suspend fun addPlaylistVideoEntries(playlistId: String, videoId: String): List<Pair<String, String>> {
+        val response = try {
+            editPlaylist(playlistId) {
+                add(PlaylistEditResponse.addVideoAction(videoId))
+            }
+        } catch (failure: PlaylistEditRefusedException) {
+            if (!PlaylistEditResponse.offersAddAnyway(failure.response)) throw failure
+            Log.i(TAG, "YouTube Music already has '$videoId' in the playlist; retrying its Add anyway action")
+            editPlaylist(playlistId) {
+                add(PlaylistEditResponse.addVideoAction(videoId, addAnyway = true))
+            }
+        }
+        return PlaylistEditResponse.addedEntryList(response)
     }
 
     /**
@@ -1115,6 +1144,19 @@ object Innertube {
                     put("setVideoId", move.setVideoId)
                     move.before?.let { put("movedSetVideoIdSuccessor", it) }
                 }
+            }
+        }
+    }
+
+    /**
+     * Changes how YouTube Music returns entries in an owned playlist.
+     * This changes the playlist's server-side sort preference, not track metadata.
+     */
+    suspend fun setPlaylistVideoOrder(playlistId: String, order: PlaylistVideoOrder) {
+        editPlaylist(playlistId) {
+            addJsonObject {
+                put("action", "ACTION_SET_PLAYLIST_VIDEO_ORDER")
+                put("playlistVideoOrder", order.innertubeValue)
             }
         }
     }

@@ -17,6 +17,13 @@ class PlaylistOrderTest {
     }
 
     @Test
+    fun playlistVideoOrderUsesTheDocumentedInnerTubeValues() {
+        assertEquals(0, PlaylistVideoOrder.MANUAL.innertubeValue)
+        assertEquals(1, PlaylistVideoOrder.NEWEST_FIRST.innertubeValue)
+        assertEquals(2, PlaylistVideoOrder.NEWEST_LAST.innertubeValue)
+    }
+
+    @Test
     fun unchangedOrderSendsNothing() {
         assertTrue(playlistMoves(listOf("a", "b", "c"), listOf("a", "b", "c")).isEmpty())
     }
@@ -56,6 +63,11 @@ class PlaylistOrderTest {
         val moves = playlistMoves(current, target)
         assertEquals(current.size - 1, moves.size)
         assertEquals(target, apply(current, moves))
+    }
+
+    @Test
+    fun duplicateEntryIdsAreRejected() {
+        assertTrue(playlistMoves(listOf("a", "a", "b"), listOf("a", "b", "a")).isEmpty())
     }
 
     @Test

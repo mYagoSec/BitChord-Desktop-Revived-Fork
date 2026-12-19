@@ -49,11 +49,11 @@ internal fun DesktopStream.rangeCacheIdentity(trackId: String): String = "$track
 /**
  * A YouTube track's stream, resolved the way the phone resolves it.
  *
- * The phone's own [StreamResolver], shared from `:shared`: InnerTubeX's
- * live-benchmarked client catalog and cipher tiers first, each minted URL
- * probed before it is trusted, NewPipe as the one fallback, and a track that
- * cannot play remembered as such. The media fetch wears the headers of
- * whichever client minted the URL.
+ * The shared [StreamResolver] runs InnerTubeX's live-benchmarked client catalog and cipher tiers
+ * first, preflighting clients that require CDN validation while keeping VISIONOS on its immediate
+ * fast path. Late playback refusals are fed back so the rejected client can be excluded on retry;
+ * NewPipe remains the fallback and permanently unplayable tracks are remembered. The media fetch
+ * wears the headers of whichever client minted the URL.
  */
 internal object DesktopStreamClient {
     suspend fun resolve(song: Song, maxKbps: Int = Int.MAX_VALUE): Result<DesktopStream> = runCatching {

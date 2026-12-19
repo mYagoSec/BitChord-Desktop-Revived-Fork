@@ -3,6 +3,11 @@ package com.music.bitchord.desktop
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import com.music.bitchord.ui.LocalLyricAnimationAllowed
+import com.music.bitchord.ui.components.LocalDesktopSongDragModifier
+import com.music.bitchord.ui.components.LocalDesktopSongSelectionHooks
+import com.music.bitchord.ui.components.DesktopSongSelectionHooks
+import com.music.bitchord.data.model.Song
+import androidx.compose.ui.Modifier
 import com.music.bitchord.ui.ProvideDesktopPresentationLifecycle
 import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.bitchord.data.DebugLog
@@ -468,6 +473,17 @@ private fun desktopMain(
             LocalDesktopSystemDensity provides captionSystemDensity,
             LocalLyricAnimationAllowed provides lyricsAnimationAllowed,
             LocalDesktopWindowActions provides windowActions,
+            LocalDesktopSongDragModifier provides { song: Song ->
+                val selected = DesktopSongSelection.selectedSongs
+                val dragSongs = if (DesktopSongSelection.isSelected(song)) selected else listOf(song)
+                Modifier.desktopSongDragSource(dragSongs)
+            },
+            LocalDesktopSongSelectionHooks provides DesktopSongSelectionHooks(
+                isSelected = DesktopSongSelection::isSelected,
+                onSelect = { song, candidates, control, shift ->
+                    DesktopSongSelection.select(song, candidates, control, shift)
+                },
+            ),
         ) {
             ProvideDesktopPresentationLifecycle(visible && !state.isMinimized) {
                 DesktopFlyoutHost {

@@ -526,6 +526,12 @@ private const val SPOTIFY_CANVAS_CONTROLS_IDLE_MS = 5_000L
 /** One shared travel time keeps the deck, credits and stats moving as a unit. */
 private const val SPOTIFY_CANVAS_CONTROLS_ANIMATION_MS = 420
 /** The deck's fade back in on returning from lyrics or the queue. */
+private const val CONTINUOUS_LEGACY_MESH_DRIFT_MILLIS = 30_000
+private const val CONTINUOUS_LEGACY_MESH_DRIFT_AMPLITUDE = 0.045f
+
+internal fun shouldPauseLegacyBackdropMotion(playerVisible: Boolean, transitionActive: Boolean): Boolean =
+    !playerVisible || transitionActive
+
 private const val PLAYER_DECK_FADE_IN_MS = 700
 /** Shared top-only scrim transition for the Canvas lower deck. */
 private const val SPOTIFY_DECK_TOP_FADE_FRACTION = 0.28f
@@ -750,6 +756,10 @@ fun NowPlayingScreen(
     modifier: Modifier = Modifier,
     bestPartStartMs: Long? = null,
     onBestPartSeek: (Long) -> Unit = onSeek,
+    /** Desktop-only opt-in; existing callers retain the settled mesh by default. */
+    continuousLegacyBackdropMotionEnabled: Boolean = false,
+    /** False while the expanded player is hidden, the window is unfocused, or a modal covers it. */
+    legacyBackdropMotionVisible: Boolean = true,
 ) {
     val density = LocalDensity.current
     val haptics = rememberHaptics()
@@ -2101,6 +2111,14 @@ fun NowPlayingScreen(
                             PlayerTheme.LEGACY -> MeshGradientBackground(
                                 palette = rememberArtworkColors(remoteArt, canvasFrame),
                                 trackKey = song.videoId,
+                                driftMillis = if (continuousLegacyBackdropMotionEnabled) CONTINUOUS_LEGACY_MESH_DRIFT_MILLIS else 8_000,
+                                driftAmplitude = if (continuousLegacyBackdropMotionEnabled) CONTINUOUS_LEGACY_MESH_DRIFT_AMPLITUDE else 0.16f,
+                                continuous = continuousLegacyBackdropMotionEnabled,
+                                continuousFrameIntervalMillis = if (continuousLegacyBackdropMotionEnabled) 40L else 0L,
+                                paused = continuousLegacyBackdropMotionEnabled && shouldPauseLegacyBackdropMotion(
+                                    playerVisible = legacyBackdropMotionVisible,
+                                    transitionActive = dockMoving || lyricsOpen || queueOpen || queueDragging || collapsePastSettling,
+                                ),
                                 modifier = Modifier.matchParentSize(),
                             )
                             PlayerTheme.SIMPLE -> fullArtworkBlurContent(Modifier.matchParentSize())
@@ -2398,6 +2416,14 @@ fun NowPlayingScreen(
                     MeshGradientBackground(
                         palette = rememberArtworkColors(remoteArt, canvasFrame),
                         trackKey = song.videoId,
+                        driftMillis = if (continuousLegacyBackdropMotionEnabled) CONTINUOUS_LEGACY_MESH_DRIFT_MILLIS else 8_000,
+                        driftAmplitude = if (continuousLegacyBackdropMotionEnabled) CONTINUOUS_LEGACY_MESH_DRIFT_AMPLITUDE else 0.16f,
+                        continuous = continuousLegacyBackdropMotionEnabled,
+                        continuousFrameIntervalMillis = if (continuousLegacyBackdropMotionEnabled) 40L else 0L,
+                        paused = continuousLegacyBackdropMotionEnabled && shouldPauseLegacyBackdropMotion(
+                            playerVisible = legacyBackdropMotionVisible,
+                            transitionActive = dockMoving || lyricsOpen || queueOpen || queueDragging || collapsePastSettling,
+                        ),
                         modifier = Modifier.graphicsLayer { alpha = 1f - fullArtworkBackdropAlpha },
                     )
                 } else if (playerBackdropTheme == PlayerTheme.DEFAULT &&
@@ -3098,7 +3124,7 @@ fun NowPlayingScreen(
                             // on the square's slot — the frame the sleeve flies
                             // to and from the mini player, and morphs from into
                             // the square header thumbnail as the player collapses.
-                            val height = boxWidthPx / videoAspectState.value.coerceIn(1f, 2.4f)
+                            val height = boxWidthPx / videoAspectState.value.coerceIn(16f / 9f, 2.4f)
                             val video = Rect(
                                 offset = Offset(0f, square.center.y - height / 2f),
                                 size = Size(boxWidthPx.toFloat(), height),
@@ -3394,9 +3420,9 @@ fun NowPlayingScreen(
                                 // with nothing to upscale between them.
                                 model = art.request,
                                 contentDescription = null,
-                                // Video thumbnails are 16:9; letterboxing them inside
-                                // the square sleeve looks like a broken frame.
-                                contentScale = ContentScale.Crop,
+                                // Keep the full 16:9 frame visible for music videos in
+                                // the existing square sleeve; ordinary album artwork still fills it.
+                                contentScale = if (song.isVideo) ContentScale.Fit else ContentScale.Crop,
                                 onState = art::onState,
                                 // TextureView-backed canvas frames can arrive
                                 // before Coil has decoded the sleeve. Alpha alone
@@ -3535,7 +3561,9 @@ fun NowPlayingScreen(
                             WhileShown({ !collapsePastHalf && !docking() }) {
                                 val videoAspect by PlayerPlatform.host.musicVideoAspect
                                     .collectAsStateWithLifecycle()
-                                val aspect = if (com.music.bitchord.ui.components.VideoThumbnails.square) 1f else videoAspect.coerceIn(1f, 2.4f)
+                                // The square-thumbnail preference is for browse cards, not the
+                                // expanded player: a music video keeps its horizontal 16:9 stage.
+                                val aspect = videoAspect.coerceIn(16f / 9f, 2.4f)
                                 Box(
                                     modifier = Modifier
                                         .offset {

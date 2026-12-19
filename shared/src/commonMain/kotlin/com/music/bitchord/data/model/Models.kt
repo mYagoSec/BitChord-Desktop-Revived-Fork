@@ -125,6 +125,10 @@ data class Song(
      * non-history rows (e.g. search results, library).
      */
     val feedbackToken: String? = null,
+    /** False when YouTube Music explicitly greys out this playlist entry as unavailable. */
+    val isAvailable: Boolean = true,
+    /** A view count supplied by YouTube Music for chart/artist track rows, when present. */
+    val viewCountText: String? = null,
 ) {
     /** Legacy derived property: true if and only if [queueTier] is [QueueTier.AUTOPLAY]. */
     val fromAutoplay: Boolean get() = queueTier == QueueTier.AUTOPLAY
@@ -155,6 +159,8 @@ data class Song(
         playbackSource: String? = null,
         playbackSourceType: PlaybackSourceType? = null,
         playbackSourceId: String? = null,
+        /** Availability is newer than this legacy constructor; retain it for mixed old/new callers. */
+        isAvailable: Boolean = true,
     ) : this(
         videoId = videoId,
         title = title,
@@ -181,6 +187,7 @@ data class Song(
         playbackSource = playbackSource,
         playbackSourceType = playbackSourceType,
         playbackSourceId = playbackSourceId,
+        isAvailable = isAvailable,
     )
 }
 

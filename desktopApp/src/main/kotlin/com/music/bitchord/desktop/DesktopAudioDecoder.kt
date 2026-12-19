@@ -85,7 +85,7 @@ internal data class DesktopPcmFormat(
 internal class DesktopAudioDecoder : DesktopSampleSource {
 
     private var interrupt: AVIOInterruptCB.Callback_Pointer? = null
-    private var trace: DesktopPlaybackTrace? = null
+    private var diagnosticsBinding: DesktopPlaybackDiagnosticsBinding? = null
     private var format: AVFormatContext? = null
     private var codec: AVCodecContext? = null
     private var resampler: SwrContext? = null
@@ -144,6 +144,7 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
         cacheIdentity: String = "",
         cancelled: () -> Boolean = { false },
         trace: DesktopPlaybackTrace? = null,
+        diagnosticsBinding: DesktopPlaybackDiagnosticsBinding? = null,
         rangeRead: ((Long) -> Unit)? = null,
     ): Result<Unit> = runCatching {
         av_log_set_level(AV_LOG_ERROR)
@@ -164,8 +165,12 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
         av_dict_set(options, "reconnect_delay_max", "5", 0)
         av_dict_set(options, "rw_timeout", "15000000", 0)
 
-        this.trace = trace
-        val opened = if (windowed) windowedContext(url, headers, cacheIdentity, cancelled, rangeRead) else avformat_alloc_context()
+        this.diagnosticsBinding = diagnosticsBinding ?: trace?.let(::DesktopPlaybackDiagnosticsBinding)
+        val opened = if (windowed) {
+            windowedContext(url, headers, cacheIdentity, cancelled, rangeRead, this.diagnosticsBinding)
+        } else {
+            avformat_alloc_context()
+        }
         if (transport == null) {
             // Bound FFmpeg's initial probe for single audio containers (Opus/WebM, M4A) so
             // avformat_find_stream_info starts emitting PCM with minimal extra buffering.
@@ -191,12 +196,12 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
         }
         if (status < 0) rangeSource?.failure?.let { throw it }
         check(status >= 0) { "could not open stream (${describe(status)})" }
-        trace?.mark("input")
+        this.diagnosticsBinding?.mark("input")
         format = opened
         val infoStatus = avformat_find_stream_info(opened, null as AVDictionary?)
         rangeSource?.failure?.let { throw it }
         check(infoStatus >= 0) { "no stream info" }
-        trace?.mark("probe")
+        this.diagnosticsBinding?.mark("probe")
 
         streamIndex = bestRendition(opened)
             ?: av_find_best_stream(opened, AVMEDIA_TYPE_AUDIO, -1, -1, null as org.bytedeco.ffmpeg.avcodec.AVCodec?, 0)
@@ -224,7 +229,7 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
         // pre-skip, an MP3's encoder delay), which the seek trim in [convert] reads.
         context.pkt_timebase(timeBase)
         check(avcodec_open2(context, decoder, null as AVDictionary?) >= 0) { "decoder refused to open" }
-        trace?.mark("open")
+        this.diagnosticsBinding?.mark("open")
         codec = context
 
         durationUs = when {
@@ -308,7 +313,7 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
      */
     private fun windowedContext(
         url: String, headers: Map<String, String>, cacheIdentity: String, cancelled: () -> Boolean,
-        rangeRead: ((Long) -> Unit)?,
+        rangeRead: ((Long) -> Unit)?, diagnosticsBinding: DesktopPlaybackDiagnosticsBinding?,
     ): AVFormatContext {
         val wrapper = DesktopWindowedAvio(
             url = url,
@@ -317,6 +322,10 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
             cache = DesktopAudioCache.shared,
             cancelled = cancelled,
             rangeRead = rangeRead,
+            diagnosticsBinding = diagnosticsBinding,
+            // Fetch the following byte range while the current one is decoded, avoiding a wait
+            // at the 512 KiB boundary when the network is slower than the decode-ahead buffer.
+            prefetchNext = true,
         )
         windowedAvio = wrapper
         return wrapper.formatContext
@@ -391,7 +400,7 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
             )
         }
         sampleCount = count
-        if (count > 0) trace?.mark("pcm")
+        if (count > 0) diagnosticsBinding?.mark("pcm")
         return samples
     }
 

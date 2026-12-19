@@ -44,6 +44,8 @@ data class DesktopAppleArtistArt(
     val keyColor: Int?,
     val bio: String?,
     val pageUrl: String,
+    /** True when Apple supplied a genuine horizontal still, even if it supplied no motion video. */
+    val hasWideArtwork: Boolean = false,
 )
 
 /**
@@ -177,7 +179,10 @@ internal object DesktopAppleArtistArtRepository {
         val logo = header.dict("artistLogo")
         val wideStill = header.dict("wideArtwork")
         val portrait = header.dict("circleArtwork") ?: header.dict("artwork")
-        val still = wideStill ?: portrait ?: header.dict("colorBackdropArtwork")
+        val colorBackdrop = header.dict("colorBackdropArtwork")
+        // Apple's color backdrop is the wide hero source; don't let the circular portrait
+        // win merely because both assets are present. Keep the portrait separately below.
+        val still = wideStill ?: colorBackdrop ?: portrait
         val wideClip = header.dict("wideVideoArtwork")?.let {
             it.obj("motionArtistFullscreen16x9") ?: it.obj("motionArtistWide16x9")
         }
@@ -191,7 +196,8 @@ internal object DesktopAppleArtistArtRepository {
             ?: squareClip?.obj("previewFrame")
             ?: return null
         val portraitUrl = portrait?.takeIf { wideVideo == null && squareVideo == null && wideStill == null }?.image(380, "jpg")
-        val heroUrl = heroSource.image(if (portraitUrl != null) 600 else HERO_WIDTH, "jpg") ?: return null
+        val heroWidth = if (portraitUrl != null && colorBackdrop == null) 600 else HERO_WIDTH
+        val heroUrl = heroSource.image(heroWidth, "jpg") ?: return null
 
         val logoW = logo?.int("width") ?: 0
         val logoH = logo?.int("height") ?: 0
@@ -212,6 +218,7 @@ internal object DesktopAppleArtistArtRepository {
             keyColor = header.text("keyColor")?.toArgb(),
             bio = header.text("bio")?.takeIf { it.isNotBlank() },
             pageUrl = pageUrl,
+            hasWideArtwork = wideStill != null,
         )
     }
 

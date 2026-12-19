@@ -5,6 +5,7 @@ import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.icons.SfStyleIcons
 
 import com.music.bitchord.ui.components.PlayingAccent
+import com.music.bitchord.ui.components.DesktopSongDragHandle
 
 
 import com.music.bitchord.ui.components.trackArtSize
@@ -25,6 +26,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -64,6 +66,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -105,6 +108,8 @@ import com.music.bitchord.ui.components.RowMoreButton
 import com.music.bitchord.ui.components.ROW_DIVIDER_INSET
 import com.music.bitchord.ui.components.SearchField
 import com.music.bitchord.ui.components.SongRow
+import com.music.bitchord.ui.components.LocalDesktopSongSelectionHooks
+import com.music.bitchord.ui.components.LocalDesktopSongDragModifier
 import com.music.bitchord.ui.components.SearchPlayingBars
 import com.music.bitchord.ui.components.desktopPageGutter
 import com.music.bitchord.ui.components.desktopShelfCardCount
@@ -196,7 +201,22 @@ fun SearchScreen(
     landingSuggestionsEnabled: Boolean = true,
     /** Observes presses on the browse landing without consuming category clicks or scrolling. */
     onLandingOutsidePress: (() -> Unit)? = null,
+    /** Whether YouTube has another search page available. Defaults on for existing callers. */
+    hasMore: Boolean = true,
+    /** Continuation error, kept separate from the first-page search error. */
+    loadMoreError: String? = null,
+    /** Explicit retry for a failed continuation request. */
+    onRetryLoadMore: (() -> Unit)? = null,
 ) {
+    val typeaheadSelectionCandidates = remember(typeaheadResults) {
+        typeaheadResults.mapNotNull { result ->
+            when (result) {
+                is SearchResult.Track -> result.song
+                is SearchResult.TopTrack -> result.song
+                is SearchResult.Browse -> null
+            }
+        }
+    }
     val currentOnLandingOutsidePress by rememberUpdatedState(onLandingOutsidePress)
     // Observe touches, but do not consume them: the same press can click a mood
     // card, or merely defocus the input when it lands beside the search pill.
@@ -236,13 +256,20 @@ fun SearchScreen(
     // appear as a dropdown beneath the text completions rather than floating
     // after the search has committed.
     val showTypeahead = typeaheadResults.isNotEmpty() && suggesting
-    LaunchedEffect(listState, results, loadingMore, searchingLibrary) {
-        if (results !is UiState.Success || searchingLibrary) return@LaunchedEffect
+    LaunchedEffect(listState, results, loadingMore, searchingLibrary, hasMore, loadMoreError) {
+        if (results !is UiState.Success || searchingLibrary || loadingMore ||
+            !hasMore || loadMoreError != null
+        ) return@LaunchedEffect
         snapshotFlow {
             val layout = listState.layoutInfo
             (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) to layout.totalItemsCount
         }.collect { (lastVisible, total) ->
-            if (!loadingMore && total > 0 && lastVisible >= total - 4) onLoadMore()
+            // All is split into multiple shelf/list items, so prefetch a few entries
+            // before the end. A filtered artist/album/playlist grid is one large LazyColumn
+            // item plus this sentinel; prefetching three items early would fire immediately
+            // and drain every continuation without the user scrolling.
+            val prefetchDistance = if (filter == SearchFilter.ALL && total > 4) 3 else 1
+            if (total > 0 && lastVisible >= total - prefetchDistance) onLoadMore()
         }
     }
     Column(modifier = modifier.fillMaxSize()) {
@@ -358,6 +385,7 @@ fun SearchScreen(
                                                 onLongPress = onTypeaheadLongPress?.let { { it(result.song) } },
                                                 isCurrent = result.song.isSameTrackAs(currentSong),
                                                 isPlaying = isPlaying && result.song.isSameTrackAs(currentSong),
+                                                selectionCandidates = typeaheadSelectionCandidates,
                                             )
                                             is SearchResult.Browse -> BrowseRow(
                                                 item = result.item,
@@ -369,6 +397,7 @@ fun SearchScreen(
                                                 onLongPress = onTypeaheadLongPress?.let { { it(result.song) } },
                                                 isCurrent = result.song.isSameTrackAs(currentSong),
                                                 isPlaying = isPlaying && result.song.isSameTrackAs(currentSong),
+                                                selectionCandidates = typeaheadSelectionCandidates,
                                             )
                                         }
                                     }
@@ -521,6 +550,7 @@ fun SearchScreen(
                                         },
                                         onLongPress = { onSongLongPress(row.song) },
                                         onSwipeToQueue = { onSongSwipe(row.song) },
+                                        selectionCandidates = tracks,
                                         isCurrent = row.song.isSameTrackAs(currentSong),
                                         isPlaying = isPlaying && row.song.isSameTrackAs(currentSong),
                                         searchPlayingStyle = true,
@@ -542,12 +572,32 @@ fun SearchScreen(
                             }
                         }
                     }
-                    if (loadingMore) {
-                        songListSkeleton(
+                    when {
+                        loadingMore -> songListSkeleton(
                             count = 3,
                             keyPrefix = "skeleton:search:more",
                             circular = filter == SearchFilter.ARTISTS,
                         )
+                        loadMoreError != null -> item(key = "search:load-more-error") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = desktopPageGutter(), vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text(
+                                    loadMoreError,
+                                    modifier = Modifier.weight(1f),
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                TextButton(onClick = { onRetryLoadMore?.invoke() ?: onLoadMore() }) {
+                                    Text("Try again")
+                                }
+                            }
+                        }
+                        hasMore -> item(key = "search:load-more-sentinel") {
+                            Spacer(Modifier.height(1.dp))
+                        }
                     }
                 }
             }
@@ -602,6 +652,7 @@ private fun LazyListScope.librarySearchResults(
                     onClick = { onSongClick(tracks, index) },
                     onLongPress = { onSongLongPress(song) },
                     onSwipeToQueue = { onSongSwipe(song) },
+                    selectionCandidates = tracks,
                     isCurrent = song.isSameTrackAs(currentSong),
                     isPlaying = isPlaying && song.isSameTrackAs(currentSong),
                     searchPlayingStyle = true,
@@ -652,6 +703,7 @@ private fun SearchAllFeatured(
                     onPlay = { onTopResultPlay(topSong) },
                     onPlaylist = { onTopResultPlaylist(topSong) },
                     onLongPress = { onSongLongPress(topSong) },
+                    selectionCandidates = tracks,
                 )
                 SearchAllSongsSection(
                     songs = songs,
@@ -672,6 +724,7 @@ private fun SearchAllFeatured(
                         onPlay = { onTopResultPlay(topSong) },
                         onPlaylist = { onTopResultPlaylist(topSong) },
                         onLongPress = { onSongLongPress(topSong) },
+                    selectionCandidates = tracks,
                     )
                 }
                 if (songs.isNotEmpty()) {
@@ -713,6 +766,7 @@ private fun SearchTopResultSection(
     onPlaylist: () -> Unit,
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
+    selectionCandidates: List<Song> = listOf(song),
 ) {
     val gutter = desktopPageGutter()
     Column(modifier) {
@@ -723,6 +777,7 @@ private fun SearchTopResultSection(
             onPlay = onPlay,
             onPlaylist = onPlaylist,
             onLongPress = onLongPress,
+            selectionCandidates = selectionCandidates,
         )
     }
 }
@@ -750,6 +805,7 @@ private fun SearchAllSongsSection(
                 isCurrent = song.isSameTrackAs(currentSong),
                 isPlaying = isPlaying && song.isSameTrackAs(currentSong),
                 searchPlayingStyle = true,
+                selectionCandidates = tracks,
             )
             if (index < songs.take(4).lastIndex) {
                 HorizontalDivider(
@@ -770,7 +826,16 @@ private fun TopResultCard(
     onPlay: () -> Unit,
     onPlaylist: () -> Unit,
     onLongPress: () -> Unit,
+    selectionCandidates: List<Song> = listOf(song),
 ) {
+    val selectionHooks = LocalDesktopSongSelectionHooks.current
+    val selected = selectionHooks?.isSelected?.invoke(song) == true
+    val onModifiedClick = selectionHooks?.let { hooks ->
+        { control: Boolean, shift: Boolean -> hooks.onSelect(song, selectionCandidates, control, shift) }
+    }
+    val onSelectionToggle = selectionHooks?.let { hooks ->
+        { hooks.onSelect(song, selectionCandidates, true, false) }
+    }
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val highlight by animateColorAsState(
@@ -784,9 +849,14 @@ private fun TopResultCard(
             .fillMaxWidth()
             .padding(top = 6.dp, bottom = 10.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(highlight)
+            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else highlight)
+            .then(if (selected) Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), RoundedCornerShape(12.dp)) else Modifier)
             .hoverable(interaction)
-            .longPressMenuClickable(onClick = onPlay, onLongClick = onLongPress)
+            .longPressMenuClickable(
+                onClick = onPlay,
+                onLongClick = onLongPress,
+                onModifiedClick = onModifiedClick,
+            )
             .contextClick(onLongPress)
             .padding(14.dp),
     ) {
@@ -825,6 +895,24 @@ private fun TopResultCard(
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (hovered) DesktopSongDragHandle(song)
+            if (onSelectionToggle != null && (hovered || selected)) {
+                Box(
+                    Modifier.size(23.dp).clip(CircleShape).clickable(onClick = onSelectionToggle),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (selected) {
+                        Box(
+                        Modifier.size(14.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(SfStyleIcons.CheckCircle, "Selected", tint = Color.White, modifier = Modifier.size(12.dp))
+                    }
+                    } else {
+                        Box(Modifier.size(11.dp).border(1.4.dp, MaterialTheme.colorScheme.onSurfaceVariant, CircleShape))
+                    }
+                }
+            }
             IconButton(onClick = onPlaylist) {
                 Icon(
                     SfStyleIcons.PlaylistAdd,
@@ -967,6 +1055,13 @@ private fun LazyListScope.searchTypeaheadDropdown(
     currentSong: Song?,
     isPlaying: Boolean,
 ) {
+    val typeaheadSelectionCandidates = typeaheadResults.mapNotNull { result ->
+        when (result) {
+            is SearchResult.Track -> result.song
+            is SearchResult.TopTrack -> result.song
+            is SearchResult.Browse -> null
+        }
+    }
     item(key = "typeahead:divider") {
         HorizontalDivider(
             modifier = Modifier.padding(start = desktopPageGutter(), end = desktopPageGutter()),
@@ -988,6 +1083,7 @@ private fun LazyListScope.searchTypeaheadDropdown(
                 onLongPress = onSongLongPress?.let { { it(result.song) } },
                 isCurrent = result.song.isSameTrackAs(currentSong),
                 isPlaying = isPlaying && result.song.isSameTrackAs(currentSong),
+                selectionCandidates = typeaheadSelectionCandidates,
             )
             is SearchResult.Browse -> BrowseRow(
                 item = result.item,
@@ -1000,6 +1096,7 @@ private fun LazyListScope.searchTypeaheadDropdown(
                 onLongPress = onSongLongPress?.let { { it(result.song) } },
                 isCurrent = result.song.isSameTrackAs(currentSong),
                 isPlaying = isPlaying && result.song.isSameTrackAs(currentSong),
+                selectionCandidates = typeaheadSelectionCandidates,
             )
         }
     }
@@ -1016,14 +1113,32 @@ private fun TypeaheadSongRow(
     onLongPress: (() -> Unit)? = null,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
+    selectionCandidates: List<Song> = listOf(song),
 ) {
+    val selectionHooks = LocalDesktopSongSelectionHooks.current
+    val selected = selectionHooks?.isSelected?.invoke(song) == true
+    val onModifiedClick = selectionHooks?.let { hooks ->
+        { control: Boolean, shift: Boolean -> hooks.onSelect(song, selectionCandidates, control, shift) }
+    }
+    val onSelectionToggle = selectionHooks?.let { hooks ->
+        { hooks.onSelect(song, selectionCandidates, true, false) }
+    }
     val rowHoverInteraction = remember { MutableInteractionSource() }
     val rowHovered by rowHoverInteraction.collectIsHoveredAsState()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .hoverable(rowHoverInteraction)
-            .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.20f) else Color.Transparent,
+                RoundedCornerShape(8.dp),
+            )
+            .then(if (selected) Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.48f), RoundedCornerShape(8.dp)) else Modifier)
+            .longPressMenuClickable(
+                onClick = onClick,
+                onLongClick = onLongPress,
+                onModifiedClick = onModifiedClick,
+            )
             .contextClick(onLongPress)
             .padding(horizontal = desktopPageGutter(), vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1060,6 +1175,24 @@ private fun TypeaheadSongRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        if (onSelectionToggle != null && (rowHovered || selected)) {
+            Box(
+                Modifier.size(23.dp).clip(CircleShape).clickable(onClick = onSelectionToggle),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Box(
+                        Modifier.size(14.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(SfStyleIcons.CheckCircle, "Selected", tint = Color.White, modifier = Modifier.size(12.dp))
+                    }
+                } else {
+                    Box(Modifier.size(11.dp).border(1.4.dp, MaterialTheme.colorScheme.onSurfaceVariant, CircleShape))
+                }
+            }
+        }
+        if (rowHovered) DesktopSongDragHandle(song)
     }
 }
 

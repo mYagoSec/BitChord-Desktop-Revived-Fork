@@ -5,11 +5,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import com.music.bitchord.data.model.Song
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -103,7 +101,7 @@ object DesktopCanvasClient {
 
     // Deduplicate concurrent lookups for the same key (e.g. Details panel + NowPlayingScreen)
     // without serializing unrelated songs behind one global mutex.
-    private val lookupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lookupScope = DesktopApplicationResources.owner.scope
     private val inFlight = ConcurrentHashMap<String, Deferred<DesktopCanvasArtwork?>>()
     private val spotifyGate = Mutex()
 
@@ -350,7 +348,7 @@ internal object DesktopCanvasCache {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > 64
     }
     private val warmingKeys = ConcurrentHashMap.newKeySet<String>()
-    private val warmScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val warmScope = DesktopApplicationResources.owner.scope
 
     fun hlsFileIfCached(url: String, maxEdge: Int): Path? {
         val cacheKey = "$maxEdge|$url"

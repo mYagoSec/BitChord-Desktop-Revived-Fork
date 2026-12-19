@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +21,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,6 +43,7 @@ import com.music.bitchord.data.model.UiState
 import com.music.bitchord.ui.components.DESKTOP_PAGE_GUTTER
 import com.music.bitchord.ui.components.DESKTOP_SHELF_SPACING
 import com.music.bitchord.ui.components.desktopShelfCardCount
+import com.music.bitchord.ui.components.VideoThumbnails
 import com.music.bitchord.ui.screens.desktopTopScrollFade
 
 /** Full grid opened by a shelf's chevron; playlist see-all targets use the collection page instead. */
@@ -53,8 +56,11 @@ internal fun DesktopShelfBrowsePage(
     onRetry: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    profileAvatarUrl: String? = null,
+    isProfile: Boolean = false,
 ) {
     val gridState = rememberLazyGridState()
+    RegisterDesktopGlobalScrollbar(gridState)
     val shelfItems = (state as? UiState.Success)?.data.orEmpty()
         .flatMap(HomeShelf::items)
         .distinctBy { it.browseId ?: it.videoId ?: "${it.title}\n${it.subtitle}" }
@@ -75,18 +81,61 @@ internal fun DesktopShelfBrowsePage(
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
         item(span = { GridItemSpan(maxLineSpan) }, key = "browse-title") {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.5).sp,
-                ),
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(bottom = 4.dp),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (isProfile) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(84.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+                    ) {
+                        if (!profileAvatarUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = profileAvatarUrl,
+                                contentDescription = "$title profile photo",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize().clip(CircleShape),
+                            )
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontSize = 30.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.6).sp,
+                            ),
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Public YouTube profile",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.5).sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
 
         when (state) {
@@ -128,6 +177,11 @@ internal fun DesktopShelfBrowsePage(
                     items(
                         items = shelfItems,
                         key = { it.browseId ?: it.videoId ?: "${it.title}-${it.subtitle}" },
+                        span = { item ->
+                            GridItemSpan(
+                                desktopShelfMediaPresentation(item, VideoThumbnails.square).gridSpan,
+                            )
+                        },
                     ) { item ->
                         DesktopBrowseGridCard(
                             item = item,
@@ -149,7 +203,7 @@ private fun DesktopBrowseGridCard(
     onClick: () -> Unit,
     onLongPress: (() -> Unit)?,
 ) {
-    val video = item.videoId != null && item.browseId == null
+    val media = desktopShelfMediaPresentation(item, VideoThumbnails.square)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -159,14 +213,14 @@ private fun DesktopBrowseGridCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(if (video) 16f / 9f else 1f)
+                .aspectRatio(media.aspectRatio)
                 .clip(RoundedCornerShape(9.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
         ) {
             AsyncImage(
                 model = item.thumbnailUrl,
                 contentDescription = item.title,
-                contentScale = ContentScale.Crop,
+                contentScale = media.contentScale,
                 modifier = Modifier.fillMaxSize(),
             )
         }

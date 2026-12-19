@@ -2,6 +2,7 @@ package com.music.bitchord.desktop
 
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.TrackLog
+import com.music.bitchord.data.innertube.executeCancellable
 import com.music.bitchord.data.innertube.potoken.PO_TOKEN_HTML
 import com.music.bitchord.data.innertube.potoken.PoTokenException
 import com.music.bitchord.data.innertube.potoken.PoTokenMinter
@@ -17,7 +18,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
@@ -323,10 +323,8 @@ class DesktopPoTokenWebView private constructor(
                 )
                 .url(url)
                 .build()
-            val (httpCode, body) = withContext(Dispatchers.IO) {
-                Http.client.newCall(request).execute().use { response ->
-                    response.code to if (response.code == 200) response.body?.string() else null
-                }
+            val (httpCode, body) = Http.client.executeCancellable(request) { response ->
+                response.code to if (response.code == 200) response.body?.string() else null
             }
             if (body.isNullOrEmpty()) {
                 onInitializationErrorCloseAndCancel(PoTokenException("Invalid botguard response (code=$httpCode, empty body)"))

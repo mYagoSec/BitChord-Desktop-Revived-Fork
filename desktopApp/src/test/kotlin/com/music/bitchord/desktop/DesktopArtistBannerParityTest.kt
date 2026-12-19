@@ -12,6 +12,7 @@ class DesktopArtistBannerParityTest {
     private fun artistArt(
         wideVideoUrl: String? = null,
         squareVideoUrl: String? = null,
+        hasWideArtwork: Boolean = false,
     ) = DesktopAppleArtistArt(
         heroUrl = "https://example.com/hero.jpg",
         portraitUrl = null,
@@ -24,6 +25,7 @@ class DesktopArtistBannerParityTest {
         keyColor = null,
         bio = null,
         pageUrl = "https://music.apple.com/gb/artist/test/1",
+        hasWideArtwork = hasWideArtwork,
     )
 
     @Test
@@ -64,11 +66,21 @@ class DesktopArtistBannerParityTest {
     }
 
     @Test
-    fun circularFallbackTriggersOnlyWhenNoMotionVideoExists() {
+    fun circularFallbackIsReservedForPortraitOnlyArtistsWithoutMotion() {
         assertTrue(shouldUseCircularArtistFallback(null))
         assertTrue(shouldUseCircularArtistFallback(artistArt(wideVideoUrl = null, squareVideoUrl = null)))
+        assertTrue(shouldUseCircularArtistFallback(artistArt(hasWideArtwork = false)))
+        assertFalse(shouldUseCircularArtistFallback(artistArt(hasWideArtwork = true)))
         assertFalse(shouldUseCircularArtistFallback(artistArt(wideVideoUrl = "https://example.com/wide.m3u8")))
         assertFalse(shouldUseCircularArtistFallback(artistArt(squareVideoUrl = "https://example.com/square.m3u8")))
+    }
+
+    @Test
+    fun circularArtistBackdropRemainsVisibleAndFadesWithCollapse() {
+        assertEquals(0.82f, computeArtistStillBackdropAlpha(0f), 0.001f)
+        assertEquals(0.369f, computeArtistStillBackdropAlpha(1f), 0.001f)
+        assertEquals(0.82f, computeArtistStillBackdropAlpha(-1f), 0.001f)
+        assertEquals(0.369f, computeArtistStillBackdropAlpha(2f), 0.001f)
     }
 
     @Test

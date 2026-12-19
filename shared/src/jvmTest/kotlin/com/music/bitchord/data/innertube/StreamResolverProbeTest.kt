@@ -1,0 +1,132 @@
+package com.music.bitchord.data.innertube
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import java.net.InetAddress
+import java.util.concurrent.TimeUnit
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class StreamResolverProbeTest {
+
+    @Test
+    fun `VISIONOS fast path bypasses the blocking media preflight while other clients retain it`() {
+        assertFalse(StreamResolver.shouldPreflightProbe(VisionOsClient.CLIENT_NAME))
+        assertTrue(StreamResolver.shouldPreflightProbe("IOS"))
+    }
+
+
+    @Test
+    fun `probe rejects a CDN refusal beyond the first megabyte`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(403).setBody("forbidden"))
+        server.start()
+        try {
+            val verdict = StreamResolver.probe(
+                url = mediaUrl(server, contentLength = 4L * 1024 * 1024),
+                client = localClient(),
+            )
+
+            assertEquals(StreamResolver.Probe.REFUSED, verdict)
+            assertEquals("bytes=1048576-2097151", server.takeRequest().getHeader("Range"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `probe accepts audio bytes beyond the first megabyte`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(206)
+                .setHeader("Content-Type", "audio/webm")
+                .setBody("a".repeat(16 * 1024)),
+        )
+        server.start()
+        try {
+            val verdict = StreamResolver.probe(
+                url = mediaUrl(server, contentLength = 4L * 1024 * 1024),
+                client = localClient(),
+            )
+
+            assertEquals(StreamResolver.Probe.OK, verdict)
+            assertEquals("bytes=1048576-2097151", server.takeRequest().getHeader("Range"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `cancelling a stalled probe aborts the HTTP request promptly`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(206)
+                .setHeader("Content-Type", "audio/webm")
+                .setBody("a".repeat(16 * 1024))
+                .setBodyDelay(10, TimeUnit.SECONDS),
+        )
+        server.start()
+        val client = localClient().newBuilder()
+            .callTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build()
+        val pending = async(Dispatchers.IO) {
+            StreamResolver.probe(
+                url = mediaUrl(server, contentLength = 4L * 1024 * 1024),
+                client = client,
+            )
+        }
+        try {
+            assertNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+            delay(100)
+            val startedAt = System.nanoTime()
+            pending.cancelAndJoin()
+            val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
+            assertTrue(elapsedMs < 3_000L, "probe cancellation took ${elapsedMs}ms")
+        } finally {
+            pending.cancelAndJoin()
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `probe starts at the beginning when the media is shorter than the boundary`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(206)
+                .setHeader("Content-Type", "audio/webm")
+                .setBody("a".repeat(16 * 1024)),
+        )
+        server.start()
+        try {
+            val verdict = StreamResolver.probe(
+                url = mediaUrl(server, contentLength = 512L * 1024),
+                client = localClient(),
+            )
+
+            assertEquals(StreamResolver.Probe.OK, verdict)
+            assertEquals("bytes=0-524287", server.takeRequest().getHeader("Range"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    private fun mediaUrl(server: MockWebServer, contentLength: Long): String =
+        "http://rr1.googlevideo.com:${server.port}/videoplayback?clen=$contentLength&c=IOS"
+
+    private fun localClient(): OkHttpClient = OkHttpClient.Builder()
+        .dns { listOf(InetAddress.getByName("127.0.0.1")) }
+        .build()
+}

@@ -58,6 +58,27 @@ class DesktopAudioDecoderTest {
     }
 
     @Test
+    fun `trace-only open argument records decoder stages and first PCM`() {
+        val file = tone(seconds = 0.5, rate = 44_100, hz = 440.0)
+        val trace = DesktopPlaybackTrace(77, System.nanoTime())
+        val decoder = DesktopAudioDecoder()
+
+        decoder.open(
+            file.absolutePath,
+            requested = DesktopPcmFormat(44_100, 2, bytesPerSample = 4, isFloat = true),
+            trace = trace,
+        ).getOrThrow()
+        try {
+            assertTrue(trace.snapshotStages().containsAll(setOf("input", "probe", "open")))
+            assertNotNull(decoder.readSamples())
+            assertTrue(decoder.sampleCount > 0, "decoder should return actual PCM samples")
+            assertTrue("pcm" in trace.snapshotStages())
+        } finally {
+            decoder.close()
+        }
+    }
+
+    @Test
     fun `duration is read from the container`() {
         val file = tone(seconds = 2.0, rate = 48_000, hz = 220.0)
         val decoder = DesktopAudioDecoder()

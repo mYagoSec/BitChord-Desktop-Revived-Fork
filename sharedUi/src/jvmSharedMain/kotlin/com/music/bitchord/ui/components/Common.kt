@@ -77,6 +77,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -104,6 +106,8 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.Song
+
+
 import com.music.bitchord.data.model.isMatchPending
 import com.music.bitchord.data.model.isMatchMissing
 import androidx.compose.ui.draw.alpha
@@ -114,6 +118,56 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.vector.ImageVector
+
+/**
+ * Desktop installs its native drag-and-drop source here. The shared row stays
+ * platform-neutral, while every song row rendered by the desktop can be
+ * dragged into its playlist sidebar. Android keeps the no-op default.
+ */
+val LocalDesktopSongDragModifier = compositionLocalOf<(Song) -> Modifier> { { Modifier } }
+
+/**
+ * Optional desktop-only observer for slow or failed artwork requests. The callback must not
+ * retain or log the URL itself: it receives only timing, attempt and cache/network source.
+ * Android and non-diagnostic desktop screens leave it unset.
+ */
+val LocalDesktopArtworkLoadObserver =
+    staticCompositionLocalOf<((success: Boolean, durationNanos: Long, attempt: Int, dataSource: String?) -> Unit)?> { null }
+
+/**
+ * Explicit drag affordance for desktop song rows. Keeping the native drag source
+ * on this small handle prevents an ordinary click on the row from starting a drag.
+ */
+@Composable
+fun DesktopSongDragHandle(
+    song: Song,
+    modifier: Modifier = Modifier,
+) {
+    if (!com.music.bitchord.ui.screens.LocalDesktopCompactHeadings.current) return
+    Box(
+        modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f))
+            .then(LocalDesktopSongDragModifier.current(song)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            SfStyleIcons.DragHandle,
+            contentDescription = "Drag song to a playlist",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp),
+        )
+    }
+}
+
+/** Desktop's multi-selection behavior, installed only by the Windows application. */
+data class DesktopSongSelectionHooks(
+    val isSelected: (Song) -> Boolean,
+    val onSelect: (Song, List<Song>, control: Boolean, shift: Boolean) -> Unit,
+)
+
+val LocalDesktopSongSelectionHooks = compositionLocalOf<DesktopSongSelectionHooks?> { null }
 
 /**
  * The left and right inset every page's content sits at — the artist page's
@@ -481,8 +535,22 @@ fun SongRow(
     selected: Boolean = false,
     /** Search video rows keep SongRow interactions, but show their widescreen artwork at 16:9. */
     landscapeArtwork: Boolean = false,
+    /** Ordered rows in the current list, used for Shift-range selection. */
+    selectionCandidates: List<Song> = listOf(song),
 ) {
     val haptics = rememberHaptics()
+    val selectionHooks = LocalDesktopSongSelectionHooks.current
+    val desktopSelected = selectionHooks?.isSelected?.invoke(song) == true
+    val onModifiedClick = selectionHooks?.let { hooks ->
+        { control: Boolean, shift: Boolean ->
+            hooks.onSelect(song, selectionCandidates, control, shift)
+        }
+    }
+    val onSelectionToggle = selectionHooks?.let { hooks ->
+        { hooks.onSelect(song, selectionCandidates, true, false) }
+    }
+    val desktopDragModifier = LocalDesktopSongDragModifier.current(song)
+    val rowModifier = modifier.then(desktopDragModifier)
     val swipeStateHolder = remember { mutableStateOf<SwipeToDismissBoxState?>(null) }
     var boxWidth by remember { mutableFloatStateOf(0f) }
 
@@ -510,7 +578,7 @@ fun SongRow(
             onClick = onClick,
             onLongPress = onLongPress,
             onMore = onMore ?: onLongPress,
-            modifier = modifier,
+            modifier = rowModifier,
             trackNumber = trackNumber,
             subtitleColor = subtitleColor,
             downloadedTint = downloadedTint,
@@ -518,7 +586,9 @@ fun SongRow(
             isPlaying = isPlaying,
             activeTint = activeTint,
             searchPlayingStyle = searchPlayingStyle,
-            selected = selected,
+            selected = selected || desktopSelected,
+            onModifiedClick = onModifiedClick,
+            onSelectionToggle = onSelectionToggle,
             landscapeArtwork = landscapeArtwork,
         )
         return
@@ -550,7 +620,7 @@ fun SongRow(
 
     SwipeToDismissBox(
         state = swipeState,
-        modifier = modifier.onSizeChanged { boxWidth = it.width.toFloat() },
+        modifier = rowModifier.onSizeChanged { boxWidth = it.width.toFloat() },
         backgroundContent = { QueueSwipeBackground(swipeState) },
     ) {
         SongRowContent(
@@ -566,7 +636,9 @@ fun SongRow(
             isPlaying = isPlaying,
             activeTint = activeTint,
             searchPlayingStyle = searchPlayingStyle,
-            selected = selected,
+            selected = selected || desktopSelected,
+            onModifiedClick = onModifiedClick,
+            onSelectionToggle = onSelectionToggle,
             landscapeArtwork = landscapeArtwork,
         )
     }
@@ -635,6 +707,8 @@ private fun SongRowContent(
     activeTint: Color = MaterialTheme.colorScheme.primary,
     searchPlayingStyle: Boolean = false,
     selected: Boolean = false,
+    onModifiedClick: ((control: Boolean, shift: Boolean) -> Unit)? = null,
+    onSelectionToggle: (() -> Unit)? = null,
     landscapeArtwork: Boolean = false,
 ) {
     val titleColor by animateColorAsState(
@@ -664,7 +738,12 @@ private fun SongRowContent(
             .hoverable(rowHoverInteraction)
             .alpha(if (unavailable) 0.45f else 1f)
             .background(activeBackground, RoundedCornerShape(8.dp))
-            .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress, hoverHighlight = false)
+            .longPressMenuClickable(
+                onClick = onClick,
+                onLongClick = onLongPress,
+                hoverHighlight = false,
+                onModifiedClick = onModifiedClick,
+            )
             .contextClick(onMore ?: onLongPress)
             .padding(horizontal = gutter, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -702,7 +781,6 @@ private fun SongRowContent(
                     .thumbnailBorder(RoundedCornerShape(8.dp)),
                 shape = RoundedCornerShape(8.dp),
                 mode = ArtworkHoverMode.DARKEN_AND_PLAY,
-                hovered = rowHovered,
             ) {
                 val remoteUrl = com.music.bitchord.ui.player.rememberRemoteArtworkUrl(song)
                 RetryableAsyncImage(
@@ -742,13 +820,38 @@ private fun SongRowContent(
         if (downloadedTint != null) {
             DownloadedBadge(song.videoId, downloadedTint)
         }
-        if (selected) {
+        if (onSelectionToggle != null && (rowHovered || selected)) {
+            Box(
+                Modifier
+                    .size(23.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onSelectionToggle),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Icon(
+                        SfStyleIcons.CheckCircle,
+                        contentDescription = stringResource(Res.string.selected),
+                        tint = activeTint,
+                        modifier = Modifier.size(13.dp),
+                    )
+                } else {
+                    Box(
+                        Modifier.size(11.dp).border(
+                            width = 1.4.dp,
+                            color = subtitleColor.copy(alpha = 0.88f),
+                            shape = CircleShape,
+                        ),
+                    )
+                }
+            }
+        } else if (selected) {
             Spacer(Modifier.width(8.dp))
             Icon(
                 SfStyleIcons.CheckCircle,
                 contentDescription = stringResource(Res.string.selected),
                 tint = activeTint,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(14.dp),
             )
         }
         if (isCurrent && trackNumber == null && !searchPlayingStyle) {
@@ -1102,8 +1205,8 @@ fun PillTextField(
 /** Public list accent retained for Android and desktop callers. */
 val PlayingAccent = Color(0xFFFB4A62)
 
-private const val ARTWORK_MAX_RETRIES = 3
-private val ARTWORK_RETRY_DELAYS_MS = longArrayOf(800L, 2_000L, 4_000L)
+private const val ARTWORK_MAX_RETRIES = 2
+private val ARTWORK_RETRY_DELAYS_MS = longArrayOf(300L, 850L)
 
 /**
  * Bounded retry wrapper around Coil's [AsyncImage] so transient CDN/network
@@ -1118,6 +1221,7 @@ fun RetryableAsyncImage(
     fallbackUrl: String? = null,
 ) {
     val context = LocalPlatformContext.current
+    val artworkLoadObserver = LocalDesktopArtworkLoadObserver.current
     var attempt by remember(url, fallbackUrl) { mutableIntStateOf(0) }
     var failed by remember(url, fallbackUrl) { mutableStateOf(false) }
 
@@ -1143,13 +1247,30 @@ fun RetryableAsyncImage(
             .apply { if (attempt > 0) memoryCacheKeyExtra("retry", attempt.toString()) }
             .build()
     }
+    val requestStartedAtNanos = remember(activeUrl, attempt) { System.nanoTime() }
 
     AsyncImage(
         model = model,
         contentDescription = contentDescription,
         contentScale = contentScale,
-        onSuccess = { failed = false },
-        onError = { failed = true },
+        onSuccess = { state ->
+            failed = false
+            artworkLoadObserver?.invoke(
+                true,
+                System.nanoTime() - requestStartedAtNanos,
+                attempt,
+                state.result.dataSource.name,
+            )
+        },
+        onError = {
+            failed = true
+            artworkLoadObserver?.invoke(
+                false,
+                System.nanoTime() - requestStartedAtNanos,
+                attempt,
+                null,
+            )
+        },
         modifier = modifier,
     )
 }

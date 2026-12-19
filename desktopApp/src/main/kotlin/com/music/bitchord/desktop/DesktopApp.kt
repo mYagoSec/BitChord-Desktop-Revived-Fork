@@ -3,11 +3,17 @@ package com.music.bitchord.desktop
 import com.music.bitchord.desktop.icons.DesktopIcons
 
 import androidx.compose.foundation.lazy.LazyListState
+import com.music.bitchord.ui.components.LocalDesktopSongDragModifier
+import com.music.bitchord.ui.components.LocalDesktopArtworkLoadObserver
+import com.music.bitchord.ui.components.LocalDesktopSongSelectionHooks
 import com.music.bitchord.ui.components.LocalShelfRowChrome
 import com.music.bitchord.ui.components.ShelfRowChrome
 import com.music.bitchord.ui.components.ShelfRow
+import com.music.bitchord.ui.components.contextClick
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.pointer.isBackPressed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.runtime.snapshotFlow
@@ -19,7 +25,6 @@ import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.ArtworkHoverMode
 import com.music.bitchord.ui.components.desktopShelfCardCount
 import com.music.bitchord.ui.components.desktopShelfCardWidth
-import com.music.bitchord.ui.components.desktopVideoCardWidth
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.draw.shadow
 import com.music.bitchord.ui.components.trackColumnWidth
@@ -41,6 +46,7 @@ import com.music.bitchord.ui.screens.LocalDesktopCompactHeadings
 import com.music.bitchord.ui.screens.LocalDesktopIntegratedTitleBar
 import com.music.bitchord.ui.screens.desktopTopScrollFade
 import com.music.bitchord.ui.screens.CompactTrackRow
+import com.music.bitchord.ui.screens.LocalDesktopPlaylistDropModifier
 import com.music.bitchord.ui.screens.LibraryGridPage
 import com.music.bitchord.ui.screens.LibraryLink
 import com.music.bitchord.ui.screens.LibraryScreen
@@ -66,7 +72,9 @@ import com.music.bitchord.ui.player.RepeatModes
 import com.music.bitchord.ui.player.rememberMixPulse
 import androidx.compose.runtime.SideEffect
 import com.music.bitchord.data.model.QueueTier
+import com.music.bitchord.data.model.PlaylistVideoOrder
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.LinearEasing
@@ -83,6 +91,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollbarStyle
+import androidx.compose.foundation.VerticalScrollbar
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -90,8 +101,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.scrollBy
@@ -146,6 +162,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -241,6 +258,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -373,6 +392,9 @@ internal val DesktopForeground: Color get() = DesktopTheme.palette.foreground
 internal val DesktopOnAccent: Color get() = DesktopTheme.palette.onAccent
 internal val DesktopSearchFill: Color get() = DesktopTheme.palette.searchSurface
 internal val DesktopSubtleFill: Color get() = DesktopTheme.palette.subtleFill
+
+/** The artwork source used by the app-wide color ambience. */
+private val LocalDesktopAmbientArtworkUrl = staticCompositionLocalOf<String?> { null }
 
 /** The floating bars in the narrow layout. */
 private val DesktopBarGlass: Color get() = DesktopTheme.palette.barGlass
@@ -558,6 +580,9 @@ internal fun BitChordDesktopApp(
     val query by searchSession.query
     var searchFilter by searchSession.filter
     val searchRows by searchSession.rows
+    val searchContinuationToken by searchSession.continuation
+    val searchLoadingMore by searchSession.loadingMore
+    val searchLoadMoreError by searchSession.loadMoreError
     var searchJob by remember { mutableStateOf<Job?>(null) }
     val fullSearchHaze = remember { HazeState() }
     val menuPortal = remember { DesktopMenuPortalState() }
@@ -617,6 +642,7 @@ internal fun BitChordDesktopApp(
     val libraryListState = rememberLazyListState()
     val libraryGridState = rememberLazyGridState()
     val spotifyGridState = rememberLazyGridState()
+    val moodGridState = rememberLazyGridState()
     /** A Library shelf's "Show all", open as a grid in place of the page. */
     var libraryShowAll by remember { mutableStateOf<HomeShelf?>(null) }
     /** Where the one back button in the top bar goes: every place visited, oldest first. */
@@ -733,6 +759,14 @@ internal fun BitChordDesktopApp(
     var replaySummary by remember { mutableStateOf(DesktopReplaySummary()) }
     var statsCountedSongs by remember { mutableStateOf<Set<String>>(emptySet()) }
     var playlistTarget by remember { mutableStateOf<Song?>(null) }
+    var playlistBatchTarget by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var pendingPlaylistAdd by remember { mutableStateOf<DesktopPendingPlaylistAdd?>(null) }
+    var pendingPlaylistLookupFailure by remember { mutableStateOf<DesktopPendingPlaylistLookupFailure?>(null) }
+    var pendingPlaylistJsonImport by remember { mutableStateOf<DesktopPlaylistExport.ImportedPlaylist?>(null) }
+    var playlistJsonImportBusy by remember { mutableStateOf(false) }
+    var playlistJsonImportProgress by remember { mutableStateOf<String?>(null) }
+    var playlistJsonImportError by remember { mutableStateOf<String?>(null) }
+    var selectionContextMenuOpen by remember { mutableStateOf(false) }
     // One busy flag and one message for every playlist edit: only one of them can be in flight,
     // because each is driven by a dialog that is modal.
     var playlistBusy by remember { mutableStateOf(false) }
@@ -851,11 +885,7 @@ internal fun BitChordDesktopApp(
     var activeProfileId by remember { mutableStateOf(DesktopAccounts.activeProfileId()) }
     fun selectedHomeIdentity(): DesktopHomeCache.Identity {
         val account = accounts.firstOrNull { it.accountId == activeAccountId } ?: accounts.firstOrNull()
-        val profile = account?.profiles?.let { profiles ->
-            profiles.firstOrNull { it.profileId == activeProfileId }
-                ?: profiles.firstOrNull { it.profileId == account.activeProfileId }
-                ?: profiles.firstOrNull()
-        }
+        val profile = account?.let { desktopYouTubeProfileForSelection(it, activeProfileId) }
         return DesktopHomeCache.Identity(account?.accountId, profile?.profileId)
     }
     val selectedHomeIdentity = selectedHomeIdentity()
@@ -886,6 +916,8 @@ internal fun BitChordDesktopApp(
             ?.let(DesktopSearchClient::userPlaylists)
             .orEmpty()
     }
+    // The picker displays cached playlist metadata only. Account membership is fetched after
+    // the listener chooses one destination, never by enumerating every account playlist.
     // The original BitChord Radio tab loads the signed-in listener's "Mixed for you"
     // feed. Do not reuse another profile's personal mixes after an account switch.
     LaunchedEffect(destination, youtubeSignedIn, activeAccountId, activeProfileId, sessionRevision, radioReloads) {
@@ -991,10 +1023,18 @@ internal fun BitChordDesktopApp(
         DesktopSleepTimer.remainingMs()
     }
     var openedCollection by remember { mutableStateOf<DesktopCollection?>(null) }
+    var playlistServerSortModes by remember { mutableStateOf<Map<String, PlaylistVideoOrder>>(emptyMap()) }
+    LaunchedEffect(activeAccountId, activeProfileId) {
+        // The sort mode belongs to the live YouTube playlist session, not a cached assumption
+        // that can survive switching Google accounts or brand profiles.
+        playlistServerSortModes = emptyMap()
+    }
     var collectionLoadingMore by remember { mutableStateOf(false) }
     var collectionError by remember { mutableStateOf<String?>(null) }
     var collectionReloads by remember { mutableStateOf(0) }
     var openedBrowse by remember { mutableStateOf<DesktopBrowseTarget?>(null) }
+    // Shelves without a server-side See All route still open their loaded items in a browse page.
+    var openedLocalShelf by remember { mutableStateOf<HomeShelf?>(null) }
     var browseState by remember { mutableStateOf<UiState<List<HomeShelf>>>(UiState.Loading) }
     var browseReloads by remember { mutableStateOf(0) }
     // The artist page is its own destination rather than a collection with a different header.
@@ -1386,8 +1426,13 @@ internal fun BitChordDesktopApp(
      * over it, which is how an album opened from an artist once went nowhere.
      */
     fun showCollection(collection: DesktopCollection) {
+        // We cannot read the server's current sort mode from a browse page. Forget any old
+        // in-memory choice when opening a collection again; drag reorder must be explicitly
+        // unlocked by selecting Manual playlist order for this visit.
+        playlistServerSortModes = emptyMap()
         openedArtist = null
         openedBrowse = null
+        openedLocalShelf = null
         overlays.replay = false
         overlays.settingsPage = null
         collectionError = null
@@ -1399,6 +1444,18 @@ internal fun BitChordDesktopApp(
      * artist's page opens — rather than leaving the click with nothing to show until YouTube answers.
      * [fallback] is what the card that was clicked already knew.
      */
+    fun reloadOpenedCollection() {
+        val current = openedCollection ?: return
+        collectionError = null
+        collectionLoadingMore = false
+        openedCollection = current.copy(
+            songs = emptyList(),
+            continuation = null,
+            loading = true,
+        )
+        collectionReloads++
+    }
+
     fun openCollection(browseId: String, fallback: BrowseItem? = null) {
         openedBrowse = null
         val current = openedCollection
@@ -1483,6 +1540,7 @@ internal fun BitChordDesktopApp(
             }
             return@LaunchedEffect
         }
+        var firstPage: DesktopCollection? = null
         DesktopSearchClient.browse(
             browseId = pending.browseId,
             fallback = BrowseItem(
@@ -1494,8 +1552,13 @@ internal fun BitChordDesktopApp(
             ),
         ).fold(
             onSuccess = { loaded ->
-                if (openedCollection?.browseId == pending.browseId) openedCollection = loaded
-                notePlaylistDownloadState(loaded)
+                firstPage = loaded
+                if (openedCollection?.browseId == pending.browseId) {
+                    // Reserve the paging slot before Compose can render the trailing row.
+                    // The first page is already visible; subsequent pages arrive in the background.
+                    collectionLoadingMore = loaded.type == BrowseType.PLAYLIST && loaded.continuation != null
+                    openedCollection = loaded
+                }
             },
             onFailure = {
                 val record = DesktopPlaylistDownloads.recordOf(pending.browseId)
@@ -1510,6 +1573,58 @@ internal fun BitChordDesktopApp(
                 }
             },
         )
+        
+        // YouTube Music sends playlists in pages of roughly 100 tracks. Keep the first page
+        // responsive, then collect the remaining pages sequentially in the background. The
+        // same ten-page ceiling used by YtMusicRepository.allSongs keeps this bounded (~1,000).
+        val initial = firstPage ?: return@LaunchedEffect
+        if (initial.type != BrowseType.PLAYLIST || initial.browseId.startsWith("spotify:playlist:")) {
+            notePlaylistDownloadState(initial)
+            return@LaunchedEffect
+        }
+        var continuation = initial.continuation
+        var pageCount = 1
+        var allPagesLoaded = continuation == null
+        val seenTokens = HashSet<String>()
+        try {
+            while (continuation != null && pageCount < 10) {
+                val token = continuation
+                if (!seenTokens.add(token)) {
+                    DesktopTrackLog.log("collection: repeated continuation token for ${pending.browseId}; stopping auto-load")
+                    val current = openedCollection
+                    if (current?.browseId == pending.browseId) {
+                        openedCollection = current.copy(continuation = null)
+                    }
+                    break
+                }
+                delay(200L)
+                val current = openedCollection?.takeIf { it.browseId == pending.browseId } ?: break
+                val page = DesktopSearchClient.moreCollectionSongs(token, current.songs.firstOrNull()?.artist)
+                val nextPage = page.getOrElse { failure ->
+                    // Keep the current continuation token. The footer becomes a retry button after
+                    // this background attempt stops, so a temporary network error cannot strand
+                    // the rest of a large playlist.
+                    DesktopTrackLog.log("collection: auto-load stopped for ${pending.browseId}: ${failure.message}")
+                    null
+                } ?: break
+                val (songs, next) = nextPage
+                val latest = openedCollection?.takeIf { it.browseId == pending.browseId } ?: break
+                openedCollection = latest.copy(
+                    songs = (latest.songs + songs).distinctBy { it.setVideoId ?: it.videoId },
+                    continuation = next,
+                )
+                continuation = next
+                if (next == null) allPagesLoaded = true
+                pageCount++
+            }
+        } finally {
+            collectionLoadingMore = false
+            if (allPagesLoaded) {
+                openedCollection
+                    ?.takeIf { it.browseId == pending.browseId }
+                    ?.let { notePlaylistDownloadState(it) }
+            }
+        }
     }
 
     fun openAlbum(browseId: String) = openCollection(browseId)
@@ -1880,45 +1995,53 @@ internal fun BitChordDesktopApp(
     fun closePlaylistDialogs() {
         overlays.playlistDialog = false
         playlistTarget = null
+        playlistBatchTarget = emptyList()
+        pendingPlaylistAdd = null
+        pendingPlaylistLookupFailure = null
         overlays.rename = false
         overlays.delete = false
         playlistError = null
         playlistBusy = false
     }
 
-    /** Creates a playlist — on the account when there is one, otherwise here. */
+    /** Creates a playlist — on the account when every selected track belongs there. */
     fun createPlaylist(title: String, privacy: PlaylistPrivacy) {
         if (deferUntilLibraryRestored { createPlaylist(title, privacy) }) return
         val name = title.trim()
         if (name.isBlank()) return
-        val seed = playlistTarget
-        // A track from another source cannot go in an account playlist, so the playlist made to
-        // hold it is one kept here.
-        if (!DesktopYouTubeAuth.isSignedIn || (seed != null && !DesktopSearchClient.isVideoId(seed.videoId))) {
-            playlists = playlists + DesktopPlaylist(title = name, songs = listOfNotNull(seed))
+        val seedSongs = playlistBatchTarget.ifEmpty { listOfNotNull(playlistTarget) }
+        val firstSeed = seedSongs.firstOrNull()
+        val canUseAccount = DesktopYouTubeAuth.isSignedIn &&
+            seedSongs.all { DesktopSearchClient.isVideoId(it.videoId) }
+
+        // A local/Spotify-only track cannot be inserted into a YouTube playlist. Keep the
+        // selected Song objects intact in a local playlist instead of discarding metadata.
+        if (!canUseAccount) {
+            playlists = playlists + DesktopPlaylist(title = name, songs = seedSongs)
             persistence.savePlaylists(playlists)
             closePlaylistDialogs()
+            DesktopSongSelection.clear()
             return
         }
         playlistBusy = true
         playlistError = null
         scope.launch {
-            DesktopSearchClient.createPlaylist(name, privacy, listOfNotNull(seed?.videoId))
+            DesktopSearchClient.createPlaylist(name, privacy, seedSongs.map(Song::videoId))
                 .onSuccess { playlistId ->
                     closePlaylistDialogs()
+                    DesktopSongSelection.clear()
                     editPlaylistShelf { items ->
                         val card = ShelfItem(
                             title = name,
-                            // Only what this request itself establishes: an unseeded playlist gets
-                            // a card of just its name rather than a guess at what the feed will
-                            // call it.
-                            subtitle = if (seed != null) "1 song" else "",
-                            thumbnailUrl = seed?.thumbnailUrl,
+                            subtitle = when (seedSongs.size) {
+                                0 -> ""
+                                1 -> "1 song"
+                                else -> "${seedSongs.size} songs"
+                            },
+                            thumbnailUrl = firstSeed?.thumbnailUrl,
                             videoId = null,
                             browseId = "VL$playlistId",
                         )
-                        // Leads the shelf because it is the newest, which is the order the feed
-                        // itself comes in.
                         listOf(card) + items.filterNot { it.browseId == card.browseId }
                     }
                     libraryStale = true
@@ -1943,28 +2066,790 @@ internal fun BitChordDesktopApp(
         )
     }
 
-    fun addToPlaylist(playlist: DesktopPlaylist) {
-        val song = playlistTarget ?: return
-        playlists = playlists.map { current ->
-            if (current.id == playlist.id) current.copy(songs = (current.songs + song).distinctBy(Song::videoId)) else current
+    fun addToPlaylist(
+        playlist: DesktopPlaylist,
+        duplicateChoice: DesktopPlaylistDuplicateChoice? = null,
+        selectedOverride: List<Song>? = null,
+    ) {
+        val selected = selectedOverride ?: playlistBatchTarget.ifEmpty { listOfNotNull(playlistTarget) }
+        if (selected.isEmpty()) return
+        val current = playlists.firstOrNull { it.id == playlist.id }
+        if (current == null) {
+            playlistError = "This local playlist no longer exists."
+            return
+        }
+        val existingVideoIds = current.songs.mapTo(HashSet(), Song::videoId)
+        val duplicates = findAlreadyPresentPlaylistVideoIds(selected, existingVideoIds)
+        if (duplicates.isNotEmpty() && duplicateChoice == null) {
+            pendingPlaylistAdd = DesktopPendingPlaylistAdd(
+                localPlaylistId = current.id,
+                playlistTitle = current.title,
+                selectedSongs = selected,
+                alreadyPresentVideoIds = duplicates,
+            )
+            return
+        }
+        val toAdd = songsForPlaylistAdd(
+            selected,
+            existingVideoIds,
+            duplicateChoice ?: DesktopPlaylistDuplicateChoice.ADD_ALL,
+        )
+        if (toAdd.isEmpty()) {
+            closePlaylistDialogs()
+            DesktopPlayerHost.showMessage("All selected tracks are already in “${current.title}”.")
+            return
+        }
+        playlists = playlists.map { item ->
+            if (item.id == current.id) item.copy(songs = item.songs + toAdd) else item
         }
         persistence.savePlaylists(playlists)
-        playlistTarget = null
+        closePlaylistDialogs()
+        DesktopSongSelection.clear()
+        DesktopPlayerHost.showMessage(
+            if (toAdd.size == 1) "Added “${toAdd.first().title}” to “${current.title}”."
+            else "Added ${toAdd.size} tracks to “${current.title}”.",
+        )
     }
 
-    fun addToAccountPlaylist(playlist: UserPlaylist) {
-        val song = playlistTarget ?: return
+    /**
+     * Adds to an account playlist and records the exact newly-created set-video IDs.
+     * The before/after snapshots must agree apart from the additions; otherwise history is
+     * skipped rather than attributing another device's concurrent edits to this action.
+     */
+    suspend fun addToAccountPlaylistWithHistory(
+        playlistId: String,
+        playlistTitle: String,
+        selectedSongs: List<Song>,
+        recordHistory: Boolean = true,
+        requireVerifiedAdd: Boolean = false,
+        preloadedBeforeEntries: List<Song>? = null,
+    ): Result<Unit> {
+        val validSongs = selectedSongs.filter { DesktopSearchClient.isVideoId(it.videoId) }
+        if (validSongs.isEmpty() || (requireVerifiedAdd && validSongs.size != selectedSongs.size)) {
+            return Result.failure(IllegalArgumentException("Every moved track must be a YouTube Music track."))
+        }
+        val browseId = "VL$playlistId"
+        val beforeResult = preloadedBeforeEntries?.let { Result.success(it) }
+            ?: DesktopSearchClient.playlistEntries(browseId)
+        if (requireVerifiedAdd && beforeResult.isFailure) {
+            return Result.failure(beforeResult.exceptionOrNull() ?: IllegalStateException("Could not verify the destination playlist before adding tracks."))
+        }
+        val before = beforeResult.getOrNull()
+        val addedResult = DesktopSearchClient.addToPlaylistEntries(
+            playlistId,
+            validSongs.map(Song::videoId),
+        )
+        if (addedResult.isFailure) {
+            return Result.failure(addedResult.exceptionOrNull() ?: IllegalStateException("Could not add tracks to the playlist."))
+        }
+
+        val addedPairs = addedResult.getOrThrow()
+        val after = DesktopSearchClient.playlistEntries(browseId).getOrNull()
+        if (after == null) {
+            DesktopTrackLog.log("playlist history: add succeeded for $playlistId but the updated listing could not be read")
+            return if (requireVerifiedAdd) {
+                Result.failure(IllegalStateException("The destination may have changed, but BitChord could not confirm the added tracks. The source playlist was left untouched; refresh the destination to check."))
+            } else Result.success(Unit)
+        }
+
+        if (before == null) {
+            DesktopTrackLog.log("playlist history: add succeeded for $playlistId but the previous listing could not be read; skipped its undo record")
+        } else {
+            val beforeIds = before.mapNotNull { it.setVideoId?.takeIf(String::isNotBlank) }
+            val afterIds = after.mapNotNull { it.setVideoId?.takeIf(String::isNotBlank) }
+            val addedIds = addedPairs.map { it.second }
+            val addedIdSet = addedIds.toSet()
+            val afterByEntryId = after.associateBy { it.setVideoId }
+            val addedSongs = addedPairs.mapNotNull { (videoId, entryId) ->
+                afterByEntryId[entryId]?.takeIf { it.videoId == videoId }
+            }
+            val responseMatchesRequest = addedPairs.size == validSongs.size &&
+                addedIds.all(String::isNotBlank) &&
+                addedIdSet.size == addedIds.size &&
+                addedPairs.groupingBy { it.first }.eachCount() ==
+                    validSongs.groupingBy(Song::videoId).eachCount()
+            val snapshotsMatch = beforeIds.size == before.size &&
+                beforeIds.size == beforeIds.distinct().size &&
+                afterIds.size == after.size &&
+                afterIds.size == afterIds.distinct().size &&
+                afterIds.filterNot { it in addedIdSet } == beforeIds &&
+                addedSongs.size == addedPairs.size
+
+            if (requireVerifiedAdd && (!responseMatchesRequest || !snapshotsMatch)) {
+                return Result.failure(IllegalStateException("The destination playlist changed while tracks were being added. BitChord left the source untouched; check the destination before retrying."))
+            }
+            if (recordHistory && responseMatchesRequest && snapshotsMatch) {
+                DesktopPlaylistHistory.recordAdded(
+                    playlistId = playlistId,
+                    playlistTitle = playlistTitle,
+                    tracks = addedSongs.map { song ->
+                        DesktopPlaylistHistoryTrack(
+                            entryId = song.setVideoId.orEmpty(),
+                            videoId = song.videoId,
+                            title = song.title,
+                            artist = song.artist,
+                        )
+                    },
+                    beforeOrder = beforeIds,
+                    afterOrder = afterIds,
+                ).onFailure { failure ->
+                    DesktopTrackLog.log("playlist history: could not record add to $playlistId: ${failure.message}")
+                }
+            } else if (recordHistory) {
+                DesktopTrackLog.log("playlist history: skipped add record for $playlistId because entry IDs or the playlist snapshot did not match")
+            }
+        }
+
+        if (openedCollection?.browseId == browseId) {
+            openedCollection = openedCollection?.copy(songs = after, continuation = null)
+        }
+        return Result.success(Unit)
+    }
+
+    fun addToAccountPlaylist(
+        playlist: UserPlaylist,
+        duplicateChoice: DesktopPlaylistDuplicateChoice? = null,
+        selectedOverride: List<Song>? = null,
+        preloadedBeforeEntries: List<Song>? = null,
+    ) {
+        val selected = selectedOverride ?: playlistBatchTarget.ifEmpty { listOfNotNull(playlistTarget) }
+        if (selected.isEmpty()) return
+        val videoIds = selected.map(Song::videoId).filter(DesktopSearchClient::isVideoId)
+        if (videoIds.isEmpty() || videoIds.size != selected.size) {
+            playlistBusy = false
+            DesktopPlayerHost.showMessage("These tracks cannot all be added to a YouTube Music playlist.")
+            return
+        }
         playlistBusy = true
         playlistError = null
+        pendingPlaylistLookupFailure = null
         scope.launch {
-            DesktopSearchClient.addToPlaylist(playlist.playlistId, listOf(song.videoId))
-                .onSuccess { closePlaylistDialogs() }
-                .onFailure {
-                    DesktopTrackLog.log("playlist: could not add ${song.videoId}: ${it.message}")
-                    playlistBusy = false
-                    playlistError = it.message ?: "Could not add to ${playlist.title}"
-                }
+            val membership = if (preloadedBeforeEntries != null) {
+                Result.success(playlistMembershipForAdd(selected, preloadedBeforeEntries))
+            } else {
+                lookupPlaylistMembershipForAdd(
+                    browseId = playlist.browseId,
+                    selectedSongs = selected,
+                    fetchEntries = DesktopSearchClient::playlistEntries,
+                )
+            }
+            val snapshot = membership.getOrElse { failure ->
+                playlistBusy = false
+                pendingPlaylistLookupFailure = DesktopPendingPlaylistLookupFailure(
+                    accountPlaylist = playlist,
+                    selectedSongs = selected,
+                    reason = failure.message ?: "Could not verify this playlist.",
+                )
+                return@launch
+            }
+            val before = snapshot.entries
+            val existingVideoIds = snapshot.existingVideoIds
+            val duplicates = snapshot.alreadyPresentVideoIds
+            if (duplicates.isNotEmpty() && duplicateChoice == null) {
+                pendingPlaylistAdd = DesktopPendingPlaylistAdd(
+                    accountPlaylist = playlist,
+                    playlistTitle = playlist.title,
+                    selectedSongs = selected,
+                    alreadyPresentVideoIds = duplicates,
+                    beforeEntries = before,
+                )
+                playlistBusy = false
+                return@launch
+            }
+            val toAdd = songsForPlaylistAdd(
+                selected,
+                existingVideoIds,
+                duplicateChoice ?: DesktopPlaylistDuplicateChoice.ADD_ALL,
+            )
+            if (toAdd.isEmpty()) {
+                closePlaylistDialogs()
+                DesktopPlayerHost.showMessage("All selected tracks are already in “${playlist.title}”.")
+                return@launch
+            }
+            addToAccountPlaylistWithHistory(
+                playlist.playlistId,
+                playlist.title,
+                toAdd,
+                preloadedBeforeEntries = before,
+            ).onSuccess {
+                closePlaylistDialogs()
+                DesktopSongSelection.clear()
+                libraryStale = true
+                DesktopPlayerHost.showMessage(
+                    if (toAdd.size == 1) "Added “${toAdd.first().title}” to “${playlist.title}”."
+                    else "Added ${toAdd.size} tracks to “${playlist.title}”.",
+                )
+            }.onFailure { failure ->
+                DesktopTrackLog.log("playlist: could not add ${videoIds.size} selected tracks: ${failure.message}")
+                playlistBusy = false
+                DesktopPlayerHost.showMessage(failure.message ?: "Could not add to ${playlist.title}")
+            }
         }
+    }
+
+    /** Removes a drag source only after the destination has been confirmed. */
+    suspend fun removeDraggedSongsFromSource(
+        source: DesktopPlaylistDragSource,
+        recordHistory: Boolean = true,
+    ): Result<DesktopPlaylistMoveEndpointSnapshot> = runCatching {
+        when (source.kind) {
+            DesktopPlaylistDragSourceKind.LOCAL -> {
+                val beforePlaylist = playlists.firstOrNull { it.id == source.playlistId }
+                    ?: error("The local source playlist no longer exists.")
+                val updated = removeLocalPlaylistDragEntries(playlists, source)
+                    ?: error("The local source playlist changed while the tracks were being moved. Its tracks were kept.")
+                val afterPlaylist = updated.firstOrNull { it.id == source.playlistId }
+                    ?: error("The local source playlist could not be reloaded after saving.")
+                persistence.savePlaylists(updated)
+                playlists = updated
+                openedCollection?.takeIf { it.browseId == source.playlistId }?.let { open ->
+                    openedCollection = open.copy(songs = afterPlaylist.songs, continuation = null)
+                }
+                DesktopPlaylistMoveEndpointSnapshot(
+                    kind = DesktopPlaylistHistoryEndpointKind.LOCAL,
+                    playlistId = source.playlistId,
+                    playlistTitle = source.playlistTitle,
+                    tracks = source.entries.map { entry ->
+                        val index = entry.localIndex ?: error("The local source entry is incomplete.")
+                        DesktopPlaylistHistoryTrack(
+                            entryId = "local-$index",
+                            videoId = entry.song.videoId,
+                            title = entry.song.title,
+                            artist = entry.song.artist,
+                        )
+                    },
+                    beforeLocalSnapshot = persistence.encodePlaylistSnapshot(beforePlaylist),
+                    afterLocalSnapshot = persistence.encodePlaylistSnapshot(afterPlaylist),
+                )
+            }
+            DesktopPlaylistDragSourceKind.ACCOUNT -> {
+                val sourceBrowseId = "VL$" + source.playlistId
+                val before = DesktopSearchClient.playlistEntries(sourceBrowseId).getOrThrow()
+                val entries = resolveAccountPlaylistMoveEntries(source, before)
+                    ?: error("The account source playlist changed. BitChord kept its tracks and did not remove anything.")
+                val beforeOrder = before.map { song ->
+                    song.setVideoId?.takeIf(String::isNotBlank)
+                        ?: error("The source playlist no longer has stable entry IDs. No tracks were removed.")
+                }
+                check(beforeOrder.size == beforeOrder.distinct().size) {
+                    "The source playlist has duplicate entry IDs. No tracks were removed."
+                }
+                val removedIds = entries.mapTo(HashSet()) { it.first }
+                val historyTracks = source.entries.map { entry ->
+                    DesktopPlaylistHistoryTrack(
+                        entryId = entry.accountEntryId.orEmpty(),
+                        videoId = entry.song.videoId,
+                        title = entry.song.title,
+                        artist = entry.song.artist,
+                    )
+                }
+                DesktopSearchClient.removeFromPlaylist(source.playlistId, entries).getOrThrow()
+                val after = DesktopSearchClient.playlistEntries(sourceBrowseId).getOrThrow()
+                check(after.none { it.setVideoId in removedIds }) {
+                    "The destination was updated, but the source tracks are still present. Check both playlists."
+                }
+                val afterOrder = after.map { song ->
+                    song.setVideoId?.takeIf(String::isNotBlank)
+                        ?: error("The source changed after removal; its final state could not be verified.")
+                }
+                if (afterOrder == beforeOrder.filterNot { it in removedIds } && recordHistory) {
+                    DesktopPlaylistHistory.recordRemoved(
+                        playlistId = source.playlistId,
+                        playlistTitle = source.playlistTitle,
+                        tracks = historyTracks,
+                        beforeOrder = beforeOrder,
+                        afterOrder = afterOrder,
+                    ).onFailure { failure ->
+                        DesktopTrackLog.log("playlist history: could not record moved source tracks: ${failure.message}")
+                    }
+                } else if (afterOrder != beforeOrder.filterNot { it in removedIds }) {
+                    DesktopTrackLog.log("playlist history: source tracks were removed, but the remaining order changed concurrently; skipped the move's removal history record")
+                }
+                openedCollection?.takeIf { it.browseId == sourceBrowseId }?.let { open ->
+                    openedCollection = open.copy(songs = after, continuation = null)
+                }
+                libraryStale = true
+                DesktopPlaylistMoveEndpointSnapshot(
+                    kind = DesktopPlaylistHistoryEndpointKind.ACCOUNT,
+                    playlistId = source.playlistId,
+                    playlistTitle = source.playlistTitle,
+                    beforeOrder = beforeOrder,
+                    afterOrder = afterOrder,
+                    tracks = historyTracks,
+                )
+            }
+        }
+    }
+
+    /** Adds to an account playlist and captures the destination entries for a single MOVE undo. */
+    suspend fun addToAccountPlaylistForMove(
+        playlistId: String,
+        playlistTitle: String,
+        selectedSongs: List<Song>,
+    ): Result<DesktopPlaylistMoveEndpointSnapshot> = runCatching {
+        val videoIds = selectedSongs.map(Song::videoId)
+        check(videoIds.isNotEmpty() && videoIds.all(DesktopSearchClient::isVideoId)) {
+            "Every moved track must be a YouTube Music track."
+        }
+        val browseId = "VL$" + playlistId
+        val before = DesktopSearchClient.playlistEntries(browseId).getOrThrow()
+        val beforeOrder = before.map { song ->
+            song.setVideoId?.takeIf(String::isNotBlank)
+                ?: error("The destination playlist has no stable entry IDs. No tracks were added.")
+        }
+        check(beforeOrder.size == beforeOrder.distinct().size) {
+            "The destination playlist has duplicate entry IDs. No tracks were added."
+        }
+        val addedPairs = DesktopSearchClient.addToPlaylistEntries(playlistId, videoIds).getOrThrow()
+        val addedIds = addedPairs.map { it.second }
+        check(addedPairs.size == videoIds.size &&
+            addedIds.all(String::isNotBlank) &&
+            addedIds.size == addedIds.distinct().size &&
+            addedPairs.groupingBy { it.first }.eachCount() == videoIds.groupingBy { it }.eachCount()
+        ) {
+            "YouTube did not confirm every added playlist entry. The source playlist was left untouched; refresh the destination."
+        }
+        val after = DesktopSearchClient.playlistEntries(browseId).getOrThrow()
+        val afterOrder = after.map { song ->
+            song.setVideoId?.takeIf(String::isNotBlank)
+                ?: error("The destination changed after adding tracks. The source was left untouched; refresh the destination.")
+        }
+        val addedSet = addedIds.toSet()
+        check(afterOrder.size == afterOrder.distinct().size &&
+            afterOrder.filterNot { it in addedSet } == beforeOrder &&
+            addedSet.all { it in afterOrder }
+        ) {
+            "The destination playlist changed while tracks were being added. The source was left untouched; refresh the destination."
+        }
+        val afterById = after.associateBy { it.setVideoId }
+        val historyTracks = addedPairs.map { (videoId, entryId) ->
+            val song = afterById[entryId]?.takeIf { it.videoId == videoId }
+                ?: error("YouTube's new playlist entries could not be identified safely. The source was left untouched.")
+            DesktopPlaylistHistoryTrack(
+                entryId = entryId,
+                videoId = videoId,
+                title = song.title,
+                artist = song.artist,
+            )
+        }
+        openedCollection?.takeIf { it.browseId == browseId }?.let { open ->
+            openedCollection = open.copy(songs = after, continuation = null)
+        }
+        libraryStale = true
+        DesktopPlaylistMoveEndpointSnapshot(
+            kind = DesktopPlaylistHistoryEndpointKind.ACCOUNT,
+            playlistId = playlistId,
+            playlistTitle = playlistTitle,
+            beforeOrder = beforeOrder,
+            afterOrder = afterOrder,
+            tracks = historyTracks,
+        )
+    }
+
+    fun recordCompletedPlaylistMove(
+        source: DesktopPlaylistMoveEndpointSnapshot,
+        destination: DesktopPlaylistMoveEndpointSnapshot,
+        movedSongs: List<Song>,
+    ): Result<Unit> {
+        val move = DesktopPlaylistHistoryMove(
+            sourceKind = source.kind,
+            sourcePlaylistId = source.playlistId,
+            sourcePlaylistTitle = source.playlistTitle,
+            destinationKind = destination.kind,
+            destinationPlaylistId = destination.playlistId,
+            destinationPlaylistTitle = destination.playlistTitle,
+            sourceBeforeOrder = source.beforeOrder,
+            sourceAfterOrder = source.afterOrder,
+            sourceTracks = if (source.kind == DesktopPlaylistHistoryEndpointKind.ACCOUNT) source.tracks else emptyList(),
+            sourceBeforeSnapshot = source.beforeLocalSnapshot,
+            sourceAfterSnapshot = source.afterLocalSnapshot,
+            destinationBeforeOrder = destination.beforeOrder,
+            destinationAfterOrder = destination.afterOrder,
+            destinationTracks = if (destination.kind == DesktopPlaylistHistoryEndpointKind.ACCOUNT) destination.tracks else emptyList(),
+            destinationBeforeSnapshot = destination.beforeLocalSnapshot,
+            destinationAfterSnapshot = destination.afterLocalSnapshot,
+        )
+        val movedTrackSnapshots = source.tracks.ifEmpty {
+            movedSongs.mapIndexed { index, song ->
+                DesktopPlaylistHistoryTrack(
+                    entryId = "move-$index",
+                    videoId = song.videoId,
+                    title = song.title,
+                    artist = song.artist,
+                )
+            }
+        }
+        return DesktopPlaylistHistory.recordMove(move, movedTrackSnapshots)
+    }
+
+    /** A drag from an owned account playlist can be moved; other sources remain copy-only. */
+    fun addSongsToAccountPlaylist(playlist: ShelfItem, payload: DesktopSongDragPayload) {
+        val browseId = playlist.browseId ?: return
+        val destinationId = browseId.removePrefix("VL")
+        val droppedSongs = payload.songs
+        val source = payload.source
+        if (droppedSongs.isEmpty()) return
+        if (source?.kind == DesktopPlaylistDragSourceKind.ACCOUNT && source.playlistId == destinationId) {
+            DesktopPlayerHost.showMessage("Those tracks are already in ${playlist.title}")
+            return
+        }
+        val videoIds = droppedSongs.map(Song::videoId).filter(DesktopSearchClient::isVideoId)
+        if (videoIds.isEmpty()) {
+            DesktopPlayerHost.showMessage("Only YouTube Music tracks can be added to an account playlist")
+            return
+        }
+        if (deferUntilLibraryRestored { addSongsToAccountPlaylist(playlist, payload) }) return
+        val canMove = source != null && videoIds.size == droppedSongs.size
+        DesktopPlayerHost.showMessage(
+            if (canMove) "Moving ${videoIds.size} songs to ${playlist.title}…"
+            else "Adding ${videoIds.size} songs to ${playlist.title}…",
+        )
+        scope.launch {
+            if (!canMove || source == null) {
+                addToAccountPlaylistWithHistory(
+                    playlistId = destinationId,
+                    playlistTitle = playlist.title,
+                    selectedSongs = droppedSongs,
+                ).onSuccess {
+                    closePlaylistDialogs()
+                    DesktopSongSelection.clear()
+                    libraryStale = true
+                    DesktopPlayerHost.showMessage("Added ${videoIds.size} songs to ${playlist.title}")
+                }.onFailure { failure ->
+                    DesktopTrackLog.log("playlist: drag-add failed for $browseId: ${failure.message}")
+                    DesktopPlayerHost.showMessage(failure.message ?: "Could not add to ${playlist.title}")
+                }
+                return@launch
+            }
+
+            val destinationResult = addToAccountPlaylistForMove(destinationId, playlist.title, droppedSongs)
+            if (destinationResult.isFailure) {
+                val failure = destinationResult.exceptionOrNull()
+                DesktopTrackLog.log("playlist: move destination failed for $browseId: ${failure?.message}")
+                DesktopPlayerHost.showMessage(failure?.message ?: "Could not add to ${playlist.title}")
+                return@launch
+            }
+            val destinationSnapshot = destinationResult.getOrThrow()
+            val sourceResult = removeDraggedSongsFromSource(source, recordHistory = false)
+            if (sourceResult.isFailure) {
+                val failure = sourceResult.exceptionOrNull()
+                DesktopTrackLog.log("playlist move: destination updated but source removal failed: ${failure?.message}")
+                DesktopPlaylistHistory.recordAdded(
+                    playlistId = destinationSnapshot.playlistId,
+                    playlistTitle = destinationSnapshot.playlistTitle,
+                    tracks = destinationSnapshot.tracks,
+                    beforeOrder = destinationSnapshot.beforeOrder,
+                    afterOrder = destinationSnapshot.afterOrder,
+                )
+                DesktopPlayerHost.showMessage(
+                    "Added ${videoIds.size} songs to ${playlist.title}, but could not remove them from ${source.playlistTitle}. They remain in both playlists.",
+                )
+                return@launch
+            }
+            recordCompletedPlaylistMove(sourceResult.getOrThrow(), destinationSnapshot, droppedSongs)
+                .onFailure { failure ->
+                    DesktopTrackLog.log("playlist move: could not record the completed move: ${failure.message}")
+                }
+            DesktopSongSelection.clear()
+            DesktopPlayerHost.showMessage(
+                "Moved ${videoIds.size} songs from ${source.playlistTitle} to ${playlist.title}. Undo is available in either playlist.",
+            )
+        }
+    }
+
+    /** Local-to-local moves save both lists in one update; cross-boundary moves verify destination first. */
+    /** Moves tracks between local and remote playlists without writing two unrelated history rows. */
+    fun addSongsToLocalPlaylist(playlist: DesktopPlaylist, payload: DesktopSongDragPayload) {
+        val droppedSongs = payload.songs
+        val source = payload.source
+        if (droppedSongs.isEmpty()) return
+        if (source?.kind == DesktopPlaylistDragSourceKind.LOCAL && source.playlistId == playlist.id) {
+            DesktopPlayerHost.showMessage("Those tracks are already in ${playlist.title}")
+            return
+        }
+        if (deferUntilLibraryRestored { addSongsToLocalPlaylist(playlist, payload) }) return
+
+        if (source?.kind == DesktopPlaylistDragSourceKind.LOCAL) {
+            val beforeSource = playlists.firstOrNull { it.id == source.playlistId }
+            val beforeDestination = playlists.firstOrNull { it.id == playlist.id }
+            if (beforeSource == null || beforeDestination == null) {
+                DesktopPlayerHost.showMessage("The source or destination playlist no longer exists. Nothing was moved.")
+                return
+            }
+            val updated = moveLocalPlaylistDragEntries(playlists, source, playlist.id, droppedSongs)
+            if (updated == null) {
+                DesktopPlayerHost.showMessage("The source or destination playlist changed. Nothing was moved.")
+                return
+            }
+            val afterSource = updated.firstOrNull { it.id == source.playlistId } ?: return
+            val afterDestination = updated.firstOrNull { it.id == playlist.id } ?: return
+            runCatching { persistence.savePlaylists(updated) }
+                .onFailure { failure ->
+                    DesktopTrackLog.log("playlist move: local transaction failed: ${failure.message}")
+                    DesktopPlayerHost.showMessage("Could not save the playlist move: ${failure.message ?: "storage error"}")
+                }
+                .onSuccess {
+                    playlists = updated
+                    listOf(source.playlistId, playlist.id).forEach { id ->
+                        openedCollection?.takeIf { it.browseId == id }?.let { open ->
+                            val saved = updated.firstOrNull { it.id == id }?.songs.orEmpty()
+                            openedCollection = open.copy(songs = saved, continuation = null)
+                        }
+                    }
+                    val sourceSnapshot = DesktopPlaylistMoveEndpointSnapshot(
+                        kind = DesktopPlaylistHistoryEndpointKind.LOCAL,
+                        playlistId = source.playlistId,
+                        playlistTitle = beforeSource.title,
+                        tracks = source.entries.map { entry ->
+                            val index = entry.localIndex ?: error("The local source entry is incomplete.")
+                            DesktopPlaylistHistoryTrack(
+                                "local-$index",
+                                entry.song.videoId,
+                                entry.song.title,
+                                entry.song.artist,
+                            )
+                        },
+                        beforeLocalSnapshot = persistence.encodePlaylistSnapshot(beforeSource),
+                        afterLocalSnapshot = persistence.encodePlaylistSnapshot(afterSource),
+                    )
+                    val destinationSnapshot = DesktopPlaylistMoveEndpointSnapshot(
+                        kind = DesktopPlaylistHistoryEndpointKind.LOCAL,
+                        playlistId = playlist.id,
+                        playlistTitle = beforeDestination.title,
+                        beforeLocalSnapshot = persistence.encodePlaylistSnapshot(beforeDestination),
+                        afterLocalSnapshot = persistence.encodePlaylistSnapshot(afterDestination),
+                    )
+                    recordCompletedPlaylistMove(sourceSnapshot, destinationSnapshot, droppedSongs)
+                        .onFailure { failure ->
+                            DesktopTrackLog.log("playlist move: could not record local move: ${failure.message}")
+                        }
+                    DesktopPlayerHost.showMessage(
+                        "Moved ${droppedSongs.size} songs from ${source.playlistTitle} to ${playlist.title}. Undo is available in either playlist.",
+                    )
+                }
+            return
+        }
+
+        val currentDestination = playlists.firstOrNull { it.id == playlist.id }
+        if (currentDestination == null) {
+            DesktopPlayerHost.showMessage("The destination playlist no longer exists. Nothing was added.")
+            return
+        }
+        val updatedDestination = currentDestination.copy(songs = currentDestination.songs + droppedSongs)
+        val updatedPlaylists = playlists.map { current ->
+            if (current.id == playlist.id) updatedDestination else current
+        }
+        val saved = runCatching { persistence.savePlaylists(updatedPlaylists) }
+        if (saved.isFailure) {
+            DesktopPlayerHost.showMessage("Could not save tracks to ${playlist.title}: ${saved.exceptionOrNull()?.message ?: "storage error"}")
+            return
+        }
+        playlists = updatedPlaylists
+        openedCollection?.takeIf { it.browseId == playlist.id }?.let { open ->
+            openedCollection = open.copy(songs = updatedDestination.songs, continuation = null)
+        }
+
+        if (source?.kind == DesktopPlaylistDragSourceKind.ACCOUNT) {
+            val destinationSnapshot = DesktopPlaylistMoveEndpointSnapshot(
+                kind = DesktopPlaylistHistoryEndpointKind.LOCAL,
+                playlistId = playlist.id,
+                playlistTitle = playlist.title,
+                beforeLocalSnapshot = persistence.encodePlaylistSnapshot(currentDestination),
+                afterLocalSnapshot = persistence.encodePlaylistSnapshot(updatedDestination),
+            )
+            scope.launch {
+                val sourceResult = removeDraggedSongsFromSource(source, recordHistory = false)
+                if (sourceResult.isFailure) {
+                    val reason = sourceResult.exceptionOrNull()?.message ?: "the source could not be verified"
+                    DesktopTrackLog.log("playlist move: local destination saved but account source removal failed: $reason")
+                    DesktopPlayerHost.showMessage(
+                        "Added ${droppedSongs.size} songs to ${playlist.title}, but could not remove them from ${source.playlistTitle}. They remain in both playlists.",
+                    )
+                } else {
+                    recordCompletedPlaylistMove(sourceResult.getOrThrow(), destinationSnapshot, droppedSongs)
+                        .onFailure { failure ->
+                            DesktopTrackLog.log("playlist move: could not record account-to-local move: ${failure.message}")
+                        }
+                    DesktopPlayerHost.showMessage(
+                        "Moved ${droppedSongs.size} songs from ${source.playlistTitle} to ${playlist.title}. Undo is available in either playlist.",
+                    )
+                }
+            }
+        } else {
+            DesktopPlayerHost.showMessage("Added ${droppedSongs.size} songs to ${playlist.title}")
+        }
+    }
+
+    /** Restores both ends of a playlist move; safe to retry after partial network completion. */
+    suspend fun undoPlaylistMove(entry: DesktopPlaylistHistoryEntry): Result<Unit> = runCatching {
+        val move = entry.move ?: error("This move is missing its source and destination snapshots.")
+
+        fun decodeLocal(id: String, snapshot: String?, label: String): DesktopPlaylist {
+            val restored = persistence.decodePlaylistSnapshot(snapshot.orEmpty())
+                ?: error("The saved $label playlist snapshot could not be read.")
+            check(restored.id == id) { "The saved $label playlist snapshot belongs to another playlist." }
+            return restored
+        }
+
+        fun currentLocal(id: String, label: String): DesktopPlaylist =
+            playlists.firstOrNull { it.id == id } ?: error("The $label playlist no longer exists.")
+
+        val sourceLocalBefore = if (move.sourceKind == DesktopPlaylistHistoryEndpointKind.LOCAL) {
+            decodeLocal(move.sourcePlaylistId, move.sourceBeforeSnapshot, "source")
+        } else null
+        val sourceLocalAfter = if (move.sourceKind == DesktopPlaylistHistoryEndpointKind.LOCAL) {
+            decodeLocal(move.sourcePlaylistId, move.sourceAfterSnapshot, "source")
+        } else null
+        val destinationLocalBefore = if (move.destinationKind == DesktopPlaylistHistoryEndpointKind.LOCAL) {
+            decodeLocal(move.destinationPlaylistId, move.destinationBeforeSnapshot, "destination")
+        } else null
+        val destinationLocalAfter = if (move.destinationKind == DesktopPlaylistHistoryEndpointKind.LOCAL) {
+            decodeLocal(move.destinationPlaylistId, move.destinationAfterSnapshot, "destination")
+        } else null
+
+        val sourceLocalNeedsRestore = if (sourceLocalBefore != null && sourceLocalAfter != null) {
+            val current = persistence.encodePlaylistSnapshot(currentLocal(move.sourcePlaylistId, "source"))
+            when (current) {
+                persistence.encodePlaylistSnapshot(sourceLocalBefore) -> false
+                persistence.encodePlaylistSnapshot(sourceLocalAfter) -> true
+                else -> error("The source playlist changed after the move. Nothing was undone.")
+            }
+        } else false
+        val destinationLocalNeedsRestore = if (destinationLocalBefore != null && destinationLocalAfter != null) {
+            val current = persistence.encodePlaylistSnapshot(currentLocal(move.destinationPlaylistId, "destination"))
+            when (current) {
+                persistence.encodePlaylistSnapshot(destinationLocalBefore) -> false
+                persistence.encodePlaylistSnapshot(destinationLocalAfter) -> true
+                else -> error("The destination playlist changed after the move. Nothing was undone.")
+            }
+        } else false
+
+        // Preflight the account destination before restoring anything to the source.
+        var destinationRows: List<Song>? = null
+        var destinationRemovalPairs: List<Pair<String, String>> = emptyList()
+        if (move.destinationKind == DesktopPlaylistHistoryEndpointKind.ACCOUNT) {
+            destinationRows = DesktopSearchClient.playlistEntries("VL$" + move.destinationPlaylistId).getOrThrow()
+            destinationRemovalPairs = planAccountPlaylistMoveDestinationRemoval(
+                destinationBeforeOrder = move.destinationBeforeOrder,
+                destinationAfterOrder = move.destinationAfterOrder,
+                destinationTracks = move.destinationTracks,
+                currentSongs = destinationRows!!,
+            ) ?: error("The destination playlist changed outside BitChord. Nothing was undone.")
+        }
+
+        // Restore the account source first. Missing entries are appended, then moved back
+        // to their exact former positions. The plan can resume an interrupted partial add.
+        var sourceRows: List<Song>? = null
+        if (move.sourceKind == DesktopPlaylistHistoryEndpointKind.ACCOUNT) {
+            sourceRows = DesktopSearchClient.playlistEntries("VL$" + move.sourcePlaylistId).getOrThrow()
+            var plan = planAccountPlaylistMoveSourceRestore(
+                sourceBeforeOrder = move.sourceBeforeOrder,
+                sourceAfterOrder = move.sourceAfterOrder,
+                sourceTracks = move.sourceTracks,
+                currentSongs = sourceRows!!,
+            ) ?: error("The source playlist changed outside BitChord. Nothing was undone.")
+
+            if (plan.missingTracks.isNotEmpty()) {
+                val added = DesktopSearchClient.addToPlaylistEntries(
+                    move.sourcePlaylistId,
+                    plan.missingTracks.map(DesktopPlaylistHistoryTrack::videoId),
+                ).getOrThrow()
+                check(added.size == plan.missingTracks.size &&
+                    added.map { it.second }.all(String::isNotBlank) &&
+                    added.map { it.second }.distinct().size == added.size &&
+                    added.groupingBy { it.first }.eachCount() ==
+                        plan.missingTracks.groupingBy(DesktopPlaylistHistoryTrack::videoId).eachCount()
+                ) {
+                    "YouTube did not confirm all restored source tracks. The destination was left untouched; retry Undo to finish."
+                }
+                sourceRows = DesktopSearchClient.playlistEntries("VL$" + move.sourcePlaylistId).getOrThrow()
+                plan = planAccountPlaylistMoveSourceRestore(
+                    sourceBeforeOrder = move.sourceBeforeOrder,
+                    sourceAfterOrder = move.sourceAfterOrder,
+                    sourceTracks = move.sourceTracks,
+                    currentSongs = sourceRows!!,
+                ) ?: error("The restored source tracks could not be identified safely. The destination was left untouched; retry Undo.")
+                check(plan.missingTracks.isEmpty()) {
+                    "Some source tracks are still missing. The destination was left untouched; retry Undo to finish."
+                }
+            }
+
+            val targetOrder = plan.targetOrder
+                ?: error("The original source order could not be reconstructed safely.")
+            val currentOrder = sourceRows!!.map { it.setVideoId.orEmpty() }
+            if (currentOrder != targetOrder) {
+                DesktopSearchClient.reorderPlaylist(move.sourcePlaylistId, currentOrder, targetOrder).getOrThrow()
+                sourceRows = DesktopSearchClient.playlistEntries("VL$" + move.sourcePlaylistId).getOrThrow()
+                val confirmed = sourceRows!!.map { song ->
+                    song.setVideoId?.takeIf(String::isNotBlank)
+                        ?: error("The restored source playlist could not be verified.")
+                }
+                check(confirmed == targetOrder) {
+                    "BitChord could not confirm the restored source order. The destination was left untouched; retry Undo."
+                }
+            }
+        }
+
+        // A local source is restored before a remote destination is touched.
+        if (sourceLocalNeedsRestore && sourceLocalBefore != null) {
+            val updated = playlists.map { current ->
+                if (current.id == move.sourcePlaylistId) sourceLocalBefore else current
+            }
+            persistence.savePlaylists(updated)
+            playlists = updated
+        }
+
+        // Remove only the exact remaining destination entries created by this move.
+        if (move.destinationKind == DesktopPlaylistHistoryEndpointKind.ACCOUNT) {
+            if (destinationRemovalPairs.isNotEmpty()) {
+                DesktopSearchClient.removeFromPlaylist(move.destinationPlaylistId, destinationRemovalPairs).getOrThrow()
+                destinationRows = DesktopSearchClient.playlistEntries("VL$" + move.destinationPlaylistId).getOrThrow()
+            }
+            val confirmed = destinationRows!!.map { song ->
+                song.setVideoId?.takeIf(String::isNotBlank)
+                    ?: error("The restored destination playlist could not be verified.")
+            }
+            check(confirmed == move.destinationBeforeOrder) {
+                "BitChord could not confirm the destination rollback. Retry Undo to finish."
+            }
+        }
+
+        // A local destination is changed only after the source has been restored.
+        if (destinationLocalNeedsRestore && destinationLocalBefore != null) {
+            val updated = playlists.map { current ->
+                if (current.id == move.destinationPlaylistId) destinationLocalBefore else current
+            }
+            persistence.savePlaylists(updated)
+            playlists = updated
+        }
+
+        sourceRows?.let { rows ->
+            openedCollection?.takeIf { it.browseId == "VL$" + move.sourcePlaylistId }?.let { open ->
+                openedCollection = open.copy(songs = rows, continuation = null)
+            }
+        }
+        destinationRows?.let { rows ->
+            openedCollection?.takeIf { it.browseId == "VL$" + move.destinationPlaylistId }?.let { open ->
+                openedCollection = open.copy(songs = rows, continuation = null)
+            }
+        }
+        if (move.sourceKind == DesktopPlaylistHistoryEndpointKind.LOCAL) {
+            openedCollection?.takeIf { it.browseId == move.sourcePlaylistId }?.let { open ->
+                openedCollection = open.copy(
+                    songs = playlists.firstOrNull { it.id == move.sourcePlaylistId }?.songs.orEmpty(),
+                    continuation = null,
+                )
+            }
+        }
+        if (move.destinationKind == DesktopPlaylistHistoryEndpointKind.LOCAL) {
+            openedCollection?.takeIf { it.browseId == move.destinationPlaylistId }?.let { open ->
+                openedCollection = open.copy(
+                    songs = playlists.firstOrNull { it.id == move.destinationPlaylistId }?.songs.orEmpty(),
+                    continuation = null,
+                )
+            }
+        }
+        libraryStale = true
     }
 
     playbackEngine = playbackService.engine
@@ -2393,10 +3278,26 @@ internal fun BitChordDesktopApp(
         }
     }
     fun playerSongWithLinks(song: Song): Song = song.withDesktopPlayerMetadata(trackLinks)
-    // Keyed on the same things, plus the rate: Discord counts the bar down on
-    // its own clock, so only a change to what it was told is worth another push.
-    LaunchedEffect(playback.song?.videoId, playback.isPlaying, playback.durationMs, playbackSpeed) {
-        DesktopDiscordRpc.onPlaybackStateChanged(playbackEngine.state.value, playbackSpeed)
+    val discordRpcEnabled by DesktopDiscordRpc.enabled.collectAsState()
+    // Re-publish when the setting is enabled and periodically while a track plays.
+    // This sends the current track immediately after toggling on, retries transient failures,
+    // and lets DesktopDiscordRpc notice a dead local socket and reconnect when Discord returns.
+    LaunchedEffect(
+        playback.song?.videoId,
+        playback.isPlaying,
+        playback.durationMs,
+        playbackSpeed,
+        discordRpcEnabled,
+    ) {
+        if (!playback.isPlaying || !discordRpcEnabled) {
+            DesktopDiscordRpc.onPlaybackStateChanged(playbackEngine.state.value, playbackSpeed)
+            return@LaunchedEffect
+        }
+        while (currentCoroutineContext().isActive) {
+            DesktopDiscordRpc.refreshLocalClient()
+            DesktopDiscordRpc.onPlaybackStateChanged(playbackEngine.state.value, playbackSpeed)
+            delay(5_000L)
+        }
     }
     // The account's own history on YouTube Music, which is what the home feed is built out of.
     DisposableEffect(playback.song?.videoId) {
@@ -2461,11 +3362,34 @@ internal fun BitChordDesktopApp(
         if (openedArtist == target && artistState is UiState.Success) return
         openedCollection = null
         openedBrowse = null
+        openedLocalShelf = null
         overlays.replay = false
         overlays.settingsPage = null
         openedArtist = target
         artistState = UiState.Loading
         artistReloads++
+        DesktopImageLoader.trimMemory()
+    }
+
+    /** Opens a public YouTube channel page from a playlist's verified creator identity. */
+    fun openPlaylistAuthor(browseId: String, name: String, avatarUrl: String?) {
+        if (browseId.isBlank()) return
+        openedArtist = null
+        openedCollection = null
+        openedLocalShelf = null
+        selectedMoodGenre = null
+        libraryShowAll = null
+        overlays.replay = false
+        overlays.settingsPage = null
+        openedBrowse = DesktopBrowseTarget(
+            browseId = browseId,
+            title = name,
+            params = null,
+            profileAvatarUrl = avatarUrl,
+            isProfile = true,
+        )
+        browseState = UiState.Loading
+        browseReloads++
         DesktopImageLoader.trimMemory()
     }
 
@@ -2523,10 +3447,12 @@ internal fun BitChordDesktopApp(
 
     /** The "…" a song row hangs off, built the same way on every page that offers one. */
     @Composable
-    fun songMenu(song: Song) = DesktopSongMenuAnchor(
+    fun songMenu(song: Song, onRemoveFromPlaylist: (() -> Unit)? = null) = DesktopSongMenuAnchor(
         song = song,
         liked = song.videoId in likedIds,
-        actions = songActionsFor(song),
+        actions = songActionsFor(song).copy(
+            onRemoveFromPlaylist = onRemoveFromPlaylist?.let { remove -> { _: Song -> remove() } },
+        ),
         onToggleLike = { toggleLike(song) },
         onRevertToOriginal = null,
         onUpgradeQuality = null,
@@ -2583,6 +3509,7 @@ internal fun BitChordDesktopApp(
     fun openBrowseShelf(browseId: String, title: String, params: String? = null) {
         openedArtist = null
         openedCollection = null
+        openedLocalShelf = null
         selectedMoodGenre = null
         libraryShowAll = null
         overlays.replay = false
@@ -2593,7 +3520,24 @@ internal fun BitChordDesktopApp(
     }
 
     fun openShelfDestination(shelf: HomeShelf) {
-        val browseId = shelf.moreBrowseId ?: return
+        val browseId = shelf.moreBrowseId
+        if (browseId == null) {
+            if (shelf.items.isEmpty()) return
+            // Use the feed's actual items when it has no server-provided destination.
+            // This keeps the heading useful without fabricating an Innertube browse id.
+            openedArtist = null
+            openedCollection = null
+            openedBrowse = null
+            selectedMoodGenre = null
+            libraryShowAll = null
+            overlays.replay = false
+            overlays.settingsPage = null
+            openedLocalShelf = shelf
+            browseState = UiState.Success(listOf(shelf))
+            browseReloads++
+            return
+        }
+        openedLocalShelf = null
         val fallback = BrowseItem(
             browseId = browseId,
             title = shelf.title,
@@ -2634,7 +3578,14 @@ internal fun BitChordDesktopApp(
         }
     }
 
-    fun openMenu(song: Song) = pageMenu(song)
+    fun openMenu(song: Song) {
+        if (DesktopSongSelection.isSelected(song)) {
+            selectionContextMenuOpen = true
+        } else {
+            selectionContextMenuOpen = false
+            pageMenu(song)
+        }
+    }
 
     /** What the phone records for a search hit: the thing picked, not the words typed to find it. */
     fun recordSongSearch(song: Song) = DesktopSearchHistory.record(
@@ -2693,11 +3644,12 @@ internal fun BitChordDesktopApp(
         searchJob = scope.launch {
             try {
                 restoreAccount.await()
-                val result = DesktopMusicSources.search(request.query, request.filter)
+                val result = DesktopSearchClient.searchPage(request.query, request.filter)
                 currentCoroutineContext().ensureActive()
                 result.fold(
-                    onSuccess = { rows ->
-                        if (searchSession.complete(request, rows)) {
+                    onSuccess = { page ->
+                        val rows = page.rows
+                        if (searchSession.complete(request, rows, page.continuation)) {
                             if (typedHit == null) rows.firstNotNullOfOrNull { row ->
                                 when (row) {
                                     is SearchResult.TopTrack -> row.song
@@ -2713,6 +3665,36 @@ internal fun BitChordDesktopApp(
                 throw cancelled
             } catch (failure: Exception) {
                 searchSession.fail(request, failure.message ?: "Search failed")
+            }
+        }
+    }
+
+    /** Loads the continuation for the committed Search query; failed pages require an explicit retry. */
+    fun loadMoreSearch(retry: Boolean = false) {
+        val request = searchSession.beginMore(retry) ?: return
+        searchJob?.cancel()
+        searchJob = scope.launch {
+            try {
+                restoreAccount.await()
+                val result = DesktopSearchClient.searchContinuation(request.token, request.filter)
+                currentCoroutineContext().ensureActive()
+                result.fold(
+                    onSuccess = { page ->
+                        searchSession.completeMore(
+                            request = request,
+                            results = page.rows,
+                            nextContinuation = page.continuation,
+                            identity = ::desktopSearchResultIdentity,
+                        )
+                    },
+                    onFailure = { failure ->
+                        searchSession.failMore(request, failure.message ?: "Could not load more results")
+                    },
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                searchSession.failMore(request, failure.message ?: "Could not load more results")
             }
         }
     }
@@ -2826,6 +3808,7 @@ internal fun BitChordDesktopApp(
         openedArtist = null
         openedCollection = null
         openedBrowse = null
+        openedLocalShelf = null
         overlays.replay = false
         overlays.settingsPage = null
         selectedMoodGenre = null
@@ -3292,9 +4275,10 @@ internal fun BitChordDesktopApp(
             newState = UiState.Error("YouTube Music is disabled")
             return
         }
+        val requestedReload = newReloads
         newState = UiState.Loading
-        // Explore is the country-aware New page feed: its Trending shelf links to
-        // YouTube Music's own regional chart playlist instead of a guessed playlist.
+        // Publish the country-aware Explore feed as soon as it arrives. Followed
+        // artists are optional enrichment and must not hold the page open.
         DesktopSearchClient.homeSupplement("FEmusic_explore").fold(
             onSuccess = { feed ->
                 val shelves = feed.filter { shelf ->
@@ -3302,8 +4286,20 @@ internal fun BitChordDesktopApp(
                         !shelf.title.contains("episode", ignoreCase = true) &&
                         !shelf.title.contains("podcast", ignoreCase = true)
                 }
-                newState = if (shelves.isNotEmpty()) UiState.Success(shelves)
-                else UiState.Error("Nothing new to show right now")
+                newState = UiState.Success(shelves)
+
+                // Start the optional request only after Explore has been published.
+                // Ignore stale results when the user navigates or reloads New.
+                val followed = DesktopSearchClient.followedArtistsForNew().getOrNull()
+                if (followed != null && destination == DesktopDestination.NEW &&
+                    newReloads == requestedReload
+                ) {
+                    val current = (newState as? UiState.Success)?.data
+                    if (current != null) {
+                        val enriched = DesktopSearchClient.appendFollowedArtistsShelf(current, followed)
+                        if (enriched != current) newState = UiState.Success(enriched)
+                    }
+                }
             },
             onFailure = { failure ->
                 newState = UiState.Error(failure.message ?: "Could not load new music")
@@ -3404,44 +4400,80 @@ internal fun BitChordDesktopApp(
                 .onSuccess { (songs, next) ->
                     val current = openedCollection
                     if (current != null && current.browseId == collection.browseId) {
-                        openedCollection = current.copy(
-                            songs = (current.songs + songs).distinctBy(Song::videoId),
+                        val updated = current.copy(
+                            songs = (current.songs + songs).distinctBy { it.setVideoId ?: it.videoId },
                             continuation = next,
                         )
+                        openedCollection = updated
+                        if (next == null) notePlaylistDownloadState(updated)
                     }
                 }
                 .onFailure {
-                    DesktopTrackLog.log("collection: no more rows for ${collection.browseId}: ${it.message}")
-                    val current = openedCollection
-                    if (current != null && current.browseId == collection.browseId) {
-                        // Dropped rather than retried on scroll for ever: the trailing row is what
-                        // asks, and leaving the token in place would have it ask again on every
-                        // frame.
-                        openedCollection = current.copy(continuation = null)
-                    }
+                    // Leave the token available. The collection footer offers an explicit retry
+                    // after this attempt finishes.
+                    DesktopTrackLog.log("collection: could not load the next page for ${collection.browseId}: ${it.message}")
                 }
             collectionLoadingMore = false
         }
     }
 
+    /** Changes the playlist's server-side order, then reloads the collection from YouTube Music. */
+    fun setOpenPlaylistVideoOrder(order: PlaylistVideoOrder) {
+        val collection = openedCollection ?: return
+        if (collection.type != BrowseType.PLAYLIST || collection.owned != true) return
+        scope.launch {
+            DesktopSearchClient.setPlaylistVideoOrder(collection.playlistId, order)
+                .onSuccess {
+                    val current = openedCollection
+                    if (current?.browseId == collection.browseId) {
+                        playlistServerSortModes = playlistServerSortModes + (collection.browseId to order)
+                        collectionLoadingMore = false
+                        openedCollection = current.copy(
+                            songs = emptyList(),
+                            continuation = null,
+                            loading = true,
+                        )
+                        collectionReloads++
+                    }
+                }
+                .onFailure { failure ->
+                    DesktopTrackLog.log(
+                        "playlist: could not change sort order for ${collection.browseId}: ${failure.message}",
+                    )
+                    DesktopPlayerHost.showMessage(failure.message ?: "Could not change playlist order")
+                }
+        }
+    }
+
+    fun updateOpenPlaylistTitle(browseId: String, title: String) {
+        openedCollection = openedCollection
+            ?.takeIf { it.browseId == browseId }
+            ?.copy(title = title)
+            ?: openedCollection
+        editPlaylistShelf { items ->
+            items.map { if (it.browseId == browseId) it.copy(title = title) else it }
+        }
+        libraryStale = true
+    }
+
     fun renameOpenPlaylist(title: String) {
         val collection = openedCollection ?: return
+        val previousTitle = collection.title
         playlistBusy = true
         playlistError = null
         scope.launch {
             DesktopSearchClient.renamePlaylist(collection.playlistId, title)
                 .onSuccess {
-                    // Renamed in place as well as re-fetched: the page that ordered it is still on
-                    // screen showing the old name, and the library reload behind it takes a moment.
-                    openedCollection = openedCollection
-                        ?.takeIf { it.browseId == collection.browseId }
-                        ?.copy(title = title)
-                        ?: openedCollection
-                    editPlaylistShelf { items ->
-                        items.map { if (it.browseId == collection.browseId) it.copy(title = title) else it }
+                    DesktopPlaylistHistory.recordRename(
+                        playlistId = collection.playlistId,
+                        playlistTitle = title,
+                        beforeTitle = previousTitle,
+                        afterTitle = title,
+                    ).onFailure { failure ->
+                        DesktopTrackLog.log("playlist history: could not record rename: ${failure.message}")
                     }
+                    updateOpenPlaylistTitle(collection.browseId, title)
                     closePlaylistDialogs()
-                    libraryStale = true
                 }
                 .onFailure {
                     playlistBusy = false
@@ -3470,26 +4502,72 @@ internal fun BitChordDesktopApp(
         }
     }
 
-    /** Takes one row back out of the playlist it is being read in. */
-    fun removeFromOpenPlaylist(song: Song) {
+    /** Removes exact playlist entries and records the snapshots needed for a safe undo. */
+    fun removeSongsFromOpenPlaylist(selected: List<Song>) {
         val collection = openedCollection ?: return
-        val setVideoId = song.setVideoId ?: return
+        val entries = selected.mapNotNull { song ->
+            song.setVideoId?.takeIf(String::isNotBlank)?.let { it to song.videoId }
+        }.distinctBy { it.first }
+        if (entries.isEmpty()) return
+
+        val beforeSongs = collection.songs
+        val beforeOrder = beforeSongs.mapNotNull { it.setVideoId?.takeIf(String::isNotBlank) }
+        val removedIds = entries.mapTo(HashSet()) { it.first }
+        val removedSongs = beforeSongs.filter { it.setVideoId in removedIds }
+        val canRecord = beforeOrder.size == beforeSongs.size &&
+            beforeOrder.size == beforeOrder.distinct().size &&
+            removedSongs.size == entries.size
+
         scope.launch {
-            DesktopSearchClient.removeFromPlaylist(
-                collection.playlistId,
-                listOf(setVideoId to song.videoId),
-            ).onSuccess {
+            DesktopSearchClient.removeFromPlaylist(collection.playlistId, entries).onSuccess {
+                val afterSongs = DesktopSearchClient.playlistEntries(collection.browseId).getOrNull()
+                if (canRecord && afterSongs != null) {
+                    val afterOrder = afterSongs.mapNotNull { it.setVideoId?.takeIf(String::isNotBlank) }
+                    val expectedAfterOrder = beforeOrder.filterNot { it in removedIds }
+                    if (afterOrder.size == afterSongs.size && afterOrder == expectedAfterOrder) {
+                        DesktopPlaylistHistory.recordRemoved(
+                            playlistId = collection.playlistId,
+                            playlistTitle = collection.title,
+                            tracks = removedSongs.map { song ->
+                                DesktopPlaylistHistoryTrack(
+                                    entryId = song.setVideoId.orEmpty(),
+                                    videoId = song.videoId,
+                                    title = song.title,
+                                    artist = song.artist,
+                                )
+                            },
+                            beforeOrder = beforeOrder,
+                            afterOrder = afterOrder,
+                        ).onFailure { failure ->
+                            DesktopTrackLog.log("playlist history: could not record removal from ${collection.playlistId}: ${failure.message}")
+                        }
+                    } else {
+                        DesktopTrackLog.log("playlist history: skipped removal record for ${collection.playlistId}; the refreshed listing differs from the expected removal")
+                    }
+                } else {
+                    DesktopTrackLog.log("playlist history: removal succeeded for ${collection.playlistId} but could not be confirmed")
+                }
+
                 val current = openedCollection
                 if (current != null && current.browseId == collection.browseId) {
                     openedCollection = current.copy(
-                        songs = current.songs.filterNot { it.setVideoId == setVideoId },
+                        songs = afterSongs ?: beforeSongs.filterNot { it.setVideoId in removedIds },
+                        continuation = null,
                     )
                 }
-            }.onFailure {
-                DesktopTrackLog.log("playlist: could not remove ${song.videoId}: ${it.message}")
+                DesktopSongSelection.clear()
+                DesktopPlayerHost.showMessage(
+                    if (entries.size == 1) "Removed 1 song from ${collection.title}"
+                    else "Removed ${entries.size} songs from ${collection.title}",
+                )
+            }.onFailure { failure ->
+                DesktopTrackLog.log("playlist: could not remove ${entries.size} entries: ${failure.message}")
+                DesktopPlayerHost.showMessage("Could not remove selected songs from ${collection.title}")
             }
         }
     }
+
+    fun removeFromOpenPlaylist(song: Song) = removeSongsFromOpenPlaylist(listOf(song))
 
     /**
      * Fetch the signed-in account's library as soon as its session is restored. The sidebar needs
@@ -3982,7 +5060,200 @@ internal fun BitChordDesktopApp(
 
     }
 
+    /** Opens a validated backup and lets the listener choose where to restore it. */
+    fun importBitChordPlaylistJson() {
+        if (pendingPlaylistJsonImport != null || playlistJsonImportBusy) return
+        val source = DesktopPlaylistExport.chooseJsonSource() ?: return
+        scope.launch {
+            val decoded = runCatching {
+                withContext(Dispatchers.IO) { DesktopPlaylistExport.readJson(source) }
+            }
+            if (decoded.isFailure) {
+                DesktopPlayerHost.showMessage(
+                    "Could not import playlist: " + (decoded.exceptionOrNull()?.message ?: "Invalid backup file"),
+                )
+                return@launch
+            }
+            pendingPlaylistJsonImport = decoded.getOrThrow()
+            playlistJsonImportError = null
+            playlistJsonImportProgress = null
+        }
+    }
+
+    fun finishPlaylistJsonImport(message: String) {
+        pendingPlaylistJsonImport = null
+        playlistJsonImportError = null
+        playlistJsonImportProgress = null
+        DesktopPlayerHost.showMessage(message)
+    }
+
+    fun restorePlaylistJsonOnDevice() {
+        val backup = pendingPlaylistJsonImport ?: return
+        if (playlistJsonImportBusy) return
+        playlistJsonImportBusy = true
+        playlistJsonImportError = null
+        playlistJsonImportProgress = "Saving playlist on this device…"
+        scope.launch {
+            try {
+                check(localLibrary.await() != null) { "Could not restore the local library." }
+                val updated = playlists + DesktopPlaylist(title = backup.title, songs = backup.songs)
+                withContext(Dispatchers.IO) { persistence.savePlaylists(updated) }
+                playlists = updated
+                finishPlaylistJsonImport(
+                    "Restored '" + backup.title + "' with " + backup.songs.size + " tracks to On device.",
+                )
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                playlistJsonImportError = failure.message ?: "Could not save the local playlist."
+            } finally {
+                playlistJsonImportBusy = false
+            }
+        }
+    }
+
+    fun restorePlaylistJsonToAccount() {
+        val backup = pendingPlaylistJsonImport ?: return
+        if (playlistJsonImportBusy) return
+        if (!youtubeSignedIn || !DesktopYouTubeAuth.isSignedIn) {
+            playlistJsonImportError = "Sign in to YouTube Music before restoring to your account."
+            return
+        }
+        val remoteSongs = backup.songs.filter { song ->
+            song.isAvailable && DesktopSearchClient.isVideoId(song.videoId)
+        }
+        if (remoteSongs.isEmpty()) {
+            playlistJsonImportError = "This backup has no available YouTube Music tracks to restore remotely."
+            return
+        }
+
+        playlistJsonImportBusy = true
+        playlistJsonImportError = null
+        playlistJsonImportProgress = "Creating a new private playlist…"
+        scope.launch {
+            var createdPlaylistId: String? = null
+            var addedCount = 0
+            var restoredRows: List<Song> = emptyList()
+            try {
+                val playlistId = DesktopSearchClient.createPlaylist(
+                    title = backup.title,
+                    privacy = PlaylistPrivacy.PRIVATE,
+                ).getOrThrow()
+                createdPlaylistId = playlistId
+                val browseId = "VL" + playlistId
+
+                remoteSongs.chunked(50).forEachIndexed { chunkIndex, chunk ->
+                    playlistJsonImportProgress =
+                        "Adding tracks: " + addedCount + " of " + remoteSongs.size + "…"
+                    val added = DesktopSearchClient.addToPlaylistEntries(
+                        playlistId,
+                        chunk.map(Song::videoId),
+                    ).getOrThrow()
+                    val expectedCounts = chunk.groupingBy(Song::videoId).eachCount()
+                    val addedCounts = added.groupingBy { it.first }.eachCount()
+                    val addedEntryIds = added.map { it.second }
+                    check(
+                        added.size == chunk.size &&
+                            addedCounts == expectedCounts &&
+                            addedEntryIds.all(String::isNotBlank) &&
+                            addedEntryIds.size == addedEntryIds.distinct().size
+                    ) {
+                        "YouTube Music did not confirm every entry in batch " + (chunkIndex + 1) +
+                            ". The private playlist was kept; refresh it before retrying."
+                    }
+                    addedCount += chunk.size
+                }
+
+                playlistJsonImportProgress = "Restoring the original playlist order…"
+                val currentRows = DesktopSearchClient.playlistEntries(browseId).getOrThrow()
+                val expectedVideoIds = remoteSongs.map(Song::videoId)
+                val targetOrder = remotePlaylistRestoreOrder(expectedVideoIds, currentRows)
+                    ?: error(
+                        "The playlist entries returned by YouTube Music did not match the backup. " +
+                            "The new private playlist was kept; its current contents are shown in your library."
+                    )
+                val currentOrder = currentRows.map { row ->
+                    row.setVideoId?.takeIf(String::isNotBlank)
+                        ?: error("YouTube Music returned an entry without a stable ID.")
+                }
+                if (currentOrder != targetOrder) {
+                    DesktopSearchClient.reorderPlaylist(playlistId, currentOrder, targetOrder).getOrThrow()
+                }
+
+                playlistJsonImportProgress = "Verifying the restored playlist…"
+                restoredRows = DesktopSearchClient.playlistEntries(browseId).getOrThrow()
+                val verifiedOrder = remotePlaylistRestoreOrder(expectedVideoIds, restoredRows)
+                check(
+                    verifiedOrder == targetOrder &&
+                        restoredRows.map(Song::videoId) == expectedVideoIds
+                ) {
+                    "YouTube Music did not confirm the backup's exact track order. " +
+                        "The private playlist was kept; check it before retrying."
+                }
+
+                editPlaylistShelf { items ->
+                    listOf(
+                        ShelfItem(
+                            title = backup.title,
+                            subtitle = remoteSongs.size.toString() + " songs",
+                            thumbnailUrl = restoredRows.firstOrNull()?.thumbnailUrl,
+                            videoId = null,
+                            browseId = browseId,
+                        ),
+                    ) + items.filterNot { it.browseId == browseId }
+                }
+                libraryStale = true
+
+                val skipped = backup.songs.size - remoteSongs.size
+                finishPlaylistJsonImport(
+                    "Created private playlist '" + backup.title + "' with " + remoteSongs.size +
+                        " tracks in the original order." +
+                        (if (skipped > 0) " " + skipped + " local or unavailable entries were skipped." else "")
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                val createdId = createdPlaylistId
+                if (createdId == null) {
+                    playlistJsonImportError = failure.message ?: "Could not create the private playlist."
+                } else {
+                    // Keep a partially restored playlist visible. Never delete a playlist that
+                    // YouTube may already have accepted, and never tell the user to retry blindly.
+                    val browseId = "VL" + createdId
+                    restoredRows = DesktopSearchClient.playlistEntries(browseId).getOrNull().orEmpty()
+                    editPlaylistShelf { items ->
+                        listOf(
+                            ShelfItem(
+                                title = backup.title,
+                                subtitle = restoredRows.size.toString() + " songs",
+                                thumbnailUrl = restoredRows.firstOrNull()?.thumbnailUrl
+                                    ?: remoteSongs.firstOrNull()?.thumbnailUrl,
+                                videoId = null,
+                                browseId = browseId,
+                            ),
+                        ) + items.filterNot { it.browseId == browseId }
+                    }
+                    libraryStale = true
+                    val skipped = backup.songs.size - remoteSongs.size
+                    finishPlaylistJsonImport(
+                        "The private playlist '" + backup.title + "' was created, but the import stopped after " +
+                            restoredRows.size + " confirmed tracks. Refresh it and inspect its contents before retrying. " +
+                            (failure.message ?: "The final order could not be confirmed.") +
+                            (if (skipped > 0) " " + skipped + " local or unavailable entries were omitted." else "")
+                    )
+                }
+            } finally {
+                playlistJsonImportBusy = false
+            }
+        }
+    }
+
+    LaunchedEffect(destination, openedCollection?.browseId, openedArtist?.browseId, openedBrowse?.title) {
+        DesktopSongSelection.clear()
+    }
+
     val shortcutBlockedByModal = showFirstLaunchWelcome ||
+        pendingPlaylistJsonImport != null ||
         overlays.accounts || overlays.signIn || overlays.playlistDialog || overlays.spotifyImport ||
         playlistTarget != null || overlays.rename || overlays.delete || overlays.downloadManager ||
         overlays.lastfmLogin || overlays.listenBrainzToken || overlays.discordToken ||
@@ -4135,16 +5406,30 @@ internal fun BitChordDesktopApp(
         CompositionLocalProvider(
             LocalContentColor provides DesktopForeground,
             LocalNowPlaying provides selectedSong,
+            LocalDesktopAmbientArtworkUrl provides selectedSong?.thumbnailUrl,
             LocalDesktopCompactHeadings provides true,
             LocalDesktopShortcutTextFocus provides { shortcutEditorFocused = it },
             LocalDesktopShortcutModalVisible provides {
                 showFirstLaunchWelcome || overlays.shortcuts || overlays.quickSearch
             },
         ) {
-            val homePanelOverlaysFeed = destination == DesktopDestination.LISTEN_NOW &&
-                overlays.settingsPage == null && !overlays.replay && openedArtist == null && openedCollection == null
+            // The frosted material belongs to the actual Home feed, not to nested browse pages
+            // that happen to retain LISTEN_NOW as their primary destination.
+            val homePanelUsesGlass = destination == DesktopDestination.LISTEN_NOW &&
+                !showMoodGrid &&
+                overlays.settingsPage == null &&
+                !overlays.replay &&
+                openedArtist == null &&
+                openedCollection == null &&
+                openedBrowse == null &&
+                openedLocalShelf == null
             val artistPageVisible = openedArtist != null &&
                 overlays.settingsPage == null && !overlays.replay && openedBrowse == null
+            val releaseCollectionPageVisible = openedCollection?.type in setOf(BrowseType.PLAYLIST, BrowseType.ALBUM) &&
+                overlays.settingsPage == null && !overlays.replay && openedBrowse == null
+            val appWideArtworkAmbience by DesktopArtworkAmbienceSettings.appWideEnabled.collectAsState()
+            val ambientArtworkUrl = LocalDesktopAmbientArtworkUrl.current
+                .takeIf { appWideArtworkAmbience && !overlays.replay }
             DesktopFrame(
                 // The phone's page is black, not the near-black of its cards.
                 containerColor = DesktopBackground,
@@ -4156,8 +5441,7 @@ internal fun BitChordDesktopApp(
                 },
                 onSidebarDrawerOpenChange = { sidebarDrawerOpen = it },
                 hasFloatingPlayer = !oldTopPlayerEnabled,
-                homePanelOverlay = homePanelOverlaysFeed,
-                fullBleedTop = artistPageVisible,
+                fullBleedTop = artistPageVisible || releaseCollectionPageVisible,
                 menuPortal = menuPortal,
                 onMenuClosed = { runCatching { shortcutRootFocusRequester.requestFocus() } },
                 // Only Replay dresses itself; everywhere else the chrome sits on the plain surface.
@@ -4170,12 +5454,14 @@ internal fun BitChordDesktopApp(
                         DesktopPageBackdrop(
                             artworkUrl = replaySummary.songs.firstOrNull()?.song?.thumbnailUrl
                                 .takeIf { overlays.replay && DesktopTheme.isDark },
+                            ambientArtworkUrl = ambientArtworkUrl,
                             transparentBase = transparentBase,
                         )
                     }
                 },
                 modifier = Modifier
                     .drawWithContent {
+                        DesktopFramePerformanceDiagnostics.onFrameDrawn()
                         drawContent()
                         startup.shellDrawn()
                         if (homeVisible && homeIdentity == selectedHomeIdentity && homeState is UiState.Success) {
@@ -4295,6 +5581,10 @@ internal fun BitChordDesktopApp(
                                         sidebarDrawerOpen = false
                                         true
                                     }
+                                    DesktopSongSelection.hasSelection -> {
+                                        DesktopSongSelection.clear()
+                                        true
+                                    }
                                     overlays.nowPlaying && PlayerBack.dispatch() -> true
                                     MixViewRequest.open -> {
                                         MixViewRequest.open = false
@@ -4324,6 +5614,22 @@ internal fun BitChordDesktopApp(
                                 }
                                 else -> false
                             }
+                        }
+
+                        if (
+                            pressed && event.key == Key.A && event.isCtrlPressed &&
+                            !event.isAltPressed && !event.isMetaPressed &&
+                            !shortcutEditorFocused && !searchInputFocused &&
+                            !shortcutBlockedByModal && !overlays.quickSearch &&
+                            openedCollection?.type == BrowseType.PLAYLIST
+                        ) {
+                            openedCollection?.let { collection ->
+                                DesktopSongSelection.selectAll(
+                                    collection.songs,
+                                    hasMorePages = collection.continuation != null || collectionLoadingMore,
+                                )
+                            }
+                            return@onPreviewKeyEvent true
                         }
 
                         val shortcut = shortcutDispatcher.dispatch(
@@ -4373,6 +5679,8 @@ internal fun BitChordDesktopApp(
                         localPlaylists = playlists,
                         openedCollectionId = openedCollection?.browseId,
                         accountName = activeAccount?.name?.takeIf(String::isNotBlank) ?: "Sign in",
+                        accountIdentity = "$activeAccountId/$activeProfileId",
+                        youtubeSignedIn = youtubeSignedIn,
                         accountAvatar = activeAccount?.avatar
                             ?: activeAccount?.profiles?.firstOrNull()?.avatar,
                         // Account switching belongs in the sidebar for both player layouts.
@@ -4394,6 +5702,8 @@ internal fun BitChordDesktopApp(
                             dismissDrawer()
                             openPlaylist(it)
                         },
+                        onDropAccountPlaylist = ::addSongsToAccountPlaylist,
+                        onDropLocalPlaylist = ::addSongsToLocalPlaylist,
                         onOpenSettings = {
                             dismissDrawer()
                             openSettings()
@@ -4520,7 +5830,7 @@ internal fun BitChordDesktopApp(
                     val current = selectedSong
                     DesktopSidePanelColumn(
                         panel = overlays.sidePanel,
-                        blurBackground = homePanelOverlaysFeed,
+                        blurBackground = homePanelUsesGlass,
                         onClose = { overlays.sidePanel = null },
                     ) { which ->
                         if (current == null) {
@@ -4537,8 +5847,10 @@ internal fun BitChordDesktopApp(
                             return@DesktopSidePanelColumn
                         }
                         when (which) {
-                            DesktopSidePanel.LYRICS -> LyricsSidePanel(
-                                song = current,
+                            DesktopSidePanel.LYRICS -> {
+                                val song = checkNotNull(current)
+                                LyricsSidePanel(
+                                song = song,
                                 isPlaying = playback.isPlaying,
                                 position = playerPosition,
                                 lyrics = sharedLyrics,
@@ -4548,7 +5860,8 @@ internal fun BitChordDesktopApp(
                                 lyricsUnavailable = sharedLyricsUnavailable,
                                 onSeek = ::seekPlayer,
                                 modifier = Modifier.fillMaxSize(),
-                            )
+                                )
+                            }
                             DesktopSidePanel.QUEUE -> QueueSidePanel(
                                 queue = liveQueue.songs,
                                 queueIndex = liveQueue.index,
@@ -4560,16 +5873,18 @@ internal fun BitChordDesktopApp(
                                 modifier = Modifier.fillMaxSize(),
                                 showTitle = false,
                             )
-                            DesktopSidePanel.DETAILS -> DesktopNowPlayingDetailsPanel(
-                                song = current,
+                            DesktopSidePanel.DETAILS -> {
+                                val song = checkNotNull(current)
+                                DesktopNowPlayingDetailsPanel(
+                                song = song,
                                 isPlaying = playback.isPlaying,
                                 signedIn = youtubeSignedIn,
-                                likeStatus = when (current.videoId) {
+                                likeStatus = when (song.videoId) {
                                     in likedIds -> LikeStatus.LIKE
                                     in dislikedIds -> LikeStatus.DISLIKE
                                     else -> LikeStatus.INDIFFERENT
                                 },
-                                onToggleLike = { toggleLike(current) },
+                                onToggleLike = { toggleLike(song) },
                                 lyrics = sharedLyrics,
                                 lyricsLoading = lyricsLoading,
                                 position = playerPosition,
@@ -4590,7 +5905,8 @@ internal fun BitChordDesktopApp(
                                     }
                                 },
                                 modifier = Modifier.fillMaxSize(),
-                            )
+                                )
+                            }
                         }
                     }
                 },
@@ -4605,6 +5921,7 @@ internal fun BitChordDesktopApp(
                         },
                     ) { windowWidth, windowHeight ->
                         val current = selectedSong ?: return@DesktopPlayerSheet
+                        val continuousBackdropMotion by DesktopPlayerThemeSettings.continuousBackdropMotion.collectAsState()
                         val playerSong = playerSongWithLinks(current)
                         val bestPartTrack = current.videoId to current.queueEntryId
                         val bestPartDuration = playback.song?.takeIf {
@@ -4731,6 +6048,11 @@ internal fun BitChordDesktopApp(
                             onDismissLyricsOffset = {},
                             windowWidth = windowWidth,
                             windowHeight = windowHeight,
+                            continuousLegacyBackdropMotionEnabled = continuousBackdropMotion,
+                            legacyBackdropMotionVisible = overlays.nowPlaying &&
+                                shortcutWindowInfo.isWindowFocused &&
+                                overlays.settingsPage == null &&
+                                !shortcutBlockedByModal,
                             bestPartStartMs = bestPartStart,
                             onBestPartSeek = { target ->
                                 val active = playbackEngine.state.value.song
@@ -4798,6 +6120,99 @@ internal fun BitChordDesktopApp(
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(Color.Black.copy(alpha = 0.84f))
                                     .padding(horizontal = 16.dp, vertical = 10.dp),
+                            )
+                        }
+                    }
+                    val globallySelectedSongs = DesktopSongSelection.selectedSongs
+                    LaunchedEffect(globallySelectedSongs.isEmpty()) {
+                        if (globallySelectedSongs.isEmpty()) selectionContextMenuOpen = false
+                    }
+                    val canRemoveSelectedFromPlaylist = openedCollection
+                        ?.takeIf { it.type == BrowseType.PLAYLIST && it.owned == true }
+                        ?.let { collection ->
+                            globallySelectedSongs.isNotEmpty() && globallySelectedSongs.all { selected ->
+                                val entryId = selected.setVideoId
+                                !entryId.isNullOrBlank() && collection.songs.any { it.setVideoId == entryId }
+                            }
+                        } == true
+                    if (
+                        selectionContextMenuOpen &&
+                        globallySelectedSongs.isNotEmpty() &&
+                        !overlays.nowPlaying &&
+                        !shortcutBlockedByModal
+                    ) {
+                        DesktopSongSelectionMenu(
+                            selectedCount = globallySelectedSongs.size,
+                            canDownload = globallySelectedSongs.any {
+                                DesktopSearchClient.isVideoId(it.videoId) && it.unresolvedSpotifyTrack() == null
+                            },
+                            canRemoveFromPlaylist = canRemoveSelectedFromPlaylist,
+                            onPlay = {
+                                if (openedCollection?.type == BrowseType.PLAYLIST) {
+                                    playSpotifyOrYoutubeSongs(
+                                        globallySelectedSongs,
+                                        0,
+                                        openedCollection?.let(::collectionSource),
+                                    )
+                                } else {
+                                    playSongs(
+                                        globallySelectedSongs,
+                                        0,
+                                        openedCollection?.let(::collectionSource) ?: openedArtist?.let(::artistSource),
+                                    )
+                                }
+                            },
+                            onPlayNext = { enqueueSongs(globallySelectedSongs, next = true) },
+                            onAddToQueue = { enqueueSongs(globallySelectedSongs, next = false) },
+                            onAddToPlaylist = {
+                                playlistTarget = null
+                                playlistBatchTarget = globallySelectedSongs
+                                overlays.playlistDialog = true
+                            },
+                            onDownload = {
+                                globallySelectedSongs
+                                    .filter { DesktopSearchClient.isVideoId(it.videoId) && it.unresolvedSpotifyTrack() == null }
+                                    .distinctBy(Song::videoId)
+                                    .forEach(::downloadSong)
+                            },
+                            onRemoveFromPlaylist = { removeSongsFromOpenPlaylist(globallySelectedSongs) },
+                            onClearSelection = DesktopSongSelection::clear,
+                            onDismiss = { selectionContextMenuOpen = false },
+                        )
+                    }
+                    if (
+                        globallySelectedSongs.isNotEmpty() &&
+                        openedCollection?.type != BrowseType.PLAYLIST &&
+                        !overlays.nowPlaying &&
+                        !shortcutBlockedByModal
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                            DesktopGlobalSongSelectionToolbar(
+                                selectedSongs = globallySelectedSongs,
+                                onPlay = {
+                                    playSongs(
+                                        globallySelectedSongs,
+                                        0,
+                                        openedCollection?.let(::collectionSource) ?: openedArtist?.let(::artistSource),
+                                    )
+                                },
+                                onPlayNext = { enqueueSongs(globallySelectedSongs, next = true) },
+                                onAddToQueue = { enqueueSongs(globallySelectedSongs, next = false) },
+                                onAddToPlaylist = {
+                                    playlistTarget = null
+                                    playlistBatchTarget = globallySelectedSongs
+                                    overlays.playlistDialog = true
+                                },
+                                onDownload = {
+                                    globallySelectedSongs
+                                        .filter { DesktopSearchClient.isVideoId(it.videoId) && it.unresolvedSpotifyTrack() == null }
+                                        .forEach(::downloadSong)
+                                },
+                                onClear = DesktopSongSelection::clear,
+                                canDownload = globallySelectedSongs.any {
+                                    DesktopSearchClient.isVideoId(it.videoId) && it.unresolvedSpotifyTrack() == null
+                                },
+                                modifier = Modifier.padding(bottom = 112.dp),
                             )
                         }
                     }
@@ -4910,20 +6325,85 @@ internal fun BitChordDesktopApp(
                             onDismiss = { overlays.spotifyImport = false },
                         )
                     }
+                    pendingPlaylistJsonImport?.let { backup ->
+                        DesktopPlaylistJsonImportDialog(
+                            backup = backup,
+                            signedIn = youtubeSignedIn,
+                            busy = playlistJsonImportBusy,
+                            progress = playlistJsonImportProgress,
+                            error = playlistJsonImportError,
+                            onRestoreLocal = ::restorePlaylistJsonOnDevice,
+                            onRestoreAccount = ::restorePlaylistJsonToAccount,
+                            onDismiss = {
+                                if (!playlistJsonImportBusy) {
+                                    pendingPlaylistJsonImport = null
+                                    playlistJsonImportError = null
+                                    playlistJsonImportProgress = null
+                                }
+                            },
+                        )
+                    }
                     if (overlays.playlistDialog || playlistTarget != null) {
                         DesktopPlaylistDialog(
                             song = playlistTarget,
+                            selectedSongs = playlistBatchTarget,
                             accountPlaylists = accountPlaylists,
                             localPlaylists = playlists,
                             signedIn = youtubeSignedIn,
-                            canUseAccount = playlistTarget
-                                ?.let { DesktopSearchClient.isVideoId(it.videoId) } ?: true,
+                            canUseAccount = (playlistBatchTarget.ifEmpty { listOfNotNull(playlistTarget) })
+                                .all { DesktopSearchClient.isVideoId(it.videoId) },
                             busy = playlistBusy,
                             error = playlistError,
-                            onPickAccount = ::addToAccountPlaylist,
-                            onPickLocal = ::addToPlaylist,
+                            onPickAccount = { playlist ->
+                                val selected = playlistBatchTarget.ifEmpty { listOfNotNull(playlistTarget) }
+                                closePlaylistDialogs()
+                                addToAccountPlaylist(playlist, selectedOverride = selected)
+                            },
+                            onPickLocal = { playlist ->
+                                val selected = playlistBatchTarget.ifEmpty { listOfNotNull(playlistTarget) }
+                                closePlaylistDialogs()
+                                addToPlaylist(playlist, selectedOverride = selected)
+                            },
                             onCreate = ::createPlaylist,
                             onDismiss = ::closePlaylistDialogs,
+                        )
+                    }
+                    pendingPlaylistAdd?.let { pending ->
+                        DesktopPlaylistAddDuplicateDialog(
+                            playlistTitle = pending.playlistTitle,
+                            selectedCount = pending.selectedSongs.size,
+                            alreadyPresentCount = pending.selectedSongs.count { it.videoId in pending.alreadyPresentVideoIds },
+                            onChoice = { choice ->
+                                pendingPlaylistAdd = null
+                                pending.accountPlaylist?.let { playlist ->
+                                    addToAccountPlaylist(
+                                        playlist,
+                                        choice,
+                                        pending.selectedSongs,
+                                        pending.beforeEntries,
+                                    )
+                                }
+                                pending.localPlaylistId?.let { playlistId ->
+                                    val playlist = playlists.firstOrNull { it.id == playlistId }
+                                    if (playlist != null) addToPlaylist(playlist, choice, pending.selectedSongs)
+                                    else DesktopPlayerHost.showMessage("This local playlist no longer exists.")
+                                }
+                            },
+                            onDismiss = { pendingPlaylistAdd = null },
+                        )
+                    }
+                    pendingPlaylistLookupFailure?.let { failed ->
+                        DesktopPlaylistAddCheckFailureDialog(
+                            playlistTitle = failed.accountPlaylist.title,
+                            reason = failed.reason,
+                            onRetry = {
+                                pendingPlaylistLookupFailure = null
+                                addToAccountPlaylist(
+                                    failed.accountPlaylist,
+                                    selectedOverride = failed.selectedSongs,
+                                )
+                            },
+                            onDismiss = { pendingPlaylistLookupFailure = null },
                         )
                     }
                     if (overlays.rename) {
@@ -5139,6 +6619,24 @@ internal fun BitChordDesktopApp(
                             }
                         },
                 ) {
+                    val pageScrollbarState: ScrollableState? = when {
+                        overlays.settingsPage != null || overlays.replay ||
+                            openedBrowse != null || openedLocalShelf != null || openedArtist != null ||
+                            openedCollection != null -> null
+                        destination == DesktopDestination.LISTEN_NOW &&
+                            showMoodGrid && !DesktopContentPreferences.hideHomeMoods -> moodGridState
+                        destination == DesktopDestination.LISTEN_NOW -> homeListState
+                        destination == DesktopDestination.RADIO -> radioListState
+                        destination == DesktopDestination.NEW -> newListState
+                        (destination == DesktopDestination.SEARCH || destination == DesktopDestination.EXPLORE) &&
+                            selectedMoodGenre != null -> moodGenreListState
+                        destination == DesktopDestination.SEARCH && searchCommitted -> searchListState
+                        destination == DesktopDestination.SPOTIFY -> spotifyGridState
+                        destination == DesktopDestination.LIBRARY && libraryShowAll != null -> libraryGridState
+                        destination == DesktopDestination.LIBRARY -> libraryListState
+                        else -> null
+                    }
+                    RegisterDesktopGlobalScrollbar(pageScrollbarState)
                     when {
                         // Settings and its pages stand in for the page, held to the width the
                         // Settings card had. Its prompts are still cards, over the page.
@@ -5199,6 +6697,12 @@ internal fun BitChordDesktopApp(
                                                 },
                                             )
                                             DesktopSettingsPage.INTEGRATIONS -> DesktopIntegrationsDialog(
+                                                youtubeDataAccount = activeAccount,
+                                                onYouTubeDataAccountChanged = {
+                                                    accounts = DesktopAccounts.accounts()
+                                                    activeAccountId = DesktopAccounts.activeAccountId()
+                                                    activeProfileId = DesktopAccounts.activeProfileId()
+                                                },
                                                 onOpenYouTube = { overlays.accounts = true },
                                                 song = playback.song,
                                                 spotifyConnected = spotifyCanvasCookie.isNotBlank(),
@@ -5222,15 +6726,23 @@ internal fun BitChordDesktopApp(
                                                 onOpenDiscordToken = { overlays.discordToken = true },
                                                 onDismiss = ::goBack,
                                             )
-                                            DesktopSettingsPage.DRIVE_BACKUP -> DesktopDriveBackupPage(
-                                                listState = settingsScroll.forPage(DesktopSettingsPage.DRIVE_BACKUP),
-                                                bottomScrollInset = contentPadding,
-                                                onOpenDevices = { openSettingsPage(DesktopSettingsPage.DRIVE_DEVICES) },
-                                            )
-                                            DesktopSettingsPage.DRIVE_DEVICES -> DesktopDriveDevicesPage(
-                                                listState = settingsScroll.forPage(DesktopSettingsPage.DRIVE_DEVICES),
-                                                bottomScrollInset = contentPadding,
-                                            )
+                                            DesktopSettingsPage.DRIVE_BACKUP -> {
+                                                val driveBackupListState = settingsScroll.forPage(DesktopSettingsPage.DRIVE_BACKUP)
+                                                RegisterDesktopGlobalScrollbar(driveBackupListState)
+                                                DesktopDriveBackupPage(
+                                                    listState = driveBackupListState,
+                                                    bottomScrollInset = contentPadding,
+                                                    onOpenDevices = { openSettingsPage(DesktopSettingsPage.DRIVE_DEVICES) },
+                                                )
+                                            }
+                                            DesktopSettingsPage.DRIVE_DEVICES -> {
+                                                val driveDevicesListState = settingsScroll.forPage(DesktopSettingsPage.DRIVE_DEVICES)
+                                                RegisterDesktopGlobalScrollbar(driveDevicesListState)
+                                                DesktopDriveDevicesPage(
+                                                    listState = driveDevicesListState,
+                                                    bottomScrollInset = contentPadding,
+                                                )
+                                            }
                                             DesktopSettingsPage.LICENSES -> DesktopLicensesPage()
                                             else -> DesktopSettingsScreen(
                                                 page = page,
@@ -5467,13 +6979,15 @@ internal fun BitChordDesktopApp(
                             onOpenArtist = ::openArtistByName,
                             contentPadding = contentPadding,
                         )
-                        openedBrowse != null -> DesktopShelfBrowsePage(
-                            title = openedBrowse!!.title,
+                        (openedBrowse != null || openedLocalShelf != null) -> DesktopShelfBrowsePage(
+                            title = openedBrowse?.title ?: openedLocalShelf?.title.orEmpty(),
                             state = browseState,
-                            onItemClick = { item -> openShelfItem(item, openedBrowse?.title) },
+                            onItemClick = { item -> openShelfItem(item, openedBrowse?.title ?: openedLocalShelf?.title) },
                             onItemLongPress = { item -> if (item.videoId != null) openMenu(item.toSong()) },
-                            onRetry = { browseReloads++ },
+                            onRetry = { if (openedBrowse != null) browseReloads++ },
                             contentPadding = sharedPagePadding,
+                            profileAvatarUrl = openedBrowse?.takeIf { it.isProfile }?.profileAvatarUrl,
+                            isProfile = openedBrowse?.isProfile == true,
                         )
                         openedArtist != null -> DesktopArtistPage(
                             state = artistState,
@@ -5493,6 +7007,7 @@ internal fun BitChordDesktopApp(
                             },
                             onOpenMenu = { song -> openMenu(song) },
                             onShelfItemClick = ::openShelfItem,
+                            onOpenShelfDestination = ::openShelfDestination,
                             // A channel subscription is the account's, so a guest is never shown
                             // the button.
                             onToggleSubscription = if (youtubeSignedIn) ::toggleSubscription else null,
@@ -5511,8 +7026,15 @@ internal fun BitChordDesktopApp(
                         }
                         openedCollection != null -> DesktopCollectionPage(
                             collection = openedCollection!!,
+                            activeAccount = activeAccount,
+                            activeProfileId = activeProfileId,
                             loadingMore = collectionLoadingMore,
                             onLoadMore = ::loadMoreCollectionSongs,
+                            onPlaylistArtworkChanged = ::reloadOpenedCollection,
+                            onOpenIntegrations = { openSettingsPage(DesktopSettingsPage.INTEGRATIONS) },
+                            onOpenPlaylistAuthor = ::openPlaylistAuthor,
+                            onOpenArtist = ::openArtist,
+                            onOpenAlbum = ::openAlbum,
                             onRename = { overlays.rename = true }.takeIf { openedCollection?.owned == true },
                             onShare = openedCollection
                                 ?.takeIf { it.type == BrowseType.ALBUM || it.type == BrowseType.PLAYLIST }
@@ -5520,6 +7042,59 @@ internal fun BitChordDesktopApp(
                             onDelete = { overlays.delete = true }.takeIf { openedCollection?.owned == true },
                             onRemoveFromPlaylist = ::removeFromOpenPlaylist
                                 .takeIf { openedCollection?.owned == true },
+                            onRemoveSongsFromPlaylist = ::removeSongsFromOpenPlaylist
+                                .takeIf { openedCollection?.owned == true },
+                            onAddSongsToPlaylist = { selected ->
+                                playlistTarget = null
+                                playlistBatchTarget = selected
+                                overlays.playlistDialog = true
+                            },
+                            onAddSuggestedSong = { browseId, song ->
+                                val target = openedCollection?.takeIf {
+                                    it.browseId == browseId && it.owned == true
+                                }
+                                if (target == null) {
+                                    Result.failure(IllegalStateException("This playlist is no longer available for editing."))
+                                } else {
+                                    addToAccountPlaylistWithHistory(
+                                        playlistId = target.playlistId,
+                                        playlistTitle = target.title,
+                                        selectedSongs = listOf(song),
+                                        requireVerifiedAdd = true,
+                                    )
+                                }
+                            },
+                            onPlaylistTitleRestored = { restoredTitle ->
+                                openedCollection?.let { active ->
+                                    updateOpenPlaylistTitle(active.browseId, restoredTitle)
+                                }
+                            },
+                            onUndoMove = ::undoPlaylistMove,
+                            onPlaylistOrderRestored = { orderedSongs ->
+                                openedCollection = openedCollection?.copy(
+                                    songs = orderedSongs,
+                                    continuation = null,
+                                )
+                            },
+                            onPlaylistReordered = { beforeOrder, orderedSongs ->
+                                val active = openedCollection
+                                if (active != null) {
+                                    DesktopPlaylistHistory.recordReorder(
+                                        playlistId = active.playlistId,
+                                        playlistTitle = active.title,
+                                        beforeOrder = beforeOrder,
+                                        afterOrder = orderedSongs.mapNotNull(Song::setVideoId),
+                                    ).onFailure { failure ->
+                                        DesktopTrackLog.log("playlist history: could not record reorder: ${failure.message}")
+                                    }
+                                }
+                                openedCollection = openedCollection?.copy(
+                                    songs = orderedSongs,
+                                    continuation = null,
+                                )
+                            },
+                            onSetPlaylistVideoOrder = ::setOpenPlaylistVideoOrder,
+                            serverSortMode = playlistServerSortModes[openedCollection!!.browseId],
                             likedIds = likedIds,
                             onPlaySongs = { songs, index ->
                                 playSpotifyOrYoutubeSongs(songs, index, openedCollection?.let { collectionSource(it) })
@@ -5537,9 +7112,15 @@ internal fun BitChordDesktopApp(
                             onLibraryChanged = ::reloadLibrary,
                             onStartMix = ::startRadio,
                             onQueueSongs = ::enqueueSongs,
+                            onContextMenu = ::openMenu,
                             songMenu = { track, index ->
                                 if (track.unresolvedSpotifyTrack() == null) {
-                                    songMenu(track)
+                                    songMenu(
+                                        track,
+                                        onRemoveFromPlaylist = if (openedCollection?.owned == true && track.setVideoId != null) {
+                                            { removeFromOpenPlaylist(track) }
+                                        } else null,
+                                    )
                                 } else {
                                     DesktopSpotifyPendingSongMenu {
                                         openedCollection?.let { collection ->
@@ -5563,7 +7144,7 @@ internal fun BitChordDesktopApp(
                         destination == DesktopDestination.LISTEN_NOW && showMoodGrid && !DesktopContentPreferences.hideHomeMoods -> Column(Modifier.fillMaxSize()) {
                             TextButton(onClick = { showMoodGrid = false }) { Text("Back to Home") }
                             MoodGridPage(
-                                gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState(),
+                                gridState = moodGridState,
                                 onClick = { mood, label -> openTopPick(TopPicks.moodStation(mood), label) },
                                 contentPadding = sharedPagePadding,
                                 artworkMotion = !shortcutBlockedByModal && overlays.settingsPage == null && !overlays.nowPlaying && shortcutWindowInfo.isWindowFocused && !DesktopAppearanceSettings.reduceAnimation.value,
@@ -5671,8 +7252,11 @@ internal fun BitChordDesktopApp(
                                 searchCommitted -> UiState.Success(searchRows)
                                 else -> null
                             },
-                            loadingMore = false,
-                            onLoadMore = {},
+                            loadingMore = searchLoadingMore,
+                            onLoadMore = { loadMoreSearch() },
+                            hasMore = searchContinuationToken != null,
+                            loadMoreError = searchLoadMoreError,
+                            onRetryLoadMore = { loadMoreSearch(retry = true) },
                             listState = searchListState,
                             scrollResetTrigger = searchScrollReset,
                             focusRequested = searchFocusRequested,
@@ -5784,6 +7368,7 @@ internal fun BitChordDesktopApp(
                             landingPanelColor = Color.Transparent,
                             landingPanelShadowElevation = 0.dp,
                             landingContent = {
+                                RegisterDesktopGlobalScrollbar(exploreListState, enabled = !searchCommitted)
                                 ExploreScreen(
                                     state = exploreState,
                                     listState = exploreListState,
@@ -5836,8 +7421,18 @@ internal fun BitChordDesktopApp(
                                 Modifier.fillMaxWidth().padding(top = 8.dp, end = 12.dp),
                                 horizontalArrangement = Arrangement.End,
                             ) { DesktopLibrarySortMenu() }
-                            LibraryGridPage(
-                                shelf = libraryShowAll!!,
+                            CompositionLocalProvider(
+                                LocalDesktopPlaylistDropModifier provides { item ->
+                                    val target = sidebarAccountPlaylists.firstOrNull { it.browseId == item.browseId }
+                                    if (target != null) {
+                                        Modifier.desktopPlaylistCardDropTarget { payload ->
+                                            addSongsToAccountPlaylist(target, payload)
+                                        }
+                                    } else Modifier
+                                },
+                            ) {
+                                LibraryGridPage(
+                                    shelf = libraryShowAll!!,
                                 gridState = libraryGridState,
                                 onItemClick = ::openLibraryItem,
                                 onItemLongPress = { item -> if (item.videoId != null) openMenu(item.toSong()) },
@@ -5845,11 +7440,22 @@ internal fun BitChordDesktopApp(
                                 modifier = Modifier.weight(1f),
                                 onNewPlaylist = { overlays.playlistDialog = true }
                                     .takeIf { libraryShowAll?.title == PLAYLISTS_SHELF },
-                                onImportSpotifyPlaylist = { overlays.spotifyImport = true }
-                                    .takeIf { libraryShowAll?.title == PLAYLISTS_SHELF },
-                            )
+                                    onImportSpotifyPlaylist = { overlays.spotifyImport = true }
+                                        .takeIf { libraryShowAll?.title == PLAYLISTS_SHELF },
+                                )
+                            }
                         }
-                        destination == DesktopDestination.LIBRARY -> LibraryScreen(
+                        destination == DesktopDestination.LIBRARY -> CompositionLocalProvider(
+                            LocalDesktopPlaylistDropModifier provides { item ->
+                                val target = sidebarAccountPlaylists.firstOrNull { it.browseId == item.browseId }
+                                if (target != null) {
+                                    Modifier.desktopPlaylistCardDropTarget { payload ->
+                                        addSongsToAccountPlaylist(target, payload)
+                                    }
+                                } else Modifier
+                            },
+                        ) {
+                            LibraryScreen(
                             signedIn = youtubeSignedIn,
                             state = libraryState,
                             listState = libraryListState,
@@ -5857,6 +7463,7 @@ internal fun BitChordDesktopApp(
                             onShelfItemLongPress = { item -> if (item.videoId != null) openMenu(item.toSong()) },
                             onNewPlaylist = { overlays.playlistDialog = true },
                             onImportSpotifyPlaylist = { overlays.spotifyImport = true },
+                            onImportPlaylistJson = ::importBitChordPlaylistJson,
                             onShowAll = { shelf -> libraryShowAll = shelf },
                             replay = {
                                 // The phone's wallet of Replay cards, or nothing until there is
@@ -5893,8 +7500,9 @@ internal fun BitChordDesktopApp(
                             links = libraryLinks,
                             deviceItems = libraryDeviceItems,
                             showTitle = true,
-                            animateHover = !DesktopAppearanceSettings.reduceAnimation.value,
-                        )
+                                animateHover = !DesktopAppearanceSettings.reduceAnimation.value,
+                            )
+                        }
                         destination == DesktopDestination.HISTORY -> DesktopHistoryPage(
                             // The account's history when there is one, and what
                             // this computer played when there is not.
@@ -5905,6 +7513,7 @@ internal fun BitChordDesktopApp(
                             downloadedIds = downloads.map(Song::videoId).toSet(),
                             downloadInProgress = downloadInProgress,
                             contentPadding = contentPadding,
+                            onContextMenu = ::openMenu,
                             menu = { song -> songMenu(song) },
                         )
                         destination == DesktopDestination.DOWNLOADS -> Box(Modifier.fillMaxSize()) {
@@ -5920,6 +7529,7 @@ internal fun BitChordDesktopApp(
                                 onRemovePlaylist = ::removePlaylistDownload,
                                 onSongClick = { playSong(it, source = DesktopQueueSource(DesktopStrings["downloads", "Downloads"], PlaybackSourceType.BROWSE)) },
                                 contentPadding = contentPadding,
+                                onContextMenu = ::openMenu,
                                 menu = { song -> songMenu(song) },
                             )
                             // Only while there is a queue to look at.
@@ -5942,6 +7552,7 @@ internal fun BitChordDesktopApp(
                             loading = localMusicLoading,
                             onSongClick = { playSong(it, source = DesktopQueueSource(DesktopStrings["local_music", "Local Music"], PlaybackSourceType.BROWSE)) },
                             contentPadding = contentPadding,
+                            onContextMenu = ::openMenu,
                             menu = { song -> songMenu(song) },
                         )
                     }
@@ -6327,6 +7938,44 @@ internal fun DesktopTopBar(
 }
 
 @Composable
+private fun DesktopPlaylistReorderHandle() {
+    Box(
+        Modifier.size(44.dp)
+            .clip(RoundedCornerShape(7.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            DesktopIcons.Actions.DragHandle,
+            contentDescription = "Hold and drag to reorder playlist track",
+            tint = DesktopAccent.copy(alpha = 0.92f),
+            modifier = Modifier.size(21.dp),
+        )
+    }
+}
+
+@Composable
+private fun DesktopPlaylistDragHandle(
+    dragModifier: Modifier,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .background(DesktopTheme.palette.navSelectedSurface)
+            .then(dragModifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            DesktopIcons.Actions.DragHandle,
+            "Drag song to a playlist",
+            tint = DesktopSecondary,
+            modifier = Modifier.size(16.dp),
+        )
+    }
+}
+
+@Composable
 internal fun DesktopToolbarButton(
     onClick: () -> Unit,
     enabled: Boolean = true,
@@ -6349,6 +7998,15 @@ internal fun DesktopToolbarButton(
     }
 }
 
+private enum class DesktopPlaylistSidebarFilter(
+    val label: String,
+    val description: String,
+) {
+    ALL("All", "Every account and local playlist"),
+    CREATED_BY_ME("Made by me", "Playlists you created, including local playlists"),
+    SUBSCRIBED("Subscribed", "Playlists saved from other creators"),
+}
+
 @Composable
 private fun DesktopSidebar(
     collapsed: Boolean,
@@ -6359,14 +8017,79 @@ private fun DesktopSidebar(
     localPlaylists: List<DesktopPlaylist>,
     openedCollectionId: String?,
     accountName: String,
+    accountIdentity: String,
+    youtubeSignedIn: Boolean,
     accountAvatar: String?,
     showAccountInSidebar: Boolean,
     onOpenAccounts: () -> Unit,
     onDestinationSelected: (DesktopDestination) -> Unit,
     onOpenAccountPlaylist: (ShelfItem) -> Unit,
     onOpenLocalPlaylist: (DesktopPlaylist) -> Unit,
+    onDropAccountPlaylist: (ShelfItem, DesktopSongDragPayload) -> Unit,
+    onDropLocalPlaylist: (DesktopPlaylist, DesktopSongDragPayload) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    var playlistFilter by remember(accountIdentity) {
+        mutableStateOf(DesktopPlaylistSidebarFilter.ALL)
+    }
+    var playlistFilterMenuOpen by remember(accountIdentity) { mutableStateOf(false) }
+    var ownedPlaylistIds by remember(accountIdentity) { mutableStateOf<Set<String>>(emptySet()) }
+    var savedPlaylistIds by remember(accountIdentity) { mutableStateOf<Set<String>>(emptySet()) }
+    var ownershipUnknownCount by remember(accountIdentity) { mutableStateOf(0) }
+    var ownershipCheckedKey by remember(accountIdentity) { mutableStateOf<String?>(null) }
+    var ownershipLoading by remember(accountIdentity) { mutableStateOf(false) }
+    var ownershipError by remember(accountIdentity) { mutableStateOf<String?>(null) }
+    val candidateBrowseIds = remember(accountPlaylists) {
+        accountPlaylists.mapNotNull { it.browseId }.filter { it.startsWith("VL") }.distinct()
+    }
+    val ownershipRequestKey = remember(accountIdentity, candidateBrowseIds) {
+        "$accountIdentity|${candidateBrowseIds.sorted().joinToString("|")}"
+    }
+    val needsOwnership = playlistFilter != DesktopPlaylistSidebarFilter.ALL
+    LaunchedEffect(needsOwnership, ownershipRequestKey, youtubeSignedIn) {
+        if (needsOwnership && youtubeSignedIn && candidateBrowseIds.isNotEmpty() &&
+            ownershipCheckedKey != ownershipRequestKey
+        ) {
+            ownershipLoading = true
+            ownershipError = null
+            try {
+                YtMusicRepository.playlistOwnership(candidateBrowseIds).fold(
+                    onSuccess = { snapshot ->
+                        ownedPlaylistIds = snapshot.owned
+                        savedPlaylistIds = snapshot.saved
+                        ownershipUnknownCount = snapshot.unknown.size
+                        ownershipCheckedKey = ownershipRequestKey
+                    },
+                    onFailure = { failure ->
+                        ownedPlaylistIds = emptySet()
+                        savedPlaylistIds = emptySet()
+                        ownershipUnknownCount = 0
+                        ownershipError = failure.message ?: "Could not verify playlist ownership"
+                        ownershipCheckedKey = ownershipRequestKey
+                    },
+                )
+            } finally {
+                ownershipLoading = false
+            }
+        }
+    }
+    val ownershipVerified = youtubeSignedIn &&
+        (candidateBrowseIds.isEmpty() || ownershipCheckedKey == ownershipRequestKey) &&
+        ownershipError == null
+    val visibleAccountPlaylists = when (playlistFilter) {
+        DesktopPlaylistSidebarFilter.ALL -> accountPlaylists
+        DesktopPlaylistSidebarFilter.CREATED_BY_ME ->
+            if (ownershipVerified) accountPlaylists.filter { it.browseId in ownedPlaylistIds } else emptyList()
+        DesktopPlaylistSidebarFilter.SUBSCRIBED ->
+            if (ownershipVerified) accountPlaylists.filter { it.browseId in savedPlaylistIds } else emptyList()
+    }
+    // Local playlists are always user-created; they belong in both All and Made by me.
+    val visibleLocalPlaylists = when (playlistFilter) {
+        DesktopPlaylistSidebarFilter.ALL,
+        DesktopPlaylistSidebarFilter.CREATED_BY_ME -> localPlaylists
+        DesktopPlaylistSidebarFilter.SUBSCRIBED -> emptyList()
+    }
+    val showPlaylistCovers = DesktopContentPreferences.showPlaylistCoversInSidebar
     val width by animateDpAsState(
         targetValue = if (collapsed) 72.dp else 220.dp,
         animationSpec = tween(durationMillis = 180),
@@ -6500,38 +8223,191 @@ private fun DesktopSidebar(
             Spacer(Modifier.height(6.dp))
             HorizontalDivider(color = desktopChromeDivider())
             Spacer(Modifier.height(12.dp))
+            if (!collapsed) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Playlists",
+                        color = DesktopSecondary,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Box {
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(9.dp))
+                                .desktopHoverFill(alpha = 0.08f)
+                                .clickable { playlistFilterMenuOpen = true },
+                            color = DesktopTheme.palette.navSelectedSurface,
+                            shape = RoundedCornerShape(9.dp),
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                Text(
+                                    if (ownershipLoading && needsOwnership) "Checking…" else playlistFilter.label,
+                                    color = DesktopForeground,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    "⌄",
+                                    color = DesktopSecondary,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = playlistFilterMenuOpen,
+                            onDismissRequest = { playlistFilterMenuOpen = false },
+                        ) {
+                            DesktopPlaylistSidebarFilter.entries.forEach { option ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                option.label,
+                                                fontWeight = if (playlistFilter == option) FontWeight.SemiBold else FontWeight.Medium,
+                                            )
+                                            Text(
+                                                option.description,
+                                                color = DesktopSecondary,
+                                                style = MaterialTheme.typography.labelSmall,
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        playlistFilter = option
+                                        playlistFilterMenuOpen = false
+                                    },
+                                    enabled = option != DesktopPlaylistSidebarFilter.SUBSCRIBED || youtubeSignedIn,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             val playlistNavState = rememberLazyListState()
+            val playlistNavScrollbarAdapter = remember(playlistNavState) {
+                DesktopScrollableScrollbarAdapter(playlistNavState)
+            }
+            val sidebarScrollScope = rememberCoroutineScope()
             if (collapsed) {
                 DesktopSidebarItem(DesktopIcons.Actions.PlaylistPlay, "Browse playlists", false, collapsed = true) {
                     onToggleCollapse()
                 }
                 Spacer(Modifier.weight(1f))
-            } else LazyColumn(
-                state = playlistNavState,
-                modifier = Modifier.fillMaxWidth().weight(1f).desktopTopScrollFade(playlistNavState),
-                contentPadding = PaddingValues(bottom = 8.dp),
-            ) {
-                items(accountPlaylists, key = { "account:${it.browseId}" }) { playlist ->
+            } else {
+                var dragScrollDirection by remember { mutableStateOf(0) }
+                LaunchedEffect(dragScrollDirection) {
+                    while (dragScrollDirection != 0) {
+                        playlistNavState.scrollBy(dragScrollDirection * 8f)
+                        delay(16L)
+                    }
+                }
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    LazyColumn(
+                        state = playlistNavState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(playlistNavState) {
+                                coroutineScope {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                                            if (event.type != PointerEventType.Scroll || !DesktopSongDragRegistry.isDragging) continue
+                                            val change = event.changes.firstOrNull() ?: continue
+                                            val delta = change.scrollDelta.y
+                                            if (delta != 0f) {
+                                                change.consume()
+                                                sidebarScrollScope.launch { playlistNavState.scrollBy(delta * 1.35f) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            .desktopTopScrollFade(playlistNavState),
+                        contentPadding = PaddingValues(top = 20.dp, bottom = 20.dp, end = 14.dp),
+                    ) {
+                if (needsOwnership && ownershipVerified && ownershipUnknownCount > 0) {
+                    item(key = "playlist-ownership-unknown") {
+                        Text(
+                            "$ownershipUnknownCount playlist${if (ownershipUnknownCount == 1) "" else "s"} could not be classified. " +
+                                "Open All to see them.",
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                            color = DesktopSecondary.copy(alpha = 0.68f),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                items(visibleAccountPlaylists, key = { "account:${it.browseId}" }) { playlist ->
+                    var dropHovered by remember(playlist.browseId) { mutableStateOf(false) }
                     DesktopSidebarItem(
                         DesktopIcons.Actions.PlaylistPlay,
                         playlist.title,
                         !settingsOpen && openedCollectionId == playlist.browseId,
+                        modifier = Modifier.desktopSongDropTarget(
+                            onDrop = { payload -> onDropAccountPlaylist(playlist, payload) },
+                            onHoverChanged = { dropHovered = it },
+                        ),
+                        dropTargetHovered = dropHovered,
+                        dropTargetActive = dropHovered,
+                        thumbnailUrl = playlist.thumbnailUrl.takeIf { showPlaylistCovers },
                     ) { onOpenAccountPlaylist(playlist) }
                 }
-                items(localPlaylists, key = { "local:${it.id}" }) { playlist ->
+                items(visibleLocalPlaylists, key = { "local:${it.id}" }) { playlist ->
+                    var dropHovered by remember(playlist.id) { mutableStateOf(false) }
                     DesktopSidebarItem(
                         DesktopIcons.Actions.PlaylistPlay,
                         playlist.title,
                         !settingsOpen && openedCollectionId == playlist.id,
+                        modifier = Modifier.desktopSongDropTarget(
+                            onDrop = { payload -> onDropLocalPlaylist(playlist, payload) },
+                            onHoverChanged = { dropHovered = it },
+                        ),
+                        dropTargetHovered = dropHovered,
+                        dropTargetActive = dropHovered,
+                        thumbnailUrl = playlist.songs.firstOrNull()?.thumbnailUrl.takeIf { showPlaylistCovers },
                     ) { onOpenLocalPlaylist(playlist) }
                 }
-                if (accountPlaylists.isEmpty() && localPlaylists.isEmpty()) {
+                if (visibleAccountPlaylists.isEmpty() && visibleLocalPlaylists.isEmpty()) {
                     item {
                         Text(
-                            "Your playlists will appear here",
+                            when {
+                                needsOwnership && youtubeSignedIn && ownershipLoading -> "Checking playlist ownership…"
+                                needsOwnership && youtubeSignedIn && ownershipError != null -> ownershipError!!
+                                playlistFilter == DesktopPlaylistSidebarFilter.SUBSCRIBED && !youtubeSignedIn ->
+                                    "Sign in to see subscribed playlists"
+                                playlistFilter == DesktopPlaylistSidebarFilter.CREATED_BY_ME ->
+                                    "No playlists created by you were found"
+                                playlistFilter == DesktopPlaylistSidebarFilter.SUBSCRIBED ->
+                                    "No subscribed playlists were found"
+                                else -> "Your playlists will appear here"
+                            },
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
                             color = DesktopSecondary.copy(alpha = 0.68f),
                             style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                    }
+                    Box(
+                        Modifier.align(Alignment.TopCenter).fillMaxWidth().height(20.dp)
+                            .desktopSongDragScrollEdgeTarget(-1) { dragScrollDirection = it },
+                    )
+                    Box(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(20.dp)
+                            .desktopSongDragScrollEdgeTarget(1) { dragScrollDirection = it },
+                    )
+                    if (playlistNavState.canScrollForward || playlistNavState.canScrollBackward) {
+                        DesktopVerticalScrollbar(
+                            adapter = playlistNavScrollbarAdapter,
+                            modifier = Modifier.align(Alignment.CenterEnd),
                         )
                     }
                 }
@@ -6597,7 +8473,10 @@ private fun DesktopSidebarItem(
     selected: Boolean,
     collapsed: Boolean = false,
     logo: org.jetbrains.compose.resources.DrawableResource? = null,
+    thumbnailUrl: String? = null,
     modifier: Modifier = Modifier,
+    dropTargetHovered: Boolean = false,
+    dropTargetActive: Boolean = false,
     onClick: () -> Unit,
 ) {
     val navShape = RoundedCornerShape(8.dp)
@@ -6637,6 +8516,8 @@ private fun DesktopSidebarItem(
                 )
                 if (logo != null) {
                     Icon(painterResource(logo), label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(20.dp))
+                } else if (thumbnailUrl != null) {
+                    DesktopArtwork(thumbnailUrl, Modifier.size(20.dp).clip(RoundedCornerShape(5.dp)), px = ROW_ART_PX)
                 } else {
                     Icon(icon, label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(20.dp))
                 }
@@ -6648,9 +8529,19 @@ private fun DesktopSidebarItem(
         modifier
             .fillMaxWidth()
             .clip(navShape)
-            .background(if (selected) DesktopTheme.palette.navSelectedSurface else Color.Transparent)
-            .then(selectedRim)
-            .desktopHoverFill(alpha = if (selected) 0.035f else 0.075f)
+            .background(
+                when {
+                    dropTargetHovered -> DesktopTheme.palette.navAccent.copy(alpha = 0.22f)
+                    dropTargetActive -> DesktopTheme.palette.navAccent.copy(alpha = 0.055f)
+                    selected -> DesktopTheme.palette.navSelectedSurface
+                    else -> Color.Transparent
+                },
+            )
+            .then(
+                if (dropTargetActive) Modifier.border(1.35.dp, DesktopTheme.palette.navAccent.copy(alpha = 0.96f), navShape)
+                else selectedRim,
+            )
+            .desktopHoverFill(alpha = if (selected || dropTargetHovered) 0.035f else 0.075f)
             .clickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -6666,6 +8557,8 @@ private fun DesktopSidebarItem(
         Spacer(Modifier.width(6.dp))
         if (logo != null) {
             Icon(painterResource(logo), label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(18.dp))
+        } else if (thumbnailUrl != null) {
+            DesktopArtwork(thumbnailUrl, Modifier.size(18.dp).clip(RoundedCornerShape(5.dp)), px = ROW_ART_PX)
         } else {
             Icon(icon, label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(18.dp))
         }
@@ -6930,7 +8823,6 @@ internal fun DesktopSearchField(
 internal fun DesktopFrame(
     containerColor: Color,
     hasFloatingPlayer: Boolean,
-    homePanelOverlay: Boolean,
     fullBleedTop: Boolean = false,
     menuPortal: DesktopMenuPortalState,
     onMenuClosed: () -> Unit,
@@ -6957,6 +8849,7 @@ internal fun DesktopFrame(
 ) {
     val haze = remember { HazeState() }
     val menuHaze = remember { HazeState() }
+    val globalScrollbarRegistry = remember { DesktopGlobalScrollbarRegistry() }
     menuPortal.onClosed = onMenuClosed
     val oldTopPlayerEnabled by DesktopAppearanceSettings.enableOldTopMusicPlayerStyle.collectAsState()
     val fullScreen by DesktopWindowMode.fullScreen.collectAsState()
@@ -6972,6 +8865,25 @@ internal fun DesktopFrame(
     val density = LocalDensity.current
     val systemDensity = LocalDesktopSystemDensity.current ?: density
     val integratedTitleBarSpacerHeight = DesktopWindowsCaptionMetrics.integratedTitleBarHeight(uiScalePercent)
+    val artworkLoadObserver: ((Boolean, Long, Int, String?) -> Unit)? = remember {
+        if (!DesktopStartupDiagnostics.isEnabled) {
+            null
+        } else {
+            { success, durationNanos, attempt, dataSource ->
+                // Only slow/error requests are useful during manual diagnosis. Keep this off
+                // the Compose draw and image-decoder threads with the existing bounded reporter.
+                if (!success || durationNanos >= 250_000_000L) {
+                    DesktopPlaybackDiagnostics.report {
+                        DesktopTrackLog.log(
+                            "[ARTWORK_UI] result=${if (success) "success" else "error"} " +
+                                "durationMs=${durationNanos / 1_000_000} attempt=$attempt " +
+                                "source=${dataSource ?: "unknown"}",
+                        )
+                    }
+                }
+            }
+        }
+    }
     LaunchedEffect(
         DesktopWindowsNativeCaption.attachedRevision,
         integratedCaptionActive,
@@ -6991,10 +8903,12 @@ internal fun DesktopFrame(
     hitTestRegistry.overlayBlocked = menuPortal.entry.value != null
     val hasIntegratedTitleBarSpacer = !oldTopPlayerEnabled && integratedCaptionActive && !fullBleedTop
     CompositionLocalProvider(
+        LocalDesktopArtworkLoadObserver provides artworkLoadObserver,
         LocalDesktopHaze provides haze,
         LocalDesktopMenuPortal provides menuPortal,
         LocalDesktopTitleBarHitTestRegistry provides hitTestRegistry,
         LocalDesktopIntegratedTitleBar provides hasIntegratedTitleBarSpacer,
+        LocalDesktopGlobalScrollbarRegistry provides globalScrollbarRegistry,
     ) {
         Box(modifier.fillMaxSize().background(containerColor).desktopMenuPointer(menuPortal)) {
             // Preserve blur for the floating player; the sidebar itself remains opaque.
@@ -7034,8 +8948,10 @@ internal fun DesktopFrame(
                                             .height(integratedTitleBarSpacerHeight),
                                     )
                                 }
+                                // Geometry and material are independent: every page reserves the
+                                // measured panel width, while Home can still keep its frosted material.
                                 DesktopPageWithSidePanel(
-                                    overlayPanel = homePanelOverlay,
+                                    overlayPanel = false,
                                     modifier = Modifier.fillMaxWidth().weight(1f),
                                     panel = trailing,
                                 ) {
@@ -7068,10 +8984,8 @@ internal fun DesktopFrame(
                                                 )
                                             }
                                         }
-                                        // Home paints beneath the frosted panel, but the floating player
-                                        // must be laid out within the uncovered area just like Search.
-                                        // Read the panel's animated measured width to avoid overlap
-                                        // while opening, closing, or resizing the desktop window.
+                                        // The page column already excludes the trailing panel's measured
+                                        // animated width, so the floating player stays inside the reflowed viewport.
                                         val shelfEndInset = LocalDesktopShelfEndInset.current
                                         val playerEndPadding = with(density) { shelfEndInset().coerceAtLeast(0).toDp() }
                                         Box(
@@ -7157,26 +9071,47 @@ internal fun DesktopFrame(
  * ink so a page of text stays readable over it.
  */
 @Composable
-private fun DesktopPageBackdrop(artworkUrl: String?, transparentBase: Boolean) {
+private fun DesktopPageBackdrop(
+    artworkUrl: String?,
+    ambientArtworkUrl: String? = null,
+    transparentBase: Boolean,
+) {
     val fallbackColor = if (DesktopTheme.isLight) DesktopTheme.palette.replaySurface else DesktopBackground
     Box(
         Modifier
             .fillMaxSize()
             .then(if (transparentBase) Modifier else Modifier.background(fallbackColor)),
     ) {
-        if (artworkUrl == null) return@Box
-        DesktopMesh(artworkUrl)
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color.Black.copy(alpha = 0.30f),
-                        Color.Black.copy(alpha = 0.72f),
-                        Color.Black.copy(alpha = 0.88f),
+        when {
+            artworkUrl != null -> {
+                DesktopMesh(artworkUrl)
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Black.copy(alpha = 0.30f),
+                                Color.Black.copy(alpha = 0.72f),
+                                Color.Black.copy(alpha = 0.88f),
+                            ),
+                        ),
                     ),
-                ),
-            ),
-        )
+                )
+            }
+            !ambientArtworkUrl.isNullOrBlank() -> {
+                val palette = rememberDesktopArtworkPalette(ambientArtworkUrl)
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.radialGradient(
+                            listOf(
+                                palette.primary.copy(alpha = if (DesktopTheme.isDark) 0.16f else 0.10f),
+                                palette.secondary.copy(alpha = if (DesktopTheme.isDark) 0.08f else 0.055f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    ),
+                )
+            }
+        }
     }
 }
 
@@ -7217,6 +9152,7 @@ private fun DesktopArtistPage(
     /** The ⋮ on a top song, or a right-click on it. */
     onOpenMenu: (Song) -> Unit,
     onShelfItemClick: (ShelfItem, String?) -> Unit,
+    onOpenShelfDestination: (HomeShelf) -> Unit,
     /** Null for a guest: a channel subscription is the account's. */
     onToggleSubscription: ((SubscriptionState) -> Unit)?,
     contentPadding: PaddingValues,
@@ -7285,6 +9221,7 @@ private fun DesktopArtistPage(
                         null
                     }
                 val artistListState = rememberLazyListState()
+                RegisterDesktopGlobalScrollbar(artistListState)
                 val collapseProgress by remember(artistListState) {
                     derivedStateOf {
                         if (artistListState.firstVisibleItemIndex > 0) 1f
@@ -7353,6 +9290,13 @@ private fun DesktopArtistPage(
                                             },
                                             onPlaySong = { index -> onPlaySongs(top, index) },
                                             onOpenMenu = onOpenMenu,
+                                            onOpenTopSongs = artist.moreSongsBrowseId?.let { browseId ->
+                                                {
+                                                    onOpenShelfDestination(
+                                                        HomeShelf(title = "Top Songs", items = emptyList(), moreBrowseId = browseId),
+                                                    )
+                                                }
+                                            },
                                         )
                                     }
                                 }
@@ -7360,7 +9304,11 @@ private fun DesktopArtistPage(
                                 shelves.forEach { shelf ->
                                     item(key = "artist-shelf-${shelf.title}") {
                                         Box(Modifier.padding(top = 18.dp)) {
-                                            DesktopShelf(shelf, onItemClick = onShelfItemClick)
+                                            DesktopShelf(
+                                                shelf,
+                                                onItemClick = onShelfItemClick,
+                                                onOpenMore = onOpenShelfDestination,
+                                            )
                                         }
                                     }
                                 }
@@ -7455,7 +9403,10 @@ private fun DesktopArtistPage(
 }
 
 internal fun shouldUseCircularArtistFallback(art: DesktopAppleArtistArt?): Boolean =
-    art?.wideVideoUrl == null && art?.squareVideoUrl == null
+    art?.wideVideoUrl == null && art?.squareVideoUrl == null && art?.hasWideArtwork != true
+
+internal fun computeArtistStillBackdropAlpha(collapseProgress: Float): Float =
+    0.82f * (1f - collapseProgress.coerceIn(0f, 1f) * 0.55f)
 
 internal fun shouldUseLetterboxFeatherMotion(
     art: DesktopAppleArtistArt?,
@@ -7529,15 +9480,17 @@ private fun DesktopArtistBanner(
                 backdropUrl,
                 Modifier
                     .matchParentSize()
-                    .blur(if (reducedBlur) 0.dp else 72.dp)
-                    .graphicsLayer { alpha = 0.42f * (1f - collapseProgress * 0.55f) },
+                    .blur(if (reducedBlur) 0.dp else 18.dp)
+                    .graphicsLayer { alpha = computeArtistStillBackdropAlpha(collapseProgress) },
                 px = HEADER_ART_PX,
             )
             Box(
                 Modifier.matchParentSize().background(
                     Brush.verticalGradient(
-                        0f to background.copy(alpha = 0.28f),
-                        0.55f to background.copy(alpha = 0.70f),
+                        0f to background.copy(alpha = 0.18f),
+                        0.42f to background.copy(alpha = 0.40f),
+                        0.68f to background.copy(alpha = 0.70f),
+                        0.86f to background.copy(alpha = 0.92f),
                         1f to background,
                     ),
                 ),
@@ -7926,6 +9879,7 @@ private fun DesktopArtistHighlights(
     onReleaseClick: (ShelfItem) -> Unit,
     onPlaySong: (Int) -> Unit,
     onOpenMenu: (Song) -> Unit,
+    onOpenTopSongs: (() -> Unit)? = null,
 ) {
     BoxWithConstraints(
         Modifier.fillMaxWidth().padding(
@@ -7951,6 +9905,7 @@ private fun DesktopArtistHighlights(
                     isPlaying = isPlaying,
                     onPlaySong = onPlaySong,
                     onOpenMenu = onOpenMenu,
+                    onOpenTopSongs = onOpenTopSongs,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -7970,6 +9925,7 @@ private fun DesktopArtistHighlights(
                         isPlaying = isPlaying,
                         onPlaySong = onPlaySong,
                         onOpenMenu = onOpenMenu,
+                        onOpenTopSongs = onOpenTopSongs,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -7986,6 +9942,8 @@ private fun DesktopArtistLatestRelease(
 ) {
     val hoverInteraction = remember { MutableInteractionSource() }
     val hovered by hoverInteraction.collectIsHoveredAsState()
+    val coverHoverInteraction = remember { MutableInteractionSource() }
+    val coverHovered by coverHoverInteraction.collectIsHoveredAsState()
     val shape = RoundedCornerShape(8.dp)
     Column(modifier) {
         SectionTitle("Latest Release", gutter = 0.dp)
@@ -8001,17 +9959,24 @@ private fun DesktopArtistLatestRelease(
             Box(
                 Modifier
                     .size(145.dp)
-                    .clip(shape)
-                    .background(DesktopGlass)
-                    .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), shape),
+                    .hoverable(coverHoverInteraction)
+                    .desktopCoverHover(coverHovered, shape),
             ) {
-                DesktopArtwork(
-                    release.thumbnailUrl,
-                    Modifier.fillMaxSize(),
-                    px = 320,
-                    hoverMode = ArtworkHoverMode.DARKEN_ONLY,
-                    hovered = hovered,
-                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .clip(shape)
+                        .background(DesktopGlass)
+                        .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), shape),
+                ) {
+                    DesktopArtwork(
+                        release.thumbnailUrl,
+                        Modifier.fillMaxSize(),
+                        px = 320,
+                        hoverMode = ArtworkHoverMode.DARKEN_ONLY,
+                        hovered = hovered,
+                    )
+                }
             }
             Column(Modifier.weight(1f).padding(start = 16.dp, end = 12.dp)) {
                 Regex("""\b(?:19|20)\d{2}\b""").find(release.subtitle)?.value?.let { year ->
@@ -8050,11 +10015,19 @@ private fun DesktopArtistTopSongs(
     isPlaying: Boolean = false,
     onPlaySong: (Int) -> Unit,
     onOpenMenu: (Song) -> Unit,
+    onOpenTopSongs: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (songs.isEmpty()) return
     Column(modifier) {
-        SectionTitle("Top Songs", gutter = 0.dp)
+        SectionTitle(
+            "Top Songs",
+            gutter = 0.dp,
+            trailing = if (onOpenTopSongs != null) {
+                { TextButton(onClick = { onOpenTopSongs() }) { Text("View all") } }
+            } else null,
+            onClick = onOpenTopSongs,
+        )
         Spacer(Modifier.height(12.dp))
         BoxWithConstraints {
             val columnSpacing = DESKTOP_SHELF_SPACING
@@ -8069,10 +10042,15 @@ private fun DesktopArtistTopSongs(
                             val isCurrent = currentSong?.videoId == song.videoId
                             CompactTrackRow(
                                 title = song.title,
-                                subtitle = song.albumName?.takeIf(String::isNotBlank) ?: song.artist,
+                                subtitle = listOfNotNull(
+                                    song.albumName?.takeIf(String::isNotBlank) ?: song.artist.takeIf(String::isNotBlank),
+                                    song.viewCountText,
+                                ).joinToString(" · "),
                                 thumbnailUrl = song.thumbnailUrl,
                                 onClick = { onPlaySong(index) },
                                 onLongPress = { onOpenMenu(song) },
+                                song = song,
+                                selectionCandidates = songs,
                                 isCurrent = isCurrent,
                                 isPlaying = isCurrent && isPlaying,
                                 showDivider = rowIdx < column.lastIndex,
@@ -8138,7 +10116,26 @@ private fun Song.withSource(source: DesktopQueueSource?): Song = when {
 }
 
 private data class DesktopArtistTarget(val browseId: String, val name: String)
-private data class DesktopBrowseTarget(val browseId: String, val title: String, val params: String?)
+private data class DesktopPendingPlaylistAdd(
+    val accountPlaylist: UserPlaylist? = null,
+    val localPlaylistId: String? = null,
+    val playlistTitle: String,
+    val selectedSongs: List<Song>,
+    val alreadyPresentVideoIds: Set<String>,
+    val beforeEntries: List<Song>? = null,
+)
+private data class DesktopPendingPlaylistLookupFailure(
+    val accountPlaylist: UserPlaylist,
+    val selectedSongs: List<Song>,
+    val reason: String,
+)
+private data class DesktopBrowseTarget(
+    val browseId: String,
+    val title: String,
+    val params: String?,
+    val profileAvatarUrl: String? = null,
+    val isProfile: Boolean = false,
+)
 
 /** One place the window has been: which page, and whatever was open on it. */
 private data class DesktopNavEntry(
@@ -8169,8 +10166,10 @@ private fun DesktopHistoryPage(
     downloadInProgress: Set<String>,
     contentPadding: PaddingValues,
     menu: (@Composable (Song) -> Unit)? = null,
+    onContextMenu: ((Song) -> Unit)? = null,
 ) {
     val historyListState = rememberLazyListState()
+    RegisterDesktopGlobalScrollbar(historyListState)
     DesktopPageScaffold(contentPadding) {
         LazyColumn(
             state = historyListState,
@@ -8198,6 +10197,8 @@ private fun DesktopHistoryPage(
                     downloaded = it.videoId in downloadedIds,
                     downloadInProgress = it.videoId in downloadInProgress,
                     menu = menu,
+                    selectionCandidates = history,
+                    onContextMenu = onContextMenu,
                 )
             }
         }
@@ -8218,6 +10219,7 @@ internal fun DesktopDownloadsPage(
     onRemovePlaylist: (DesktopPlaylistDownload) -> Unit,
     contentPadding: PaddingValues,
     menu: (@Composable (Song) -> Unit)? = null,
+    onContextMenu: ((Song) -> Unit)? = null,
 ) {
     DesktopLocalMusicPage(
         persistence = persistence,
@@ -8225,6 +10227,7 @@ internal fun DesktopDownloadsPage(
         onSongClick = onSongClick,
         contentPadding = contentPadding,
         menu = menu,
+        onContextMenu = onContextMenu,
         title = DesktopStrings["downloads", "Downloads"],
         subtitle = DesktopStrings["d_available_offline", "Available offline"],
         emptyIcon = BitChordIcons.Download,
@@ -8270,6 +10273,7 @@ private fun DesktopPlaylistDownloadsContent(
     }
     val showGrid = view == DesktopLibraryView.GRID
     val gridState = rememberLazyGridState()
+    RegisterDesktopGlobalScrollbar(gridState)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = if (showGrid) desktopShelfCardCount(maxWidth + DesktopPageGutter * 2) else 1
         LazyVerticalGrid(
@@ -8299,6 +10303,51 @@ private fun DesktopPlaylistDownloadsContent(
 /** The decode a tile's cover asks for — wide enough that even the widest column keeps its detail. */
 private const val TILE_ART_PX = 400
 
+/**
+ * A small lift and soft accent shadow for artwork covers. The content is clipped by
+ * the caller inside this outer layer, so the shadow can breathe beyond the artwork's
+ * rounded edges without changing the surrounding card's hit target.
+ */
+@Composable
+private fun Modifier.desktopCoverHover(
+    hovered: Boolean,
+    shape: RoundedCornerShape,
+): Modifier {
+    val lift by animateDpAsState(
+        targetValue = if (hovered) (-3).dp else 0.dp,
+        animationSpec = tween(durationMillis = 200),
+        label = "desktop-cover-lift",
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (hovered) 1.025f else 1f,
+        animationSpec = tween(durationMillis = 200),
+        label = "desktop-cover-scale",
+    )
+    val elevation by animateDpAsState(
+        targetValue = if (hovered) 13.dp else 0.dp,
+        animationSpec = tween(durationMillis = 200),
+        label = "desktop-cover-glow-elevation",
+    )
+    val glow by animateFloatAsState(
+        targetValue = if (hovered) 1f else 0f,
+        animationSpec = tween(durationMillis = 200),
+        label = "desktop-cover-glow-alpha",
+    )
+    return this
+        .graphicsLayer {
+            translationY = lift.toPx()
+            scaleX = scale
+            scaleY = scale
+        }
+        .shadow(
+            elevation = elevation,
+            shape = shape,
+            clip = false,
+            ambientColor = DesktopAccent.copy(alpha = 0.18f * glow),
+            spotColor = DesktopAccent.copy(alpha = 0.28f * glow),
+        )
+}
+
 /** The tile a downloaded collection stands on — a square cover carrying its state, opened by a click, kept by its menu. */
 @Composable
 private fun DesktopPlaylistDownloadTile(
@@ -8311,51 +10360,62 @@ private fun DesktopPlaylistDownloadTile(
 ) {
     val tileHoverInteraction = remember { MutableInteractionSource() }
     val tileHovered by tileHoverInteraction.collectIsHoveredAsState()
+    val coverHoverInteraction = remember { MutableInteractionSource() }
+    val coverHovered by coverHoverInteraction.collectIsHoveredAsState()
+    val coverShape = RoundedCornerShape(14.dp)
     Column(Modifier.fillMaxWidth().hoverable(tileHoverInteraction).desktopNoHoverClickable { onOpen() }) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp))) {
-            DesktopArtwork(
-                record.thumbnailUrl,
-                Modifier.matchParentSize(),
-                px = TILE_ART_PX,
-                hoverMode = ArtworkHoverMode.DARKEN_ONLY,
-                hovered = tileHovered,
-            )
-            // A short scrim along the foot of the cover — the bar and the badges
-            // read against busy artwork because of it.
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            0.62f to Color.Transparent,
-                            1f to Color.Black.copy(alpha = 0.42f),
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .hoverable(coverHoverInteraction)
+                .desktopCoverHover(coverHovered, coverShape),
+        ) {
+            Box(Modifier.matchParentSize().clip(coverShape)) {
+                DesktopArtwork(
+                    record.thumbnailUrl,
+                    Modifier.matchParentSize(),
+                    px = TILE_ART_PX,
+                    hoverMode = ArtworkHoverMode.DARKEN_ONLY,
+                    hovered = tileHovered,
+                )
+                // A short scrim along the foot of the cover — the bar and the badges
+                // read against busy artwork because of it.
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.62f to Color.Transparent,
+                                1f to Color.Black.copy(alpha = 0.42f),
+                            ),
                         ),
-                    ),
-            )
-            if (progress.downloading) {
-                LinearProgressIndicator(
-                    progress = { progress.fraction },
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp),
-                    color = DesktopAccent,
-                    trackColor = DesktopForeground.copy(alpha = 0.2f),
+                )
+                if (progress.downloading) {
+                    LinearProgressIndicator(
+                        progress = { progress.fraction },
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp),
+                        color = DesktopAccent,
+                        trackColor = DesktopForeground.copy(alpha = 0.2f),
+                    )
+                }
+                when {
+                    progress.complete -> DesktopPlaylistDownloadTileBadge(
+                        DesktopIcons.Actions.Downloaded,
+                        "Available offline",
+                        DesktopAccent,
+                    )
+                    stale -> DesktopPlaylistDownloadTileBadge(
+                        DesktopIcons.Actions.Refresh,
+                        "Update available",
+                        DesktopSecondary,
+                    )
+                }
+                DesktopPlaylistDownloadMenuButton(
+                    onOpen, onUpdate, onRemove, modifier = Modifier.align(Alignment.TopEnd), visible = tileHovered,
                 )
             }
-            when {
-                progress.complete -> DesktopPlaylistDownloadTileBadge(
-                    DesktopIcons.Actions.Downloaded,
-                    "Available offline",
-                    DesktopAccent,
-                )
-                stale -> DesktopPlaylistDownloadTileBadge(
-                    DesktopIcons.Actions.Refresh,
-                    "Update available",
-                    DesktopSecondary,
-                )
-            }
-            DesktopPlaylistDownloadMenuButton(
-                onOpen, onUpdate, onRemove, modifier = Modifier.align(Alignment.TopEnd), visible = tileHovered,
-            )
         }
         Spacer(Modifier.height(8.dp))
         DesktopPlaylistDownloadLabels(record, progress, stale)
@@ -8515,6 +10575,7 @@ private fun DesktopLocalMusicPage(
     emptyDescription: String = "Put audio files in your Music folder and reopen this page.",
     persistenceKey: String = "local",
     menu: (@Composable (Song) -> Unit)? = null,
+    onContextMenu: ((Song) -> Unit)? = null,
     /** A Playlists tab between Songs and Artists — the Downloads page's downloaded collections. */
     playlistsTab: (@Composable (DesktopLibraryView) -> Unit)? = null,
     /** Copy for the songs list's own empty state, for a page that has a playlists tab to show instead. */
@@ -8697,13 +10758,14 @@ private fun DesktopLocalMusicPage(
                     Text(drillDown!!.first, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 }
                 Spacer(Modifier.height(6.dp))
-                DesktopLibrarySongContent(drillDown!!.second, view, onSongClick, menu)
+                DesktopLibrarySongContent(drillDown!!.second, view, onSongClick, menu, onContextMenu = onContextMenu)
             } else when (tabs[selectedTab]) {
                 DownloadsTab.SONGS -> DesktopLibrarySongContent(
                     filteredSongs,
                     view,
                     onSongClick,
                     menu,
+                    onContextMenu = onContextMenu,
                     emptyTitle = songsEmptyTitle,
                     emptyDescription = songsEmptyDescription,
                 )
@@ -8730,11 +10792,18 @@ private fun DesktopLibrarySongContent(
     view: DesktopLibraryView,
     onSongClick: (Song) -> Unit,
     menu: (@Composable (Song) -> Unit)? = null,
+    onContextMenu: ((Song) -> Unit)? = null,
     emptyTitle: String = "No matching music",
     emptyDescription: String = "Try a different search.",
 ) {
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
+    val activeScrollState: ScrollableState? = when {
+        songs.isEmpty() -> null
+        view == DesktopLibraryView.GRID -> gridState
+        else -> listState
+    }
+    RegisterDesktopGlobalScrollbar(activeScrollState)
     if (songs.isEmpty()) {
         DesktopEmptyPage(BitChordIcons.Search, emptyTitle, emptyDescription)
     } else if (view == DesktopLibraryView.GRID) {
@@ -8751,13 +10820,67 @@ private fun DesktopLibrarySongContent(
                 gridItems(songs, key = Song::videoId) { song ->
                     val artworkHoverInteraction = remember { MutableInteractionSource() }
                     val artworkHovered by artworkHoverInteraction.collectIsHoveredAsState()
-                    Column(Modifier.fillMaxWidth().hoverable(artworkHoverInteraction).desktopNoHoverClickable { onSongClick(song) }) {
-                        DesktopArtwork(
-                            song.thumbnailUrl,
-                            Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)),
-                            hoverMode = ArtworkHoverMode.DARKEN_ONLY,
-                            hovered = artworkHovered,
+                    val selectionHooks = LocalDesktopSongSelectionHooks.current
+                    val selected = selectionHooks?.isSelected?.invoke(song) == true
+                    val selectionToggle = selectionHooks?.let { hooks ->
+                        { hooks.onSelect(song, songs, true, false) }
+                    }
+                    val rowClick = if (selectionHooks != null) {
+                        Modifier.desktopSongSelectionClick(
+                            onPlay = { onSongClick(song) },
+                            onSelect = { control, shift -> selectionHooks.onSelect(song, songs, control, shift) },
                         )
+                    } else {
+                        Modifier.desktopNoHoverClickable { onSongClick(song) }
+                    }
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .hoverable(artworkHoverInteraction)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) DesktopTheme.palette.navSelectedSurface else Color.Transparent)
+                            .then(rowClick)
+                            .contextClick(onContextMenu?.let { handler -> { handler(song) } }),
+                    ) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp))) {
+                            DesktopArtwork(
+                                song.thumbnailUrl,
+                                Modifier.fillMaxSize(),
+                                px = CARD_ART_PX,
+                                hoverMode = ArtworkHoverMode.DARKEN_ONLY,
+                                hovered = artworkHovered,
+                            )
+                            if (artworkHovered) {
+                                Box(
+                                    Modifier.align(Alignment.TopStart).padding(8.dp),
+                                ) {
+                                    DesktopPlaylistDragHandle(LocalDesktopSongDragModifier.current(song))
+                                }
+                            }
+                            if (selectionToggle != null && (artworkHovered || selected)) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(8.dp)
+                                        .size(23.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.5f))
+                                        .clickable(onClick = selectionToggle),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (selected) {
+                                        Box(
+                                            Modifier.size(14.dp).clip(CircleShape).background(DesktopTheme.palette.navAccent),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(DesktopIcons.Actions.CheckCircle, "Selected", tint = Color.White, modifier = Modifier.size(12.dp))
+                                        }
+                                    } else {
+                                        Box(Modifier.size(11.dp).border(1.4.dp, Color.White.copy(alpha = 0.9f), CircleShape))
+                                    }
+                                }
+                            }
+                        }
                         Spacer(Modifier.height(8.dp))
                         Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                         Text(song.artist, color = DesktopSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -8780,6 +10903,8 @@ private fun DesktopLibrarySongContent(
                     onToggleLike = null,
                     downloaded = song.localPath != null,
                     menu = menu,
+                    selectionCandidates = songs,
+                    onContextMenu = onContextMenu,
                 )
             }
         }
@@ -8794,6 +10919,12 @@ private fun DesktopLibraryGroupingContent(
 ) {
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
+    val activeScrollState: ScrollableState? = when {
+        groups.isEmpty() -> null
+        view == DesktopLibraryView.GRID -> gridState
+        else -> listState
+    }
+    RegisterDesktopGlobalScrollbar(activeScrollState)
     if (groups.isEmpty()) {
         DesktopEmptyPage(BitChordIcons.Search, "Nothing here yet", "Music will be grouped as it is added.")
     } else if (view == DesktopLibraryView.GRID) {
@@ -8814,6 +10945,7 @@ private fun DesktopLibraryGroupingContent(
                         DesktopArtwork(
                             group.value.firstOrNull()?.thumbnailUrl,
                             Modifier.fillMaxWidth().aspectRatio(1f).clip(CircleShape),
+                            px = CARD_ART_PX,
                             hoverMode = ArtworkHoverMode.DARKEN_ONLY,
                             hovered = artworkHovered,
                         )
@@ -8841,6 +10973,7 @@ private fun DesktopLibraryGroupingContent(
                     DesktopArtwork(
                         group.value.firstOrNull()?.thumbnailUrl,
                         Modifier.size(54.dp).clip(CircleShape),
+                        px = ROW_ART_PX,
                         hoverMode = ArtworkHoverMode.DARKEN_ONLY,
                         hovered = artworkHovered,
                     )
@@ -8856,6 +10989,17 @@ private fun DesktopLibraryGroupingContent(
     }
 }
 
+internal fun shouldShowCollectionHeaderWash(
+    collectionType: BrowseType,
+    enabled: Boolean,
+    firstVisibleItemIndex: Int,
+): Boolean =
+    (collectionType == BrowseType.PLAYLIST || collectionType == BrowseType.ALBUM) &&
+        enabled && firstVisibleItemIndex == 0
+
+internal fun playlistHeaderWashTranslationY(scrollOffsetPx: Int): Float =
+    -scrollOffsetPx.toFloat()
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DesktopCollectionPage(
@@ -8868,11 +11012,22 @@ private fun DesktopCollectionPage(
     /** Copies the release's own YouTube Music link; null for anything with no link to share. */
     onShare: (() -> Unit)?,
     onRemoveFromPlaylist: ((Song) -> Unit)?,
+    onRemoveSongsFromPlaylist: ((List<Song>) -> Unit)?,
+    onAddSongsToPlaylist: (List<Song>) -> Unit,
+    onAddSuggestedSong: (suspend (String, Song) -> Result<Unit>)?,
+    onPlaylistTitleRestored: (String) -> Unit,
+    onUndoMove: suspend (DesktopPlaylistHistoryEntry) -> Result<Unit>,
+    onPlaylistOrderRestored: (List<Song>) -> Unit,
+    onPlaylistReordered: (List<String>, List<Song>) -> Unit,
+    onSetPlaylistVideoOrder: (PlaylistVideoOrder) -> Unit,
+    serverSortMode: PlaylistVideoOrder?,
     likedIds: Set<String>,
     onPlaySongs: (List<Song>, Int) -> Unit,
     onShuffle: (List<Song>) -> Unit,
     onDownloadAll: (List<Song>) -> Unit,
     signedIn: Boolean,
+    activeAccount: DesktopGoogleAccount?,
+    activeProfileId: String?,
     onLibraryChanged: () -> Unit,
     onStartMix: (Song) -> Unit,
     onQueueSongs: (List<Song>, Boolean) -> Unit,
@@ -8890,23 +11045,735 @@ private fun DesktopCollectionPage(
     /** Throws the whole-collection download away; offered when a record exists. */
     onRemovePlaylistDownload: (() -> Unit)? = null,
     contentPadding: PaddingValues,
+    onContextMenu: ((Song) -> Unit)? = null,
+    onPlaylistArtworkChanged: () -> Unit,
+    onOpenIntegrations: () -> Unit,
+    onOpenPlaylistAuthor: (String, String, String?) -> Unit,
+    onOpenArtist: (String, String) -> Unit,
+    onOpenAlbum: (String) -> Unit,
 ) {
-    val songs = collection.songs
+    var reorderMode by remember(collection.browseId) { mutableStateOf(false) }
+    var reorderLoading by remember(collection.browseId) { mutableStateOf(false) }
+    var reorderSaving by remember(collection.browseId) { mutableStateOf(false) }
+    var reorderAfterManualChange by remember(collection.browseId) { mutableStateOf(false) }
+    var reorderSongs by remember(collection.browseId) { mutableStateOf<List<Song>?>(null) }
+    var originalReorderIds by remember(collection.browseId) { mutableStateOf<List<String>?>(null) }
+    var reorderError by remember(collection.browseId) { mutableStateOf<String?>(null) }
+    val songs = reorderSongs ?: collection.songs
+    var playlistArtworkDialogOpen by remember(collection.browseId) { mutableStateOf(false) }
+    var resolvingPlaylistAuthor by remember(collection.browseId) { mutableStateOf(false) }
+    // Long provider descriptions start compact, but can be expanded without navigating away.
+    var descriptionExpanded by remember(collection.browseId, collection.description) {
+        mutableStateOf(false)
+    }
+    var descriptionHasOverflow by remember(collection.browseId, collection.description) {
+        mutableStateOf(false)
+    }
+    val selectedTracks = DesktopSongSelection.selectedSongs
+    val playableSelectedTracks = selectedTracks.filter(Song::isAvailable)
+    LaunchedEffect(collection.browseId, collection.songs, collection.continuation, loadingMore) {
+        DesktopSongSelection.includeLoadedPage(
+            collection.songs,
+            hasMorePages = collection.continuation != null || loadingMore,
+        )
+    }
     // The phone's "search this list": a filter over the rows already loaded.
     var searching by remember(collection.browseId) { mutableStateOf(false) }
     var listQuery by remember(collection.browseId) { mutableStateOf("") }
-    val shownSongs = remember(songs, listQuery) {
-        val needle = listQuery.trim()
-        songs.withIndex().filter { (_, song) ->
-            needle.isBlank() || song.title.contains(needle, ignoreCase = true) ||
-                song.artist.contains(needle, ignoreCase = true) ||
-                song.albumName.orEmpty().contains(needle, ignoreCase = true)
+    var sortMenuOpen by remember(collection.browseId) { mutableStateOf(false) }
+    var sortMode by remember(collection.browseId) { mutableStateOf("default") }
+    // Cache normalized search text and title sort keys once per loaded playlist snapshot.
+    // Typing into the filter now scans the prebuilt index instead of lowercasing every row again.
+    // Reorder mode skips the index entirely, because each drag intentionally replaces the list.
+    val playlistSearchIndex = remember(songs, reorderMode) {
+        if (reorderMode) null else buildDesktopPlaylistSearchIndex(songs)
+    }
+    val shownSongs = remember(songs, playlistSearchIndex, listQuery, sortMode, reorderMode) {
+        if (reorderMode) {
+            songs.withIndex().toList()
+        } else {
+            filterDesktopPlaylistSearchIndex(
+                index = checkNotNull(playlistSearchIndex),
+                query = listQuery,
+                sortMode = sortMode,
+            )
         }
     }
+    val playlistDragSourceKind = when {
+        collection.type != BrowseType.PLAYLIST -> null
+        collection.browseId.startsWith("VL") && collection.owned == true ->
+            DesktopPlaylistDragSourceKind.ACCOUNT
+        !collection.browseId.startsWith("VL") && !collection.browseId.startsWith(SPOTIFY_PAGE_PREFIX) ->
+            DesktopPlaylistDragSourceKind.LOCAL
+        else -> null
+    }
+    val searchStatus = if (collection.type == BrowseType.PLAYLIST) {
+        playlistCollectionSearchStatus(
+            query = listQuery,
+            matchCount = shownSongs.size,
+            loadedTrackCount = songs.size,
+            hasMorePages = collection.continuation != null,
+            loadingMore = loadingMore,
+        )
+    } else {
+        null
+    }
     var moreOpen by remember(collection.browseId) { mutableStateOf(false) }
+    var duplicateDialogOpen by remember(collection.browseId) { mutableStateOf(false) }
+    var duplicateScanRequested by remember(collection.browseId) { mutableStateOf(false) }
+    var historyDialogOpen by remember(collection.browseId) { mutableStateOf(false) }
+    var historyEntries by remember(collection.browseId) { mutableStateOf(emptyList<DesktopPlaylistHistoryEntry>()) }
+    var historyBusyId by remember(collection.browseId) { mutableStateOf<String?>(null) }
+    var historyError by remember(collection.browseId) { mutableStateOf<String?>(null) }
+    var undoNoticeError by remember(collection.browseId) { mutableStateOf<String?>(null) }
+    var replacementTarget by remember(collection.browseId) { mutableStateOf<Song?>(null) }
+    val latestUndoNotice by DesktopPlaylistHistory.latestUndoNotice.collectAsState()
+    val activeUndoNotice = latestUndoNotice?.takeIf { notice ->
+        val age = (System.currentTimeMillis() - notice.createdAtEpochMs).coerceAtLeast(0L)
+        (notice.playlistId == collection.playlistId ||
+            notice.move?.sourcePlaylistId == collection.playlistId ||
+            notice.move?.destinationPlaylistId == collection.playlistId) &&
+            notice.undoneAtEpochMs == null &&
+            (age < PLAYLIST_UNDO_NOTICE_DURATION_MS || historyBusyId == notice.id || undoNoticeError != null)
+    }
+    LaunchedEffect(latestUndoNotice?.id) {
+        undoNoticeError = null
+    }
+    LaunchedEffect(activeUndoNotice?.id, historyBusyId, undoNoticeError) {
+        val notice = activeUndoNotice ?: return@LaunchedEffect
+        if (historyBusyId != null) return@LaunchedEffect
+        val age = (System.currentTimeMillis() - notice.createdAtEpochMs).coerceAtLeast(0L)
+        val remaining = if (undoNoticeError != null) {
+            PLAYLIST_UNDO_NOTICE_DURATION_MS
+        } else {
+            (PLAYLIST_UNDO_NOTICE_DURATION_MS - age).coerceAtLeast(0L)
+        }
+        delay(remaining)
+        if (historyBusyId == null) {
+            DesktopPlaylistHistory.dismissNotice(notice.id)
+            undoNoticeError = null
+        }
+    }
+    val duplicateGroups = remember(songs, duplicateScanRequested) {
+        if (duplicateScanRequested) findPlaylistDuplicateGroups(songs) else emptyList()
+    }
     val scope = rememberCoroutineScope()
+    val playlistAuthorDataAuth = remember { DesktopYouTubeDataAuth() }
+    val playlistAuthorDataApi = remember { DesktopYouTubeDataApi() }
+    val playlistSuggestions = remember(
+        collection.browseId, collection.songs, collection.suggestedSongs, collection.owned,
+    ) {
+        desktopPlaylistSuggestions(collection)
+    }
+    var addingSuggestedSongIds by remember(collection.browseId) { mutableStateOf(emptySet<String>()) }
+    var suggestedAddError by remember(collection.browseId) { mutableStateOf<String?>(null) }
+    val showPlaylistSuggestions = collection.type == BrowseType.PLAYLIST &&
+        collection.owned == true &&
+        collection.browseId.startsWith("VL") &&
+        collection.continuation == null &&
+        !loadingMore &&
+        !searching &&
+        listQuery.isBlank() &&
+        !reorderMode &&
+        playlistSuggestions.isNotEmpty()
+
+    fun addSuggestedSong(song: Song) {
+        val add = onAddSuggestedSong ?: return
+        if (song.videoId in addingSuggestedSongIds) return
+        addingSuggestedSongIds = addingSuggestedSongIds + song.videoId
+        suggestedAddError = null
+        scope.launch {
+            val result = try {
+                add(collection.browseId, song)
+            } catch (failure: Exception) {
+                Result.failure(failure)
+            }
+            addingSuggestedSongIds = addingSuggestedSongIds - song.videoId
+            result.fold(
+                onSuccess = { suggestedAddError = null },
+                onFailure = { failure ->
+                    suggestedAddError = failure.message ?: "Could not add this song to the playlist."
+                },
+            )
+        }
+    }
+
+    fun refreshPlaylistHistory() {
+        historyEntries = DesktopPlaylistHistory.entries(collection.playlistId)
+    }
+
+    fun removePlaylistHistoryEntry(entry: DesktopPlaylistHistoryEntry) {
+        DesktopPlaylistHistory.remove(collection.playlistId, entry.id)
+            .onSuccess {
+                historyError = null
+                DesktopPlaylistHistory.dismissNotice(entry.id)
+                undoNoticeError = null
+                refreshPlaylistHistory()
+            }
+            .onFailure { failure ->
+                historyError = failure.message ?: "Could not remove that history entry."
+            }
+    }
+
+    suspend fun replaceUnavailableTrack(
+        unavailableTrack: Song,
+        replacement: Song,
+    ): Result<Unit> {
+        var beforeOrder: List<String>? = null
+        var addedEntryId: String? = null
+        var originalRemovalStarted = false
+
+        return try {
+            check(collection.type == BrowseType.PLAYLIST &&
+                collection.owned == true &&
+                collection.browseId.startsWith("VL")
+            ) {
+                "Only playlists owned by this account can replace unavailable tracks."
+            }
+            check(!unavailableTrack.isAvailable) {
+                "This track is no longer marked unavailable. Refresh the playlist before replacing it."
+            }
+            check(replacement.isAvailable && !replacement.isVideo &&
+                DesktopSearchClient.isVideoId(replacement.videoId)
+            ) {
+                "Choose an available YouTube Music song as the replacement."
+            }
+            check(replacement.videoId != unavailableTrack.videoId) {
+                "The replacement must be a different recording."
+            }
+
+            val beforeRows = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+            val capturedOrder = beforeRows.map { row ->
+                row.setVideoId?.takeIf(String::isNotBlank)
+                    ?: error("This playlist does not expose stable entry IDs for every track.")
+            }
+            check(capturedOrder.isNotEmpty() && capturedOrder.size == capturedOrder.distinct().size) {
+                "The playlist entries could not be identified uniquely. Nothing was changed."
+            }
+            beforeOrder = capturedOrder
+
+            val oldEntryId = unavailableTrack.setVideoId?.takeIf(String::isNotBlank)
+                ?: error("The unavailable track has no stable playlist entry ID.")
+            check(beforeRows.count { row ->
+                row.setVideoId == oldEntryId &&
+                    row.videoId == unavailableTrack.videoId &&
+                    !row.isAvailable
+            } == 1) {
+                "The playlist changed or this unavailable entry is no longer present. Refresh before trying again."
+            }
+
+            val addedPairs = DesktopSearchClient.addToPlaylistEntries(
+                collection.playlistId,
+                listOf(replacement.videoId),
+            ).getOrThrow()
+            val created = addedPairs.singleOrNull()
+            check(created != null &&
+                created.first == replacement.videoId &&
+                created.second.isNotBlank()
+            ) {
+                "YouTube did not confirm the new playlist entry. Refresh the playlist before trying again."
+            }
+            addedEntryId = created.second
+
+            val afterAddRows = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+            val plan = planUnavailableTrackReplacement(
+                beforeRows = beforeRows,
+                afterAddRows = afterAddRows,
+                unavailableTrack = unavailableTrack,
+                replacement = replacement,
+                addedEntryId = created.second,
+            ) ?: error(
+                "The playlist changed while the replacement was being added. The original track was left in place."
+            )
+
+            val afterAddOrder = afterAddRows.map { it.setVideoId.orEmpty() }
+            DesktopSearchClient.reorderPlaylist(
+                collection.playlistId,
+                afterAddOrder,
+                plan.orderWithBothEntries,
+            ).getOrThrow()
+
+            val reorderedRows = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+            val reorderedOrder = reorderedRows.map { row ->
+                row.setVideoId?.takeIf(String::isNotBlank)
+                    ?: error("The temporary playlist order could not be verified.")
+            }
+            check(reorderedOrder == plan.orderWithBothEntries) {
+                "BitChord could not confirm the replacement position. The original track was not removed."
+            }
+
+            // Once this request starts, its remote outcome may be ambiguous if the response is lost.
+            // Leave both rows untouched on failure and let the user refresh instead of risking data loss.
+            originalRemovalStarted = true
+            DesktopSearchClient.removeFromPlaylist(
+                collection.playlistId,
+                listOf(plan.oldEntryId to plan.oldVideoId),
+            ).getOrThrow()
+
+            val finalRows = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+            val finalOrder = finalRows.map { row ->
+                row.setVideoId?.takeIf(String::isNotBlank)
+                    ?: error("The updated playlist could not be verified.")
+            }
+            check(finalOrder == plan.finalOrder) {
+                "The replacement may have been saved, but BitChord could not confirm the final playlist order. Refresh before making another change."
+            }
+
+            DesktopPlaylistHistory.recordReplaced(
+                playlistId = collection.playlistId,
+                playlistTitle = collection.title,
+                beforeOrder = capturedOrder,
+                afterOrder = plan.finalOrder,
+                replacedTrack = plan.oldTrack,
+                replacementTrack = plan.replacementTrack,
+            ).onFailure { failure ->
+                DesktopTrackLog.log(
+                    "playlist history: could not record replacement in " +
+                        collection.playlistId + ": " + failure.message,
+                )
+                DesktopPlayerHost.showMessage(
+                    "Track replaced, but the Undo record could not be saved. " +
+                        "Check playlist history before making another edit.",
+                )
+            }
+            onPlaylistOrderRestored(finalRows)
+            Result.success(Unit)
+        } catch (failure: kotlinx.coroutines.CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            val knownAddedEntryId = addedEntryId
+            val originalOrder = beforeOrder
+            if (!originalRemovalStarted && knownAddedEntryId != null && originalOrder != null) {
+                val rollback = runCatching {
+                    val latestRows = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                    val latestOrder = latestRows.map { row ->
+                        row.setVideoId?.takeIf(String::isNotBlank)
+                            ?: error("The playlist no longer exposes stable entry IDs.")
+                    }
+                    val addedRows = latestRows.filter { it.setVideoId == knownAddedEntryId }
+                    check(addedRows.size == 1 && addedRows.single().videoId == replacement.videoId &&
+                        latestOrder.filterNot { it == knownAddedEntryId } == originalOrder
+                    ) {
+                        "The playlist changed after the suggestion was added; the new row was left untouched."
+                    }
+                    DesktopSearchClient.removeFromPlaylist(
+                        collection.playlistId,
+                        listOf(knownAddedEntryId to replacement.videoId),
+                    ).getOrThrow()
+                    val confirmedRows = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                    val confirmedOrder = confirmedRows.map { row ->
+                        row.setVideoId?.takeIf(String::isNotBlank)
+                            ?: error("The rollback could not be verified.")
+                    }
+                    check(confirmedOrder == originalOrder) {
+                        "The suggestion was removed, but the original playlist order could not be confirmed."
+                    }
+                }
+                if (rollback.isFailure) {
+                    return Result.failure(
+                        IllegalStateException(
+                            "The replacement stopped before removing the unavailable song. " +
+                                "BitChord could not safely roll back the added suggestion; refresh and inspect the playlist. " +
+                                (rollback.exceptionOrNull()?.message.orEmpty()),
+                            failure,
+                        ),
+                    )
+                }
+            } else if (!originalRemovalStarted && knownAddedEntryId == null && originalOrder != null) {
+                return Result.failure(
+                    IllegalStateException(
+                        "The add request did not return a stable entry ID. The unavailable song was not removed; " +
+                            "refresh the playlist to check whether YouTube added a second row.",
+                        failure,
+                    ),
+                )
+            }
+            Result.failure(failure)
+        }
+    }
+
+    fun undoPlaylistHistoryEntry(entry: DesktopPlaylistHistoryEntry) {
+        if (historyBusyId != null || entry.undoneAtEpochMs != null) return
+        historyBusyId = entry.id
+        historyError = null
+        scope.launch {
+            try {
+                when (entry.action) {
+                    DesktopPlaylistHistoryAction.MOVE -> {
+                        onUndoMove(entry).getOrThrow()
+                    }
+                    DesktopPlaylistHistoryAction.REPLACE -> {
+                        var currentRows = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                        var plan = planUnavailableTrackReplacementUndo(entry, currentRows)
+                            ?: error("The playlist changed outside BitChord. The replacement was not undone.")
+
+                        if (plan.phase == DesktopPlaylistReplacementUndoPhase.ADD_ORIGINAL) {
+                            val original = entry.tracks.singleOrNull()
+                                ?: error("The replacement history has no original track snapshot.")
+                            val added = DesktopSearchClient.addToPlaylistEntries(
+                                collection.playlistId,
+                                listOf(original.videoId),
+                            ).getOrThrow()
+                            check(added.size == 1 &&
+                                added.single().first == original.videoId &&
+                                added.single().second.isNotBlank()
+                            ) {
+                                "YouTube did not confirm restoring the original track. Retry Undo to finish."
+                            }
+                            currentRows = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                            plan = planUnavailableTrackReplacementUndo(entry, currentRows)
+                                ?: error("The restored original track could not be identified safely. Retry Undo to finish.")
+                        }
+
+                        if (plan.phase == DesktopPlaylistReplacementUndoPhase.REORDER_BOTH) {
+                            val currentOrder = currentRows.map { row ->
+                                row.setVideoId?.takeIf(String::isNotBlank)
+                                    ?: error("The playlist no longer exposes stable entry IDs.")
+                            }
+                            DesktopSearchClient.reorderPlaylist(
+                                collection.playlistId,
+                                currentOrder,
+                                plan.orderWithBothEntries,
+                            ).getOrThrow()
+                            currentRows = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                            plan = planUnavailableTrackReplacementUndo(entry, currentRows)
+                                ?: error("The original track was restored, but its position could not be verified. Retry Undo.")
+                        }
+
+                        if (plan.phase == DesktopPlaylistReplacementUndoPhase.REMOVE_REPLACEMENT) {
+                            DesktopSearchClient.removeFromPlaylist(
+                                collection.playlistId,
+                                listOf(plan.replacementEntryId to plan.replacementVideoId),
+                            ).getOrThrow()
+                            currentRows = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                            plan = planUnavailableTrackReplacementUndo(entry, currentRows)
+                                ?: error("The replacement row was removed, but the restored playlist could not be verified.")
+                        }
+
+                        check(plan.phase == DesktopPlaylistReplacementUndoPhase.ALREADY_RESTORED) {
+                            "The replacement could not be safely undone. Refresh the playlist before trying again."
+                        }
+                        onPlaylistOrderRestored(currentRows)
+                    }
+                    DesktopPlaylistHistoryAction.RENAME -> {
+                        val expectedTitle = entry.afterTitle
+                            ?: error("This history entry is missing the newer playlist name.")
+                        val restoredTitle = entry.beforeTitle
+                            ?: error("This history entry is missing the previous playlist name.")
+                        val current = DesktopSearchClient.browse(collection.browseId).getOrThrow()
+                        when (current.title) {
+                            expectedTitle -> {
+                                DesktopSearchClient.renamePlaylist(collection.playlistId, restoredTitle).getOrThrow()
+                                val confirmed = DesktopSearchClient.browse(collection.browseId).getOrThrow()
+                                check(confirmed.title == restoredTitle) {
+                                    "BitChord could not confirm the restored playlist name. Reload the playlist before trying again."
+                                }
+                            }
+                            restoredTitle -> Unit // A previous attempt succeeded; only its confirmation was interrupted.
+                            else -> error("The playlist name changed outside BitChord. Nothing was undone.")
+                        }
+                        onPlaylistTitleRestored(restoredTitle)
+                    }
+                    DesktopPlaylistHistoryAction.REORDER -> {
+                        val latest = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                        val currentOrder = latest.map { song ->
+                            song.setVideoId?.takeIf(String::isNotBlank)
+                                ?: error("The playlist no longer exposes stable entry IDs. Nothing was reordered.")
+                        }
+                        when {
+                            currentOrder == entry.beforeOrder -> onPlaylistOrderRestored(latest)
+                            canUndoPlaylistHistoryOrder(currentOrder, entry.afterOrder) -> {
+                                DesktopSearchClient.reorderPlaylist(
+                                    collection.playlistId,
+                                    currentOrder,
+                                    entry.beforeOrder,
+                                ).getOrThrow()
+                                val confirmed = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                                val confirmedOrder = confirmed.map { song ->
+                                    song.setVideoId?.takeIf(String::isNotBlank)
+                                        ?: error("The restored playlist order could not be verified.")
+                                }
+                                check(confirmedOrder == entry.beforeOrder) {
+                                    "BitChord could not confirm the restored order. Reload the playlist before trying again."
+                                }
+                                onPlaylistOrderRestored(confirmed)
+                            }
+                            else -> error("The playlist order changed elsewhere. Reload it; this history entry was not applied.")
+                        }
+                    }
+                    DesktopPlaylistHistoryAction.ADD -> {
+                        val latest = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                        val currentOrder = latest.map { song ->
+                            song.setVideoId?.takeIf(String::isNotBlank)
+                                ?: error("The playlist no longer exposes stable entry IDs. Nothing was removed.")
+                        }
+                        when {
+                            currentOrder == entry.beforeOrder -> onPlaylistOrderRestored(latest)
+                            currentOrder == entry.afterOrder -> {
+                                check(entry.tracks.isNotEmpty()) { "This addition history entry has no removable track IDs." }
+                                DesktopSearchClient.removeFromPlaylist(
+                                    collection.playlistId,
+                                    entry.tracks.map { it.entryId to it.videoId },
+                                ).getOrThrow()
+                                val confirmed = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                                val confirmedOrder = confirmed.map { song ->
+                                    song.setVideoId?.takeIf(String::isNotBlank)
+                                        ?: error("The updated playlist could not be verified.")
+                                }
+                                check(confirmedOrder == entry.beforeOrder) {
+                                    "BitChord could not confirm the removed tracks. Reload the playlist before trying again."
+                                }
+                                onPlaylistOrderRestored(confirmed)
+                            }
+                            else -> error("The playlist changed elsewhere. Nothing was removed.")
+                        }
+                    }
+                    DesktopPlaylistHistoryAction.REMOVE -> {
+                        val latest = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                        var currentOrder = latest.map { song ->
+                            song.setVideoId?.takeIf(String::isNotBlank)
+                                ?: error("The playlist no longer exposes stable entry IDs. Nothing was restored.")
+                        }
+                        var currentSongs = latest
+                        var currentHistoryTracks = latest.map { song ->
+                            DesktopPlaylistHistoryTrack(song.setVideoId.orEmpty(), song.videoId, song.title, song.artist)
+                        }
+
+                        if (currentOrder == entry.afterOrder) {
+                            check(entry.tracks.isNotEmpty()) { "This removal history entry has no songs to restore." }
+                            DesktopSearchClient.addToPlaylistEntries(
+                                collection.playlistId,
+                                entry.tracks.map(DesktopPlaylistHistoryTrack::videoId),
+                            ).getOrThrow()
+                            currentSongs = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                            currentHistoryTracks = currentSongs.map { song ->
+                                DesktopPlaylistHistoryTrack(song.setVideoId.orEmpty(), song.videoId, song.title, song.artist)
+                            }
+                            currentOrder = currentSongs.map { song ->
+                                song.setVideoId?.takeIf(String::isNotBlank)
+                                    ?: error("The restored tracks do not have stable playlist entry IDs.")
+                            }
+                        }
+
+                        val restoredOrder = restoredOrderAfterReadding(entry, currentHistoryTracks)
+                            ?: error("The playlist changed elsewhere, or the restored tracks could not be identified safely.")
+                        if (currentOrder != restoredOrder) {
+                            DesktopSearchClient.reorderPlaylist(
+                                collection.playlistId,
+                                currentOrder,
+                                restoredOrder,
+                            ).getOrThrow()
+                            currentSongs = DesktopSearchClient.playlistEntries(collection.browseId).getOrThrow()
+                            val confirmedOrder = currentSongs.map { song ->
+                                song.setVideoId?.takeIf(String::isNotBlank)
+                                    ?: error("The restored playlist order could not be verified.")
+                            }
+                            check(confirmedOrder == restoredOrder) {
+                                "BitChord could not confirm the restored playlist order. Reload the playlist before trying again."
+                            }
+                        }
+                        onPlaylistOrderRestored(currentSongs)
+                    }
+                }
+                DesktopPlaylistHistory.markUndone(collection.playlistId, entry.id).getOrThrow()
+                DesktopPlaylistHistory.dismissNotice(entry.id)
+                undoNoticeError = null
+            } catch (failure: kotlinx.coroutines.CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                historyError = failure.message ?: "Could not undo this playlist change."
+                if (activeUndoNotice?.id == entry.id) undoNoticeError = historyError
+                DesktopTrackLog.log("playlist history: undo failed: ${failure.message}")
+            } finally {
+                historyBusyId = null
+                refreshPlaylistHistory()
+            }
+        }
+    }
+
+    fun exportPlaylist(format: DesktopPlaylistExport.Format) {
+        if (collection.type != BrowseType.PLAYLIST) return
+        scope.launch {
+            DesktopPlayerHost.showMessage("Preparing playlist export…")
+            val exportSongs = if (collection.browseId.startsWith("VL")) {
+                DesktopSearchClient.playlistEntries(collection.browseId)
+            } else {
+                Result.success(songs)
+            }
+            val tracks = exportSongs.getOrNull()
+            if (tracks == null) {
+                DesktopPlayerHost.showMessage(
+                    "Could not load the complete playlist: ${exportSongs.exceptionOrNull()?.message ?: "Unknown error"}",
+                )
+                return@launch
+            }
+            val target = DesktopPlaylistExport.chooseDestination(collection.title, format) ?: return@launch
+            val written = runCatching {
+                withContext(Dispatchers.IO) {
+                    DesktopPlaylistExport.write(
+                        target = target,
+                        format = format,
+                        playlistId = collection.browseId,
+                        title = collection.title,
+                        songs = tracks,
+                    )
+                }
+            }
+            written.onSuccess {
+                DesktopPlayerHost.showMessage("Exported ${tracks.size} songs to ${target.fileName}")
+            }.onFailure { failure ->
+                DesktopPlayerHost.showMessage("Could not export playlist: ${failure.message ?: "Unknown error"}")
+            }
+        }
+    }
+
+    // Automatically follow every continuation when a collection opens. Remember the token
+    // before requesting it so a failed page does not create an automatic retry loop; the
+    // footer remains available as an explicit retry path.
+    var autoLoadAttemptedToken by remember(collection.browseId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(collection.browseId, collection.continuation, collection.type, loadingMore) {
+        val token = collection.continuation
+        if (collection.type == BrowseType.PLAYLIST &&
+            token != null &&
+            !loadingMore &&
+            token != autoLoadAttemptedToken
+        ) {
+            autoLoadAttemptedToken = token
+            onLoadMore()
+        }
+    }
+
+    fun movePlaylistSong(from: Int, to: Int) {
+        val current = reorderSongs ?: return
+        if (from !in current.indices || to !in current.indices || from == to) return
+        reorderSongs = current.toMutableList().apply {
+            val moved = removeAt(from)
+            add(to, moved)
+        }
+    }
+
+    fun beginPlaylistReorder() {
+        if (reorderLoading || reorderSaving || reorderMode) return
+        if (serverSortMode != PlaylistVideoOrder.MANUAL) {
+            reorderError = "Choose Manual playlist order before moving tracks."
+            return
+        }
+        reorderLoading = true
+        reorderError = null
+        scope.launch {
+            DesktopSearchClient.playlistEntries(collection.browseId)
+                .onSuccess { entries ->
+                    val ids = entries.mapNotNull(Song::setVideoId)
+                    if (entries.isEmpty() || ids.size != entries.size || ids.any(String::isBlank) || ids.distinct().size != ids.size) {
+                        reorderError = "This playlist does not expose stable entry IDs for every track."
+                    } else {
+                        reorderSongs = entries
+                        originalReorderIds = ids
+                        sortMode = "default"
+                        sortMenuOpen = false
+                        searching = false
+                        listQuery = ""
+                        reorderMode = true
+                    }
+                }
+                .onFailure { failure ->
+                    reorderError = failure.message ?: "Could not load the complete playlist order."
+                }
+            reorderLoading = false
+        }
+    }
+
+    LaunchedEffect(reorderAfterManualChange, serverSortMode, collection.loading) {
+        if (
+            reorderAfterManualChange &&
+            serverSortMode == PlaylistVideoOrder.MANUAL &&
+            !collection.loading
+        ) {
+            reorderAfterManualChange = false
+            beginPlaylistReorder()
+        }
+    }
+
+    fun cancelPlaylistReorder() {
+        reorderMode = false
+        reorderSongs = null
+        originalReorderIds = null
+        reorderError = null
+    }
+
+    fun savePlaylistReorder() {
+        val before = originalReorderIds ?: return
+        val orderedSongs = reorderSongs ?: return
+        val target = orderedSongs.mapNotNull(Song::setVideoId)
+        if (target.size != orderedSongs.size || target.size != before.size ||
+            target.toSet() != before.toSet() || target.distinct().size != target.size
+        ) {
+            reorderError = "The playlist changed while it was being reordered. Reload it before saving."
+            return
+        }
+        if (target == before) {
+            onPlaylistReordered(before, orderedSongs)
+            cancelPlaylistReorder()
+            return
+        }
+        reorderSaving = true
+        reorderError = null
+        scope.launch {
+            // Check that another device has not changed the playlist since we loaded the drag list.
+            // Never submit positions calculated from a stale snapshot.
+            DesktopSearchClient.playlistEntries(collection.browseId)
+                .onSuccess { latestEntries ->
+                    val latestIds = latestEntries.mapNotNull(Song::setVideoId)
+                    if (latestIds != before) {
+                        reorderError = "This playlist changed elsewhere. Cancel and reopen Reorder to load its latest order."
+                    } else {
+                        val moveResult = DesktopSearchClient.reorderPlaylist(
+                            collection.playlistId,
+                            latestIds,
+                            target,
+                        )
+                        if (moveResult.isSuccess) {
+                            onPlaylistReordered(before, orderedSongs)
+                            cancelPlaylistReorder()
+                        } else {
+                            // A large reorder can be sent in batches. If a later batch fails,
+                            // earlier moves may already have reached YouTube. Re-read the real
+                            // order before offering a retry, so the next Save starts from reality.
+                            val moveFailure = moveResult.exceptionOrNull()
+                            DesktopSearchClient.playlistEntries(collection.browseId)
+                                .onSuccess { actualEntries ->
+                                    val actualIds = actualEntries.mapNotNull(Song::setVideoId)
+                                    val sameEntries = actualIds.size == target.size &&
+                                        actualIds.distinct().size == actualIds.size &&
+                                        actualIds.toSet() == target.toSet()
+                                    if (!sameEntries) {
+                                        reorderError = "The playlist changed while saving. Cancel and reopen Reorder to reload it."
+                                    } else if (actualIds == target) {
+                                        onPlaylistReordered(before, actualEntries)
+                                        cancelPlaylistReorder()
+                                    } else {
+                                        if (actualIds != before) onPlaylistReordered(before, actualEntries)
+                                        originalReorderIds = actualIds
+                                        reorderError = "Some moves were saved before the connection failed. Press Save order again to finish."
+                                    }
+                                }
+                                .onFailure { refreshFailure ->
+                                    reorderError = "The save could not be confirmed. Cancel and reopen Reorder before trying again. " +
+                                        (moveFailure?.message ?: refreshFailure.message.orEmpty())
+                                }
+                        }
+                    }
+                }
+                .onFailure { failure ->
+                    reorderError = failure.message ?: "Could not verify the playlist before saving."
+                }
+            reorderSaving = false
+        }
+    }
     val pinnedIds by DesktopAppUiHost.pinnedPlaylists.collectAsState()
-    val playableSongs = remember(songs) { songs.filter { it.unresolvedSpotifyTrack() == null } }
+    val playableSongs = remember(songs) {
+        songs.filter { it.isAvailable && it.unresolvedSpotifyTrack() == null }
+    }
     // A saved YouTube playlist/album can be toggled from its overflow. Spotify playlists
     // have no YouTube library state and are never rated against a Spotify identifier.
     var libraryState by remember(collection.browseId) {
@@ -8927,11 +11794,131 @@ private fun DesktopCollectionPage(
             !it.matches(Regex("\\d{1,2}:\\d{2}(?::\\d{2})?")) &&
             !it.matches(Regex("[0-9,.]+\\s*(?:songs?|tracks?)", RegexOption.IGNORE_CASE))
     }.orEmpty()
-    val appleAlbumInfo by produceState<DesktopAppleAlbumInfo?>(null, collection.title, credit, collection.type) {
+    val activePlaylistProfile = remember(activeAccount?.accountId, activeProfileId, activeAccount?.profiles) {
+        activeAccount?.let { account -> desktopYouTubeProfileForSelection(account, activeProfileId) }
+    }
+    val playlistAuthor = desktopPlaylistAuthorPresentation(collection, activePlaylistProfile)
+    val playlistAuthorName = playlistAuthor?.name
+    val playlistAuthorAvatar = playlistAuthor?.avatarUrl
+    val playlistAuthorBrowseId = playlistAuthor?.browseId
+    val activeProfileHandle = playlistAuthor?.handle
+    val canResolvePlaylistAuthorHandle =
+        collection.type == BrowseType.PLAYLIST &&
+            collection.owned == true &&
+            !collection.collaborative &&
+            playlistAuthorBrowseId == null &&
+            playlistAuthorName != null &&
+            activeProfileHandle != null
+
+    fun openPlaylistAuthor() {
+        val knownBrowseId = playlistAuthorBrowseId
+        if (knownBrowseId != null) {
+            onOpenPlaylistAuthor(knownBrowseId, playlistAuthorName.orEmpty(), playlistAuthorAvatar)
+            return
+        }
+        if (!canResolvePlaylistAuthorHandle || resolvingPlaylistAuthor) return
+
+        val targetAccount = activeAccount ?: run {
+            onOpenIntegrations()
+            return
+        }
+        val expectedSubject = targetAccount.youtubeDataOidcSubject
+            ?.trim()
+            ?.takeIf(String::isNotBlank)
+        val targetProfile = activePlaylistProfile ?: run {
+            onOpenIntegrations()
+            return
+        }
+        val requestedHandle = activeProfileHandle ?: return
+
+        if (expectedSubject == null || !playlistAuthorDataAuth.isConfigured()) {
+            onOpenIntegrations()
+            return
+        }
+
+        resolvingPlaylistAuthor = true
+        scope.launch {
+            try {
+                val accessToken = when (
+                    val authorization = playlistAuthorDataAuth.authorize(expectedSubject)
+                ) {
+                    DesktopYouTubeDataAuth.Outcome.NeedsConsent -> {
+                        onOpenIntegrations()
+                        return@launch
+                    }
+                    is DesktopYouTubeDataAuth.Outcome.Granted -> authorization.accessToken
+                }
+                val channel = playlistAuthorDataApi.findOwnedChannelByHandle(
+                    accessToken = accessToken,
+                    handle = requestedHandle,
+                )
+                if (channel == null) {
+                    DesktopPlayerHost.showMessage(
+                        "This public profile could not be verified for the active Google account.",
+                    )
+                    return@launch
+                }
+
+                // A slow network response must not open a profile for an account or
+                // channel the listener switched away from while this lookup was running.
+                val currentAccount = DesktopAccounts.active()
+                val currentProfile = DesktopAccounts.activeProfile()
+                val sameActiveIdentity =
+                    currentAccount != null &&
+                        currentAccount.accountId == targetAccount.accountId &&
+                        currentAccount.youtubeDataOidcSubject?.trim() == expectedSubject &&
+                        currentProfile != null &&
+                        currentProfile.profileId == targetProfile.profileId &&
+                        currentProfile.handle.trim() == requestedHandle
+                if (!sameActiveIdentity) {
+                    DesktopPlayerHost.showMessage(
+                        "The active YouTube profile changed. Open the creator again to retry.",
+                    )
+                    return@launch
+                }
+
+                onOpenPlaylistAuthor(
+                    channel.id,
+                    playlistAuthorName.orEmpty(),
+                    playlistAuthorAvatar,
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                DesktopTrackLog.log("public YouTube profile handle lookup failed")
+                DesktopPlayerHost.showMessage("Could not verify this public YouTube profile.")
+            } finally {
+                resolvingPlaylistAuthor = false
+            }
+        }
+    }
+
+    val displayCredit = if (
+        collection.type == BrowseType.PLAYLIST &&
+        playlistAuthorName != null &&
+        credit.equals(playlistAuthorName, ignoreCase = true)
+    ) "" else credit
+    val albumArtist = remember(songs, credit) {
+        desktopAlbumArtistPresentation(songs, credit)
+    }
+    val albumArtistName = albumArtist.name
+    val albumArtistBrowseId = albumArtist.browseId
+    val appleArtistArtRevision by DesktopAppleArtistArtRepository.updates.collectAsState()
+    val appleAlbumArtistArt by produceState<DesktopAppleArtistArt?>(
+        initialValue = DesktopAppleArtistArtRepository.cached(albumArtistName),
+        key1 = albumArtistName,
+        key2 = appleArtistArtRevision,
+        key3 = collection.type,
+    ) {
+        value = if (collection.type == BrowseType.ALBUM && albumArtistName.isNotBlank()) {
+            DesktopAppleArtistArtRepository.artFor(albumArtistName)
+        } else null
+    }
+    val appleAlbumInfo by produceState<DesktopAppleAlbumInfo?>(null, collection.title, albumArtistName, collection.type) {
         value = if (collection.type == BrowseType.ALBUM) {
             DesktopAppleArtistArtRepository.albumInfoFor(
                 album = collection.title,
-                artist = credit.ifBlank { songs.firstOrNull()?.artist.orEmpty() },
+                artist = albumArtistName,
             )
         } else {
             null
@@ -8943,41 +11930,261 @@ private fun DesktopCollectionPage(
         BrowseType.ARTIST -> "Artist"
         BrowseType.OTHER -> "Collection"
     }
-    val totalSeconds = songs.sumOf { it.durationText.durationMillis() / 1_000L }
-    val metadata = buildList {
-        add(appleAlbumInfo?.genre ?: typeLabel)
-        subtitleParts.firstOrNull { it.matches(Regex("\\d{4}")) }?.let(::add)
-        if (songs.isNotEmpty()) add("${songs.size} songs")
-        if (totalSeconds > 0) add(formatCollectionDuration(totalSeconds))
-    }.joinToString(" · ")
+    val totalSeconds = remember(songs) { songs.sumOf { it.durationText.durationMillis() / 1_000L } }
+    val coverUrl = collection.thumbnailUrl ?: songs.firstOrNull()?.thumbnailUrl
+    val playlistHeaderAmbience by DesktopArtworkAmbienceSettings.playlistHeaderEnabled.collectAsState()
+    val isReleaseCollection = collection.type == BrowseType.PLAYLIST || collection.type == BrowseType.ALBUM
+    val showHeaderAmbience = !isReleaseCollection || playlistHeaderAmbience
+    val coverPalette = if (showHeaderAmbience) rememberArtworkColors(coverUrl) else null
+    val glowColor = if (isReleaseCollection) {
+        collectionReleaseAmbienceColor(
+            artworkColors = coverPalette?.colors.orEmpty(),
+            fallback = Color(0xFFC45F3F),
+            background = MaterialTheme.colorScheme.background,
+        )
+    } else {
+        // Preserve the original artwork aura for artists and other collection pages.
+        collectionAmbienceColor(
+            artworkColors = coverPalette?.colors.orEmpty(),
+            fallback = DesktopAccent,
+            background = MaterialTheme.colorScheme.background,
+        )
+    }
+    val animatedGlowColor by animateColorAsState(
+        targetValue = glowColor,
+        animationSpec = tween(durationMillis = 620),
+        label = "collection-header-artwork-ambience",
+    )
+    val playlistPrivacyLabel = rememberDesktopPlaylistPrivacyLabel(
+        playlistId = collection.playlistId,
+        isYouTubePlaylist = collection.type == BrowseType.PLAYLIST && collection.browseId.startsWith("VL"),
+        activeAccount = activeAccount,
+    )
+    val metadata = desktopCollectionMetadataLine(
+        typeLabel = typeLabel,
+        genre = appleAlbumInfo?.genre,
+        releaseYear = subtitleParts.firstOrNull { it.matches(Regex("\\d{4}")) },
+        songCount = songs.size,
+        duration = totalSeconds.takeIf { it > 0 }?.let(::formatCollectionDuration),
+    )
     val collectionListState = remember(collection.browseId) { LazyListState() }
+    val ambienceDensity = LocalDensity.current
+    var collectionPageTopPx by remember(collection.browseId) { mutableStateOf(0f) }
+    var collectionAmbienceEndPx by remember(collection.browseId) { mutableStateOf(0f) }
+    val collectionAmbienceFadeExtensionPx = with(ambienceDensity) { 112.dp.toPx() }
+    val collectionAmbienceFallbackHeightPx = with(ambienceDensity) { 420.dp.toPx() }
+    val collectionAmbienceHeightPx = collectionAmbienceEndPx.takeIf { it > 0f }
+        ?: collectionAmbienceFallbackHeightPx
+    val scrollbarTrackWidthPx = with(LocalDensity.current) { 18.dp.toPx() }
+    val scrollbarVerticalInsetPx = with(LocalDensity.current) { 8.dp.toPx() }
+    val scrollbarMinimumThumbHeightPx = with(LocalDensity.current) { 24.dp.toPx() }
     DesktopPageScaffold(contentPadding) {
-        LazyColumn(
-            state = collectionListState,
-            modifier = Modifier.fillMaxSize().desktopTopScrollFade(collectionListState),
-            contentPadding = pagePadding(
-                start = DesktopPageGutter,
-                top = DesktopPageGutter,
-                end = DesktopPageGutter,
-                bottom = 32.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(0.dp),
+        Box(
+            Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { collectionPageTopPx = it.positionInRoot().y }
+                // A quick click on the empty scrollbar track moves one viewport. The native
+                // scrollbar still owns presses on its thumb, so dragging remains unchanged.
+                .pointerInput(
+                    collectionListState,
+                    scrollbarTrackWidthPx,
+                    scrollbarVerticalInsetPx,
+                    scrollbarMinimumThumbHeightPx,
+                ) {
+                    coroutineScope {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull() ?: continue
+                                // Only a quick primary-button click pages the list. Middle-click
+                                // autoscroll and right-click/context actions pass through untouched.
+                                if (event.type != PointerEventType.Press || !event.buttons.isPrimaryPressed) {
+                                    continue
+                                }
+                                val trackTop = scrollbarVerticalInsetPx
+                                val trackBottom = size.height - scrollbarVerticalInsetPx
+                                val onScrollbarTrack =
+                                    change.position.x >= size.width - scrollbarTrackWidthPx &&
+                                        change.position.y in trackTop..trackBottom
+                                if (!onScrollbarTrack) continue
+
+                                val layout = collectionListState.layoutInfo
+                                val target = collectionScrollbarPageTargetIndex(
+                                    totalItemCount = layout.totalItemsCount,
+                                    firstVisibleItemIndex = collectionListState.firstVisibleItemIndex,
+                                    visibleItemCount = layout.visibleItemsInfo.size,
+                                    pointerY = change.position.y - trackTop,
+                                    trackHeight = trackBottom - trackTop,
+                                    minimumThumbHeight = scrollbarMinimumThumbHeightPx,
+                                )
+                                if (target != null) {
+                                    change.consume()
+                                    launch { collectionListState.animateScrollToItem(target) }
+                                }
+                            }
+                        }
+                    }
+                },
         ) {
+            if (isReleaseCollection && playlistHeaderAmbience) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(with(ambienceDensity) { collectionAmbienceHeightPx.toDp() })
+                        .graphicsLayer {
+                            // Follow the collection header while it scrolls; hide the wash once
+                            // the header has left the first LazyColumn item.
+                            translationY = playlistHeaderWashTranslationY(collectionListState.firstVisibleItemScrollOffset)
+                            alpha = if (
+                                shouldShowCollectionHeaderWash(
+                                    collectionType = collection.type,
+                                    enabled = playlistHeaderAmbience,
+                                    firstVisibleItemIndex = collectionListState.firstVisibleItemIndex,
+                                )
+                            ) 1f else 0f
+                        }
+                        .drawWithContent {
+                            // A broad vertical wash establishes the warm ambient field without
+                            // creating a horizontal band or a geometric lower edge.
+                            drawRect(
+                                Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0f to animatedGlowColor.copy(alpha = 0.035f),
+                                        0.12f to animatedGlowColor.copy(alpha = 0.095f),
+                                        0.34f to animatedGlowColor.copy(alpha = 0.16f),
+                                        0.56f to animatedGlowColor.copy(alpha = 0.145f),
+                                        0.74f to animatedGlowColor.copy(alpha = 0.095f),
+                                        0.88f to animatedGlowColor.copy(alpha = 0.038f),
+                                        1f to Color.Transparent,
+                                    ),
+                                    startY = 0f,
+                                    endY = size.height,
+                                ),
+                            )
+                            // Main glow sits behind the artwork/title area and spreads broadly
+                            // into the description instead of terminating above it.
+                            drawRect(
+                                Brush.radialGradient(
+                                    colorStops = arrayOf(
+                                        0f to animatedGlowColor.copy(alpha = 0.20f),
+                                        0.34f to animatedGlowColor.copy(alpha = 0.16f),
+                                        0.68f to animatedGlowColor.copy(alpha = 0.075f),
+                                        1f to Color.Transparent,
+                                    ),
+                                    center = Offset(size.width * 0.36f, size.height * 0.22f),
+                                    radius = size.width * 0.92f,
+                                ),
+                            )
+                            // A second, weaker source keeps the right-hand title and copy from
+                            // looking detached when the artwork is aligned to the left.
+                            drawRect(
+                                Brush.radialGradient(
+                                    colorStops = arrayOf(
+                                        0f to animatedGlowColor.copy(alpha = 0.105f),
+                                        0.42f to animatedGlowColor.copy(alpha = 0.065f),
+                                        1f to Color.Transparent,
+                                    ),
+                                    center = Offset(size.width * 0.80f, size.height * 0.18f),
+                                    radius = size.width * 0.72f,
+                                ),
+                            )
+                            drawContent()
+                        },
+                )
+            }
+            LazyColumn(
+                state = collectionListState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(end = 12.dp)
+                    .pointerInput(collectionListState) {
+                        coroutineScope {
+                            var autoScrollSpeed = 0f
+                            val autoScrollJob = launch {
+                                while (isActive) {
+                                    val speed = autoScrollSpeed
+                                    if (speed != 0f) collectionListState.scrollBy(speed)
+                                    delay(16L)
+                                }
+                            }
+                            try {
+                                awaitPointerEventScope {
+                                    var middleButtonDown = false
+                                    var anchorY = 0f
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        val change = event.changes.firstOrNull() ?: continue
+                                        val middlePressed = event.buttons.isTertiaryPressed
+                                        when {
+                                            event.type == PointerEventType.Press && middlePressed -> {
+                                                middleButtonDown = true
+                                                anchorY = change.position.y
+                                                autoScrollSpeed = 0f
+                                                change.consume()
+                                            }
+                                            middleButtonDown && middlePressed && event.type == PointerEventType.Move -> {
+                                                // Move the cursor away from the middle-click anchor to set
+                                                // direction and speed; scrolling continues while held.
+                                                autoScrollSpeed = ((change.position.y - anchorY) * 0.06f)
+                                                    .coerceIn(-32f, 32f)
+                                                change.consume()
+                                            }
+                                            !middlePressed -> {
+                                                middleButtonDown = false
+                                                autoScrollSpeed = 0f
+                                            }
+                                        }
+                                    }
+                                }
+                            } finally {
+                                autoScrollSpeed = 0f
+                                autoScrollJob.cancel()
+                            }
+                        }
+                    }
+                    .desktopTopScrollFade(collectionListState),
+                contentPadding = pagePadding(
+                    start = DesktopPageGutter,
+                    top = DesktopPageGutter,
+                    end = DesktopPageGutter,
+                    bottom = 32.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
+            ) {
             item {
                 // A compact web-player-scale detail header for BOTH albums and playlists.
                 // Preserve the app's font family, theme, artwork renderer and menu behavior.
                 val compactCollectionHeader =
                     collection.type == BrowseType.PLAYLIST || collection.type == BrowseType.ALBUM
                 BoxWithConstraints(
-                    Modifier.fillMaxWidth().padding(
-                        start = 0.dp,
-                        top = if (compactCollectionHeader) 4.dp else 0.dp,
-                        bottom = if (compactCollectionHeader) 24.dp else 36.dp,
-                    ),
+                    Modifier
+                        .fillMaxWidth()
+                        .onGloballyPositioned { coordinates ->
+                            if (isReleaseCollection) {
+                                val headerBottomInPagePx =
+                                    coordinates.positionInRoot().y + coordinates.size.height - collectionPageTopPx
+                                collectionAmbienceEndPx = collectionAmbienceExtentPx(
+                                    headerBottomInPagePx = headerBottomInPagePx,
+                                    scrollOffsetPx = collectionListState.firstVisibleItemScrollOffset,
+                                    fadeExtensionPx = collectionAmbienceFadeExtensionPx,
+                                    fallbackHeightPx = collectionAmbienceFallbackHeightPx,
+                                )
+                            }
+                        }
+                        .padding(
+                            start = 0.dp,
+                            top = if (compactCollectionHeader) 4.dp else 0.dp,
+                            bottom = if (compactCollectionHeader) 24.dp else 36.dp,
+                        ),
                 ) {
                     // Keep web-inspired proportions readable without assuming a screenshot scale.
                     // Move the actions below the header at narrow window widths.
                     val stacked = compactCollectionHeader && maxWidth < 520.dp
+                    val showPlaylistStatisticsButton =
+                        compactCollectionHeader && collection.type == BrowseType.PLAYLIST &&
+                            songs.isNotEmpty() && shouldShowDesktopPlaylistStatistics(maxWidth.value)
+                    val playlistStatisticsComplete = collection.continuation == null && !loadingMore
                     val artworkSize = when {
                         !compactCollectionHeader -> 286.dp
                         stacked -> 132.dp
@@ -8998,51 +12205,63 @@ private fun DesktopCollectionPage(
                             }
                         }
                     }
-                    val coverUrl = collection.thumbnailUrl ?: songs.firstOrNull()?.thumbnailUrl
-                    val coverPalette = rememberArtworkColors(coverUrl)
-                    val glowColor = coverPalette.colors.firstOrNull() ?: DesktopAccent
                     val artworkShape = RoundedCornerShape(10.dp)
                     val artwork: @Composable () -> Unit = {
                         Box(Modifier.size(artworkSize), contentAlignment = Alignment.Center) {
-                            // Soft color-matched radial aura kept slightly narrower than the 32.dp
-                            // page gutter on the left/top so it fades cleanly before the sidebar.
-                            Box(
-                                Modifier
-                                    .requiredSize(artworkSize + 56.dp)
-                                    .offset(y = 8.dp)
-                                    .background(
-                                        Brush.radialGradient(
-                                            0.0f to glowColor.copy(alpha = 0.28f),
-                                            0.62f to glowColor.copy(alpha = 0.10f),
-                                            1.0f to Color.Transparent,
+                            val showCoverAura = showHeaderAmbience &&
+                                collection.type != BrowseType.PLAYLIST &&
+                                collection.type != BrowseType.ALBUM
+                            if (showCoverAura) {
+                                // Albums and playlists share the broader scroll-following wash behind
+                                // the complete release header; other collection types keep their local aura.
+                                Box(
+                                    Modifier
+                                        .requiredSize(artworkSize + 56.dp)
+                                        .offset(y = 8.dp)
+                                        .background(
+                                            Brush.radialGradient(
+                                                0.0f to animatedGlowColor.copy(alpha = 0.28f),
+                                                0.62f to animatedGlowColor.copy(alpha = 0.10f),
+                                                1.0f to Color.Transparent,
+                                            ),
                                         ),
-                                    ),
-                            )
-                            // Blurred artwork bleed: 0.95x recessed source shifted downward inside a
-                            // generous transparent canvas gives Apple Music's soft side/top fade and
-                            // richer downward spill without touching layer or gutter bounds.
-                            Box(
-                                Modifier
-                                    .requiredSize(artworkSize + 128.dp)
-                                    .offset(y = 10.dp)
-                                    .blur(24.dp, BlurredEdgeTreatment.Unbounded)
-                                    .graphicsLayer { alpha = 0.44f },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                DesktopArtwork(
-                                    coverUrl,
-                                    Modifier.size(artworkSize * 0.95f),
                                 )
+                                // Keep the blurred cover echo local to non-release collection headers.
+                                Box(
+                                    Modifier
+                                        .requiredSize(artworkSize + 128.dp)
+                                        .offset(y = 10.dp)
+                                        .blur(24.dp, BlurredEdgeTreatment.Unbounded)
+                                        .graphicsLayer { alpha = 0.44f },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    DesktopArtwork(
+                                        coverUrl,
+                                        Modifier.size(artworkSize * 0.95f),
+                                    )
+                                }
                             }
                             Box(
                                 Modifier
                                     .fillMaxSize()
                                     .shadow(
-                                        elevation = 20.dp,
+                                        elevation = when {
+                                            showCoverAura -> 20.dp
+                                            compactCollectionHeader -> 12.dp
+                                            else -> 0.dp
+                                        },
                                         shape = artworkShape,
                                         clip = false,
-                                        ambientColor = glowColor.copy(alpha = 0.45f),
-                                        spotColor = glowColor.copy(alpha = 0.45f),
+                                        ambientColor = when {
+                                            showCoverAura -> animatedGlowColor.copy(alpha = 0.45f)
+                                            compactCollectionHeader -> Color.Black.copy(alpha = 0.18f)
+                                            else -> Color.Transparent
+                                        },
+                                        spotColor = when {
+                                            showCoverAura -> animatedGlowColor.copy(alpha = 0.45f)
+                                            compactCollectionHeader -> Color.Black.copy(alpha = 0.18f)
+                                            else -> Color.Transparent
+                                        },
                                     )
                                     .clip(artworkShape),
                             ) {
@@ -9053,6 +12272,149 @@ private fun DesktopCollectionPage(
                                 albumCanvas?.let {
                                     DesktopCanvasView(it.url, Modifier.fillMaxSize(), fallbackUrl = it.fallbackUrl)
                                 }
+                            }
+                        }
+                    }
+                    val hasHeaderIdentity =
+                        (collection.type == BrowseType.PLAYLIST && collection.collaborative) ||
+                            playlistAuthorName != null ||
+                            (collection.type == BrowseType.ALBUM && albumArtistName.isNotBlank()) ||
+                            displayCredit.isNotBlank()
+                    val identity: @Composable () -> Unit = {
+                        Column {
+                            if (collection.type == BrowseType.PLAYLIST && collection.collaborative) {
+                                Text(
+                                    "Collaborative playlist",
+                                    color = DesktopSecondary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            } else if (playlistAuthorName != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(22.dp))
+                                        .clickable(
+                                            enabled = !resolvingPlaylistAuthor &&
+                                                (playlistAuthorBrowseId != null || canResolvePlaylistAuthorHandle),
+                                            onClick = ::openPlaylistAuthor,
+                                        )
+                                        .padding(vertical = 3.dp, horizontal = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .size(if (compactCollectionHeader) 28.dp else 34.dp)
+                                            .clip(CircleShape)
+                                            .background(DesktopForeground.copy(alpha = 0.10f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (!playlistAuthorAvatar.isNullOrBlank()) {
+                                            DesktopArtwork(
+                                                playlistAuthorAvatar,
+                                                Modifier.fillMaxSize(),
+                                                contentScale = ContentScale.Crop,
+                                            )
+                                        } else {
+                                            Text(
+                                                playlistAuthorName.take(1).uppercase(),
+                                                color = DesktopForeground,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(9.dp))
+                                    Text(
+                                        playlistAuthorName,
+                                        color = DesktopAccent,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (resolvingPlaylistAuthor) {
+                                        Spacer(Modifier.width(8.dp))
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(12.dp),
+                                            color = DesktopAccent,
+                                            strokeWidth = 1.5.dp,
+                                        )
+                                    }
+                                }
+                            }
+                            if (collection.type == BrowseType.ALBUM && albumArtistName.isNotBlank()) {
+                                Spacer(Modifier.height(if (compactCollectionHeader) 4.dp else 6.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(28.dp))
+                                        .clickable(enabled = albumArtistBrowseId != null) {
+                                            albumArtistBrowseId?.let { id ->
+                                                onOpenArtist(id, albumArtistName)
+                                            }
+                                        }
+                                        .padding(horizontal = 2.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(if (compactCollectionHeader) 34.dp else 46.dp)
+                                            .clip(CircleShape)
+                                            .background(DesktopForeground.copy(alpha = 0.10f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        val artistImage = appleAlbumArtistArt?.portraitUrl
+                                            ?: appleAlbumArtistArt?.heroUrl
+                                        if (!artistImage.isNullOrBlank()) {
+                                            DesktopArtwork(
+                                                artistImage,
+                                                Modifier.fillMaxSize(),
+                                                contentScale = ContentScale.Crop,
+                                            )
+                                        } else {
+                                            Text(
+                                                albumArtistName.take(1).uppercase(),
+                                                color = DesktopForeground,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(verticalArrangement = Arrangement.Center) {
+                                        Text(
+                                            albumArtistName,
+                                            color = DesktopAccent,
+                                            style = if (compactCollectionHeader) {
+                                                MaterialTheme.typography.titleMedium.copy(
+                                                    fontSize = if (stacked) 16.sp else 19.sp,
+                                                    lineHeight = if (stacked) 21.sp else 24.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                            } else MaterialTheme.typography.titleMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            "Artist",
+                                            color = DesktopSecondary,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            } else if (displayCredit.isNotBlank()) {
+                                Spacer(Modifier.height(if (compactCollectionHeader) 4.dp else 6.dp))
+                                Text(
+                                    displayCredit,
+                                    color = DesktopAccent,
+                                    style = if (compactCollectionHeader) {
+                                        MaterialTheme.typography.titleMedium.copy(
+                                            fontSize = if (stacked) 16.sp else 20.sp,
+                                            lineHeight = if (stacked) 22.sp else 25.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                    } else MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }
@@ -9082,21 +12444,17 @@ private fun DesktopCollectionPage(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (credit.isNotBlank()) {
-                                Spacer(Modifier.height(if (compactCollectionHeader) 4.dp else 6.dp))
+                            playlistPrivacyLabel?.let { privacy ->
+                                Spacer(Modifier.height(if (compactCollectionHeader) 3.dp else 5.dp))
                                 Text(
-                                    credit,
-                                    color = DesktopAccent,
-                                    style = if (compactCollectionHeader) {
-                                        MaterialTheme.typography.titleMedium.copy(
-                                            fontSize = if (stacked) 16.sp else 20.sp,
-                                            lineHeight = if (stacked) 22.sp else 25.sp,
-                                            fontWeight = FontWeight.Medium,
-                                        )
-                                    } else MaterialTheme.typography.titleMedium,
+                                    privacy,
+                                    color = DesktopSecondary,
+                                    style = MaterialTheme.typography.labelSmall,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
+                            }
+                            if (!compactCollectionHeader) {
+                                identity()
                             }
                             if (metadata.isNotBlank()) {
                                 Spacer(Modifier.height(if (compactCollectionHeader) 6.dp else 8.dp))
@@ -9113,69 +12471,259 @@ private fun DesktopCollectionPage(
                         }
                     }
                     val description = collection.description?.trim()?.takeIf { it.isNotBlank() }
+                    val releaseDescriptionAccent = DesktopTheme.palette.navAccent
                     val blurb: @Composable () -> Unit = {
-                        if (compactCollectionHeader && description != null) {
-                            Text(
-                                description,
-                                color = DesktopSecondary,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 12.sp,
-                                    lineHeight = 16.sp,
-                                ),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                        if (description != null) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    description,
+                                    color = if (isReleaseCollection) {
+                                        releaseDescriptionAccent
+                                    } else {
+                                        DesktopForeground.copy(alpha = 0.84f)
+                                    },
+                                    style = if (isReleaseCollection) {
+                                        desktopReleaseDescriptionStyle(MaterialTheme.typography.bodyMedium)
+                                    } else {
+                                        MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = 13.sp,
+                                            lineHeight = 18.sp,
+                                            fontWeight = FontWeight.Normal,
+                                        )
+                                    },
+                                    maxLines = if (descriptionExpanded) Int.MAX_VALUE else 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    onTextLayout = { layout ->
+                                        // Keep the collapsed overflow measurement while expanded so
+                                        // the "Show less" affordance remains visible.
+                                        if (!descriptionExpanded) {
+                                            descriptionHasOverflow = layout.hasVisualOverflow
+                                        }
+                                    },
+                                )
+                                if (descriptionHasOverflow || descriptionExpanded) {
+                                    TextButton(
+                                        onClick = { descriptionExpanded = !descriptionExpanded },
+                                        contentPadding = PaddingValues(
+                                            horizontal = 0.dp,
+                                            vertical = 0.dp,
+                                        ),
+                                    ) {
+                                        Text(
+                                            if (descriptionExpanded) {
+                                                DesktopStrings["show_less", "Show less"]
+                                            } else {
+                                                DesktopStrings["read_more", "Read more"]
+                                            },
+                                            color = if (isReleaseCollection) releaseDescriptionAccent else DesktopAccent,
+                                            style = MaterialTheme.typography.labelLarge,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                     // Keep the original Shuffle / Search / More handlers and menu anchor.
                     // Scale only the compact header controls; other screens stay untouched.
-                    val actions: @Composable () -> Unit = {
+                    val actions: @Composable (Modifier, Boolean) -> Unit = { actionsModifier, alignToEnd ->
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = actionsModifier,
+                            horizontalArrangement = if (alignToEnd) Arrangement.End else Arrangement.Start,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             val buttonSize = if (compactCollectionHeader) 36.dp else 50.dp
+                            if (!reorderMode) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(if (compactCollectionHeader) 8.dp else 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    DesktopCircleButton(
+                                        BitChordIcons.Shuffle,
+                                        DesktopStrings["shuffle", "Shuffle"],
+                                        onClick = { if (playableSongs.isNotEmpty()) onShuffle(playableSongs) },
+                                        size = buttonSize,
+                                    )
+                                    DesktopPlayPill(
+                                        label = DesktopStrings["play", "Play"],
+                                        onClick = {
+                                            val visibleSongs = shownSongs.map { it.value }.filter(Song::isAvailable)
+                                            if (visibleSongs.isNotEmpty()) onPlaySongs(visibleSongs, 0)
+                                        },
+                                        iconOnly = !compactCollectionHeader,
+                                        size = buttonSize,
+                                        compact = compactCollectionHeader,
+                                    )
+                                    if (playableSongs.isNotEmpty()) {
+                                        DesktopCircleButton(
+                                            BitChordIcons.Download,
+                                            DesktopStrings["download", "Download"],
+                                            onClick = { onDownloadAll(playableSongs) },
+                                            size = buttonSize,
+                                        )
+                                    }
+                                }
+                            }
+                            if (alignToEnd) {
+                                if (!reorderMode) Spacer(Modifier.width(12.dp))
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(if (compactCollectionHeader) 8.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                DesktopCircleButton(
-                                    BitChordIcons.Shuffle,
-                                    DesktopStrings["shuffle", "Shuffle"],
-                                    onClick = { onShuffle(songs) },
-                                    size = buttonSize,
-                                )
-                                DesktopPlayPill(
-                                    label = DesktopStrings["play", "Play"],
-                                    onClick = { if (songs.isNotEmpty()) onPlaySongs(songs, 0) },
-                                    iconOnly = !compactCollectionHeader,
-                                    size = buttonSize,
-                                    compact = compactCollectionHeader,
-                                )
-                                if (playableSongs.isNotEmpty()) {
+                                if (collection.type == BrowseType.PLAYLIST && onRename != null && !collection.browseId.startsWith("spotify:playlist:") && songs.isNotEmpty()) {
+                                    if (reorderMode) {
+                                        TextButton(
+                                            onClick = ::cancelPlaylistReorder,
+                                            enabled = !reorderSaving,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        ) { Text("Cancel", color = DesktopSecondary) }
+                                        TextButton(
+                                            onClick = ::savePlaylistReorder,
+                                            enabled = !reorderSaving && !reorderLoading,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        ) {
+                                            Text(
+                                                if (reorderSaving) "Saving…" else "Save order",
+                                                color = if (reorderSaving) DesktopSecondary else DesktopAccent,
+                                            )
+                                        }
+                                    } else {
+                                        TextButton(
+                                            onClick = {
+                                                if (serverSortMode == PlaylistVideoOrder.MANUAL) {
+                                                    beginPlaylistReorder()
+                                                } else {
+                                                    // One action: switch YouTube Music to Manual and
+                                                    // automatically enter the drag editor after reload.
+                                                    reorderError = null
+                                                    reorderAfterManualChange = true
+                                                    onSetPlaylistVideoOrder(PlaylistVideoOrder.MANUAL)
+                                                }
+                                            },
+                                            enabled = !reorderLoading && !reorderSaving,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        ) {
+                                            Text(
+                                                when {
+                                                    reorderLoading -> "Loading…"
+                                                    serverSortMode != PlaylistVideoOrder.MANUAL -> "Enable reorder"
+                                                    else -> "Reorder tracks"
+                                                },
+                                                color = DesktopSecondary,
+                                            )
+                                        }
+                                    }
+                                }
+                                if (!reorderMode && collection.type == BrowseType.PLAYLIST && songs.isNotEmpty()) {
+                                    Box {
+                                        TextButton(
+                                            onClick = { sortMenuOpen = true },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        ) {
+                                            Text(
+                                                when {
+                                                    sortMode == "title-asc" -> "A–Z"
+                                                    sortMode == "title-desc" -> "Z–A"
+                                                    serverSortMode == PlaylistVideoOrder.NEWEST_FIRST -> "Newest"
+                                                    serverSortMode == PlaylistVideoOrder.NEWEST_LAST -> "Oldest"
+                                                    serverSortMode == PlaylistVideoOrder.MANUAL -> "Manual"
+                                                    else -> "Sort"
+                                                },
+                                                color = DesktopSecondary,
+                                                style = MaterialTheme.typography.labelMedium,
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = sortMenuOpen,
+                                            onDismissRequest = { sortMenuOpen = false },
+                                        ) {
+                                            if (collection.owned == true) {
+                                                DropdownMenuItem(
+                                                    text = { Text("Manual playlist order") },
+                                                    onClick = {
+                                                        sortMode = "default"
+                                                        sortMenuOpen = false
+                                                        onSetPlaylistVideoOrder(PlaylistVideoOrder.MANUAL)
+                                                    },
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("Added: newest first") },
+                                                    onClick = {
+                                                        sortMode = "default"
+                                                        sortMenuOpen = false
+                                                        onSetPlaylistVideoOrder(PlaylistVideoOrder.NEWEST_FIRST)
+                                                    },
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("Added: oldest first") },
+                                                    onClick = {
+                                                        sortMode = "default"
+                                                        sortMenuOpen = false
+                                                        onSetPlaylistVideoOrder(PlaylistVideoOrder.NEWEST_LAST)
+                                                    },
+                                                )
+                                            } else {
+                                                DropdownMenuItem(
+                                                    text = { Text("Default order") },
+                                                    onClick = {
+                                                        sortMode = "default"
+                                                        sortMenuOpen = false
+                                                    },
+                                                )
+                                            }
+                                            DropdownMenuItem(
+                                                text = { Text("Title (A–Z)") },
+                                                onClick = {
+                                                    sortMode = "title-asc"
+                                                    sortMenuOpen = false
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Title (Z–A)") },
+                                                onClick = {
+                                                    sortMode = "title-desc"
+                                                    sortMenuOpen = false
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                                if (
+                                    !reorderMode &&
+                                    collection.type == BrowseType.PLAYLIST &&
+                                    collection.owned == true &&
+                                    collection.browseId.startsWith("VL") &&
+                                    collection.playlistId.isNotBlank()
+                                ) {
                                     DesktopCircleButton(
-                                        BitChordIcons.Download,
-                                        DesktopStrings["download", "Download"],
-                                        onClick = { onDownloadAll(playableSongs) },
+                                        DesktopIcons.Actions.Edit,
+                                        "Change playlist artwork",
+                                        onClick = { playlistArtworkDialogOpen = true },
                                         size = buttonSize,
                                     )
                                 }
-                            }
-                            Spacer(Modifier.weight(1f))
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(if (compactCollectionHeader) 8.dp else 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                DesktopCircleButton(
-                                    if (searching) DesktopIcons.Actions.Close else BitChordIcons.Search,
-                                    if (searching) DesktopStrings["close_search", "Close search"] else DesktopStrings["search_this_list", "Search this list"],
-                                    onClick = {
-                                        searching = !searching
-                                        if (!searching) listQuery = ""
-                                    },
-                                    size = buttonSize,
-                                )
-                                Box {
+                                if (!reorderMode) {
+                                    DesktopCircleButton(
+                                        if (searching) DesktopIcons.Actions.Close else BitChordIcons.Search,
+                                        if (searching) DesktopStrings["close_search", "Close search"] else DesktopStrings["search_this_list", "Search this list"],
+                                        onClick = {
+                                            searching = !searching
+                                            if (!searching) listQuery = ""
+                                        },
+                                        size = buttonSize,
+                                    )
+                                }
+                                if (!reorderMode && showPlaylistStatisticsButton) {
+                                    DesktopPlaylistStatisticsPill(
+                                        songs = songs,
+                                        isComplete = playlistStatisticsComplete,
+                                    )
+                                }
+                                if (!reorderMode) Box {
                                     DesktopCircleButton(
                                         DesktopIcons.Actions.More,
                                         DesktopStrings["more", "More"],
@@ -9190,6 +12738,25 @@ private fun DesktopCollectionPage(
                                                 searching = !searching
                                                 if (!searching) listQuery = ""
                                             },
+                                            onFindDuplicates = if (collection.type == BrowseType.PLAYLIST) {
+                                                {
+                                                    if (collection.continuation != null || loadingMore) {
+                                                        DesktopPlayerHost.showMessage(
+                                                            "Wait for the playlist to finish loading before checking duplicates.",
+                                                        )
+                                                    } else {
+                                                        duplicateScanRequested = true
+                                                        duplicateDialogOpen = true
+                                                    }
+                                                }
+                                            } else null,
+                                            onShowHistory = if (collection.type == BrowseType.PLAYLIST && collection.owned == true) {
+                                                {
+                                                    refreshPlaylistHistory()
+                                                    historyError = null
+                                                    historyDialogOpen = true
+                                                }
+                                            } else null,
                                             onStartMix = playableSongs.firstOrNull()?.let { seed ->
                                                 { onStartMix(seed) }
                                             },
@@ -9207,6 +12774,12 @@ private fun DesktopCollectionPage(
                                             },
                                             playlistStale = playlistStale,
                                             onRemovePlaylistDownload = onRemovePlaylistDownload,
+                                            onExportJson = if (collection.type == BrowseType.PLAYLIST) {
+                                                { exportPlaylist(DesktopPlaylistExport.Format.JSON) }
+                                            } else null,
+                                            onExportCsv = if (collection.type == BrowseType.PLAYLIST) {
+                                                { exportPlaylist(DesktopPlaylistExport.Format.CSV) }
+                                            } else null,
                                             onShare = onShare,
                                             onSaveToLibrary = libraryState?.let { status ->
                                                 {
@@ -9239,6 +12812,7 @@ private fun DesktopCollectionPage(
                         }
                         }
                     }
+                    val inlineIdentityActions = compactCollectionHeader && !stacked && maxWidth >= 920.dp
                     if (stacked) {
                         Column(Modifier.fillMaxWidth()) {
                             Row(
@@ -9253,8 +12827,12 @@ private fun DesktopCollectionPage(
                                 Spacer(Modifier.height(8.dp))
                                 blurb()
                             }
+                            if (hasHeaderIdentity) {
+                                Spacer(Modifier.height(if (description != null) 12.dp else 8.dp))
+                                identity()
+                            }
                             Spacer(Modifier.height(8.dp))
-                            actions()
+                            actions(Modifier.fillMaxWidth(), true)
                         }
                     } else {
                         Row(
@@ -9273,22 +12851,43 @@ private fun DesktopCollectionPage(
                                     headline()
                                 }
                                 Column {
-                                    if (compactCollectionHeader) {
-                                        if (description != null) {
-                                            blurb()
-                                            Spacer(Modifier.height(8.dp))
-                                        }
-                                    } else {
+                                    if (description != null) {
+                                        blurb()
+                                        Spacer(Modifier.height(if (compactCollectionHeader) 10.dp else 14.dp))
+                                    } else if (!compactCollectionHeader) {
                                         Spacer(Modifier.height(24.dp))
                                     }
-                                    actions()
+                                    if (compactCollectionHeader) {
+                                        if (inlineIdentityActions) {
+                                            Row(
+                                                Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.End,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                if (hasHeaderIdentity) {
+                                                    Box(Modifier.weight(1f)) { identity() }
+                                                    Spacer(Modifier.width(16.dp))
+                                                }
+                                                actions(Modifier.wrapContentWidth(), true)
+                                            }
+                                        } else {
+                                            if (hasHeaderIdentity) {
+                                                if (description == null) Spacer(Modifier.height(8.dp))
+                                                identity()
+                                                Spacer(Modifier.height(8.dp))
+                                            }
+                                            actions(Modifier.fillMaxWidth(), true)
+                                        }
+                                    } else {
+                                        actions(Modifier.fillMaxWidth(), false)
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-            if (searching) {
+            if (searching && !reorderMode) {
                 item(key = "collection-search") {
                     DesktopSearchField(
                         query = listQuery,
@@ -9299,26 +12898,270 @@ private fun DesktopCollectionPage(
                     )
                 }
             }
-            itemsIndexed(shownSongs, key = { _, (index, song) -> "${song.videoId}-$index" }) { position, (index, song) ->
+            searchStatus?.let { message ->
+                item(key = "collection-search-status") {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DesktopSecondary,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    )
+                }
+            }
+            if (reorderMode) {
+                item(key = "playlist-reorder-instruction") {
+                    Text(
+                        "Hold and drag any track up or down to change the playlist order.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DesktopSecondary,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    )
+                }
+            }
+            reorderError?.let { message ->
+                item(key = "playlist-reorder-error") {
+                    Text(
+                        message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DesktopSecondary,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    )
+                }
+            }
+            if (
+                collection.type == BrowseType.PLAYLIST &&
+                !reorderMode &&
+                selectedTracks.isNotEmpty()
+            ) {
+                item(key = "playlist-selection-toolbar") {
+                    DesktopSelectionToolbarFrame(
+                        selectedCount = selectedTracks.size,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        DesktopSelectionToolbarButton(
+                            "Play selected songs",
+                            { onPlaySongs(playableSelectedTracks, 0) },
+                            size = 32.dp,
+                            accented = true,
+                        ) {
+                            Icon(DesktopIcons.Player.Play, null, tint = DesktopAccent, modifier = Modifier.size(17.dp))
+                        }
+                        DesktopSelectionToolbarButton("Play selected songs next", { onQueueSongs(playableSelectedTracks, true) }, size = 32.dp) {
+                            Icon(DesktopIcons.Actions.PlayNext, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
+                        }
+                        DesktopSelectionToolbarButton("Add selected songs to queue", { onQueueSongs(playableSelectedTracks, false) }, size = 32.dp) {
+                            Icon(DesktopIcons.Player.Queue, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
+                        }
+                        DesktopSelectionToolbarDivider()
+                        DesktopSelectionToolbarButton("Add selected songs to a playlist", { onAddSongsToPlaylist(playableSelectedTracks) }, size = 32.dp) {
+                            Icon(DesktopIcons.Actions.AddToPlaylist, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
+                        }
+                        DesktopSelectionToolbarButton(
+                            "Download selected songs",
+                            {
+                                playableSelectedTracks
+                                    .filter { DesktopSearchClient.isVideoId(it.videoId) && it.unresolvedSpotifyTrack() == null }
+                                    .distinctBy(Song::videoId)
+                                    .forEach(onDownload)
+                            },
+                            size = 32.dp,
+                        ) {
+                            Icon(DesktopIcons.Actions.Download, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
+                        }
+                        if (onRemoveSongsFromPlaylist != null && selectedTracks.all { it.setVideoId != null }) {
+                            DesktopSelectionToolbarButton(
+                                "Remove selected songs from playlist",
+                                { onRemoveSongsFromPlaylist(selectedTracks) },
+                                size = 32.dp,
+                                destructive = true,
+                            ) {
+                                Icon(DesktopIcons.Actions.RemoveFromPlaylist, null, tint = DesktopDestructive, modifier = Modifier.size(17.dp))
+                            }
+                        }
+                        DesktopSelectionToolbarDivider()
+                        DesktopSelectionToolbarButton("Clear song selection", DesktopSongSelection::clear, size = 32.dp) {
+                            Icon(DesktopIcons.Actions.Close, null, tint = DesktopSecondary, modifier = Modifier.size(17.dp))
+                        }
+                    }
+                }
+            }
+
+            itemsIndexed(shownSongs, key = { _, (index, song) ->
+                song.setVideoId?.let { "playlist-entry-$it" } ?: "${song.videoId}-$index"
+            }) { position, (index, song) ->
+                val draggedSongs = if (DesktopSongSelection.isSelected(song)) {
+                    DesktopSongSelection.selectedSongs
+                } else {
+                    listOf(song)
+                }
+                val dragOrigin = playlistDragSourceKind?.let { kind ->
+                    createDesktopPlaylistDragSource(
+                        kind = kind,
+                        playlistId = collection.playlistId,
+                        playlistTitle = collection.title,
+                        sourceSongs = songs,
+                        draggedSongs = draggedSongs,
+                        anchorSong = song,
+                        anchorIndex = index,
+                    )
+                }
+                val dragModifier = if (reorderMode) {
+                    Modifier
+                } else if (dragOrigin != null) {
+                    Modifier.desktopSongDragSource(draggedSongs, dragOrigin)
+                } else {
+                    LocalDesktopSongDragModifier.current(song)
+                }
                 DesktopCollectionSongRow(
                     // Striped by place on screen, not track number, so a filtered list still
                     // alternates.
                     striped = position % 2 == 1,
                     song = song,
+                    dragModifier = dragModifier,
                     collectionType = collection.type,
                     liked = song.videoId in likedIds,
-                    onClick = { _ -> onPlaySongs(songs, index) },
-                    // Spotify placeholder ids cannot be liked, added or downloaded through
-                    // YouTube Music. Those actions appear once a track has been matched.
-                    onToggleLike = onToggleLike.takeUnless { song.unresolvedSpotifyTrack() != null },
-                    onDownload = onDownload.takeUnless { song.unresolvedSpotifyTrack() != null },
-                    onAddToPlaylist = onAddToPlaylist.takeUnless { song.unresolvedSpotifyTrack() != null },
+                    onClick = { _ ->
+                        val availableRows = shownSongs.map { it.value }.filter(Song::isAvailable)
+                        val startAt = availableRows.indexOf(song)
+                        if (startAt >= 0) {
+                            onPlaySongs(availableRows, startAt)
+                        } else {
+                            DesktopPlayerHost.showMessage(
+                                DesktopStrings["playlist_track_unavailable", "This track is unavailable"],
+                            )
+                        }
+                    },
+                    // Unavailable rows keep their playlist-removal action, but cannot be
+                    // liked, downloaded, or added to another playlist.
+                    onToggleLike = onToggleLike.takeUnless {
+                        reorderMode || !song.isAvailable || song.unresolvedSpotifyTrack() != null
+                    },
+                    onDownload = onDownload.takeUnless {
+                        reorderMode || !song.isAvailable || song.unresolvedSpotifyTrack() != null
+                    },
+                    onAddToPlaylist = onAddToPlaylist.takeUnless {
+                        reorderMode || !song.isAvailable || song.unresolvedSpotifyTrack() != null
+                    },
                     downloaded = song.videoId in downloadedIds,
                     downloadInProgress = song.videoId in downloadInProgress,
-                    number = index + 1,
-                    onRemove = onRemoveFromPlaylist?.takeIf { song.setVideoId != null },
-                    menu = { songMenu(song, index) },
+                    number = if (sortMode == "default") index + 1 else position + 1,
+                    reorderable = reorderMode,
+                    reorderIndex = position,
+                    reorderItemCount = songs.size,
+                    onMove = ::movePlaylistSong,
+                    onOpenArtist = onOpenArtist,
+                    onOpenAlbum = onOpenAlbum,
+                    onRemove = onRemoveFromPlaylist?.takeIf { !reorderMode && song.setVideoId != null },
+                    onFindReplacement = if (
+                        !reorderMode &&
+                        !song.isAvailable &&
+                        collection.type == BrowseType.PLAYLIST &&
+                        collection.owned == true &&
+                        collection.browseId.startsWith("VL")
+                    ) {
+                        { replacementTarget = song }
+                    } else null,
+                    selected = !reorderMode && DesktopSongSelection.isSelected(song),
+                    onSelectionClick = if (reorderMode) null else { control, shift ->
+                        DesktopSongSelection.select(song, shownSongs.map { it.value }, control, shift)
+                    },
+                    onToggleSelection = if (reorderMode) null else {
+                        { DesktopSongSelection.select(song, shownSongs.map { it.value }, control = true, shift = false) }
+                    },
+                    onContextMenu = onContextMenu.takeIf { song.isAvailable && !reorderMode },
+                    // The direct remove control stays available on greyed-out playlist entries.
+                    menu = if (reorderMode || !song.isAvailable) null else ({ songMenu(song, index) }),
                 )
+            }
+            if (showPlaylistSuggestions) {
+                item(key = "playlist-suggestions-heading") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(top = 26.dp, bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(
+                            "Suggested for this playlist",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = DesktopForeground,
+                        )
+                        Text(
+                            "Music picked by YouTube Music",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DesktopSecondary,
+                        )
+                    }
+                }
+                suggestedAddError?.let { message ->
+                    item(key = "playlist-suggestions-error") {
+                        Text(
+                            message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        )
+                    }
+                }
+                itemsIndexed(
+                    items = playlistSuggestions,
+                    key = { _, song -> "playlist-suggestion-${song.videoId}" },
+                ) { index, suggestion ->
+                    val adding = suggestion.videoId in addingSuggestedSongIds
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(9.dp))
+                            .clickable { onPlaySongs(playlistSuggestions, index) }
+                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        DesktopArtwork(
+                            suggestion.thumbnailUrl,
+                            Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)),
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                suggestion.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = DesktopForeground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                suggestion.artist,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = DesktopSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (onAddSuggestedSong != null) {
+                            DesktopToolbarButton(
+                                onClick = { addSuggestedSong(suggestion) },
+                                enabled = !adding,
+                                size = 32.dp,
+                            ) {
+                                if (adding) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        color = DesktopAccent,
+                                        strokeWidth = 2.dp,
+                                    )
+                                } else {
+                                    Icon(
+                                        DesktopIcons.Actions.AddToPlaylist,
+                                        "Add to playlist",
+                                        tint = DesktopForeground,
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
             if (collection.type == BrowseType.ALBUM && (songs.isNotEmpty() || appleAlbumInfo != null)) {
                 item(key = "collection-album-footer") {
@@ -9353,10 +13196,15 @@ private fun DesktopCollectionPage(
                     }
                 }
             }
-            if (collection.continuation != null) {
-                // Reaching this row is what asks for the next page, the way the home feed pages.
+            if (collection.continuation != null && !reorderMode) {
+                // Pages are fetched automatically as the collection opens. Keep an explicit
+                // retry action here for a failed continuation request.
                 item(key = "collection-more") {
-                    LaunchedEffect(songs.size) { onLoadMore() }
+                    if (collection.type != BrowseType.PLAYLIST) {
+                        // Albums and other browsable collections keep their original
+                        // scroll-triggered pagination. Playlists load eagerly above.
+                        LaunchedEffect(songs.size) { onLoadMore() }
+                    }
                     Box(
                         Modifier.fillMaxWidth().height(72.dp),
                         contentAlignment = Alignment.Center,
@@ -9367,11 +13215,189 @@ private fun DesktopCollectionPage(
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(22.dp),
                             )
+                        } else {
+                            TextButton(onClick = onLoadMore) {
+                                Text(if (collection.type == BrowseType.PLAYLIST) "Retry loading tracks" else "Load more tracks")
+                            }
                         }
                     }
                 }
             }
         }
+            VerticalScrollbar(
+                adapter = rememberScrollbarAdapter(collectionListState),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .padding(vertical = 8.dp),
+                style = ScrollbarStyle(
+                    minimalHeight = 24.dp,
+                    thickness = 6.dp,
+                    shape = CircleShape,
+                    hoverDurationMillis = 180,
+                    unhoverColor = DesktopTheme.palette.secondary.copy(alpha = 0.42f),
+                    hoverColor = DesktopTheme.palette.navAccent.copy(alpha = 0.94f),
+                ),
+            )
+            activeUndoNotice?.let { entry ->
+                val undoNoticeHasError = undoNoticeError != null
+                val undoNoticeIsBusy = historyBusyId == entry.id
+                val undoNoticeAccent = if (undoNoticeHasError) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.inversePrimary
+                }
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp, vertical = 22.dp)
+                        .widthIn(max = 560.dp)
+                        .fillMaxWidth()
+                        .border(
+                            width = 1.dp,
+                            color = undoNoticeAccent.copy(alpha = 0.28f),
+                            shape = RoundedCornerShape(16.dp),
+                        ),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.inverseSurface,
+                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                    tonalElevation = 4.dp,
+                    shadowElevation = 10.dp,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(undoNoticeAccent.copy(alpha = 0.14f))
+                                .border(
+                                    width = 1.dp,
+                                    color = undoNoticeAccent.copy(alpha = 0.22f),
+                                    shape = CircleShape,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (undoNoticeIsBusy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = undoNoticeAccent,
+                                    strokeWidth = 2.dp,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = DesktopIcons.Actions.Undo,
+                                    contentDescription = null,
+                                    tint = undoNoticeAccent,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                text = when {
+                                    undoNoticeHasError -> "UNDO NEEDS ATTENTION"
+                                    undoNoticeIsBusy -> "UNDOING CHANGE"
+                                    else -> "UNDO AVAILABLE"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = undoNoticeAccent,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                entry.undoNoticeMessage(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.inverseOnSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            undoNoticeError?.let { message ->
+                                Text(
+                                    message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        TextButton(
+                            enabled = historyBusyId == null,
+                            onClick = { undoPlaylistHistoryEntry(entry) },
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.inversePrimary,
+                            ),
+                        ) {
+                            Text(if (undoNoticeIsBusy) "Undoing…" else "Undo")
+                        }
+                        TextButton(
+                            enabled = historyBusyId == null,
+                            onClick = {
+                                DesktopPlaylistHistory.dismissNotice(entry.id)
+                                undoNoticeError = null
+                            },
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                            ),
+                        ) {
+                            Text("Dismiss")
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (duplicateDialogOpen) {
+        DesktopPlaylistDuplicatesDialog(
+            groups = duplicateGroups,
+            canRemove = onRemoveSongsFromPlaylist != null,
+            onDismiss = { duplicateDialogOpen = false },
+            onRemove = { selected ->
+                duplicateDialogOpen = false
+                onRemoveSongsFromPlaylist?.invoke(selected)
+            },
+        )
+    }
+    if (historyDialogOpen) {
+        DesktopPlaylistHistoryDialog(
+            playlistTitle = collection.title,
+            entries = historyEntries,
+            busyEntryId = historyBusyId,
+            error = historyError,
+            onUndo = ::undoPlaylistHistoryEntry,
+            onDelete = ::removePlaylistHistoryEntry,
+            onDismiss = {
+                historyDialogOpen = false
+                historyError = null
+            },
+        )
+    }
+    replacementTarget?.let { target ->
+        DesktopUnavailableTrackReplacementDialog(
+            unavailableTrack = target,
+            onDismissRequest = { replacementTarget = null },
+            onReplace = { candidate -> replaceUnavailableTrack(target, candidate) },
+        )
+    }
+    if (playlistArtworkDialogOpen) {
+        DesktopPlaylistArtworkDialog(
+            collection = collection,
+            account = activeAccount,
+            onDismiss = { playlistArtworkDialogOpen = false },
+            onOpenIntegrations = onOpenIntegrations,
+            onUploaded = {
+                playlistArtworkDialogOpen = false
+                onPlaylistArtworkChanged()
+            },
+        )
     }
 }
 
@@ -9379,12 +13405,17 @@ private fun DesktopCollectionPage(
  * The width of a collection row's action cluster, fixed so the duration column lines up down the
  * table whichever rows can be removed.
  */
-private fun collectionActionsWidth(hasRemove: Boolean): Dp =
-    if (hasRemove) 170.dp else 136.dp
+private fun collectionActionsWidth(hasRemove: Boolean, hasReplacement: Boolean): Dp =
+    when {
+        hasRemove && hasReplacement -> 204.dp
+        hasRemove || hasReplacement -> 170.dp
+        else -> 136.dp
+    }
 
 @Composable
 private fun DesktopCollectionSongRow(
     song: Song,
+    dragModifier: Modifier = Modifier,
     collectionType: BrowseType,
     liked: Boolean,
     onClick: (Song) -> Unit,
@@ -9394,25 +13425,119 @@ private fun DesktopCollectionSongRow(
     downloaded: Boolean,
     downloadInProgress: Boolean,
     number: Int,
+    reorderable: Boolean = false,
+    reorderIndex: Int = number - 1,
+    reorderItemCount: Int = 0,
+    onMove: (Int, Int) -> Unit = { _, _ -> },
+    onOpenArtist: (String, String) -> Unit = { _, _ -> },
+    onOpenAlbum: (String) -> Unit = {},
     /** Every other row is shaded, so a wide row can be followed across to its buttons. */
     striped: Boolean,
     /** Takes this row out of the playlist being read. */
     onRemove: ((Song) -> Unit)? = null,
+    /** Opens the manual, confidence-ranked replacement picker. */
+    onFindReplacement: (() -> Unit)? = null,
+    selected: Boolean = false,
+    onSelectionClick: ((control: Boolean, shift: Boolean) -> Unit)? = null,
+    onToggleSelection: (() -> Unit)? = null,
+    onContextMenu: ((Song) -> Unit)? = null,
     menu: (@Composable (Song) -> Unit)? = null,
 ) {
     val rowHoverInteraction = remember { MutableInteractionSource() }
     val rowHovered by rowHoverInteraction.collectIsHoveredAsState()
+    var measuredRowHeightPx by remember(song.setVideoId) { mutableStateOf(0f) }
+    val currentReorderMove by rememberUpdatedState(onMove)
+    val currentReorderIndex by rememberUpdatedState(reorderIndex)
+    val currentReorderCount by rememberUpdatedState(reorderItemCount)
+    val currentReorderRowHeight by rememberUpdatedState(measuredRowHeightPx)
+    val reorderGestureModifier = if (reorderable) {
+        Modifier.pointerInput(song.setVideoId ?: song.videoId) {
+            var activeIndex = currentReorderIndex
+            var accumulatedOffsetPx = 0f
+            detectDragGesturesAfterLongPress(
+                onDragStart = {
+                    activeIndex = currentReorderIndex
+                    accumulatedOffsetPx = 0f
+                },
+                onDrag = { change, dragAmount ->
+                    change.consume()
+                    val rowStepPx = currentReorderRowHeight.takeIf { it > 0f } ?: 56.dp.toPx()
+                    val next = advanceDesktopPlaylistReorder(
+                        currentIndex = activeIndex,
+                        itemCount = currentReorderCount,
+                        accumulatedOffsetPx = accumulatedOffsetPx + dragAmount.y,
+                        rowStepPx = rowStepPx,
+                    )
+                    next.moves.forEach { (from, to) -> currentReorderMove(from, to) }
+                    activeIndex = next.index
+                    accumulatedOffsetPx = next.remainingOffsetPx
+                },
+            )
+        }
+    } else {
+        Modifier
+    }
     Row(
         Modifier
             .fillMaxWidth()
+            .onSizeChanged { measuredRowHeightPx = it.height.toFloat() }
+            .then(reorderGestureModifier)
             .hoverable(rowHoverInteraction)
             .clip(RoundedCornerShape(6.dp))
-            .background(if (striped) DesktopForeground.copy(alpha = 0.04f) else Color.Transparent)
-            .desktopNoHoverClickable { onClick(song) }
+            .background(
+                when {
+                    selected -> DesktopTheme.palette.navAccent.copy(alpha = 0.18f)
+                    striped -> DesktopForeground.copy(alpha = 0.04f)
+                    else -> Color.Transparent
+                },
+            )
+            .then(
+                if (selected) Modifier.border(1.dp, DesktopTheme.palette.navAccent.copy(alpha = 0.52f), RoundedCornerShape(6.dp))
+                else Modifier,
+            )
+            .then(if (reorderable) Modifier else dragModifier)
+            .then(
+                if (reorderable) Modifier
+                else Modifier.desktopSongSelectionClick(
+                    onPlay = { onClick(song) },
+                    onSelect = { control, shift -> onSelectionClick?.invoke(control, shift) },
+                ),
+            )
+            .contextClick(onContextMenu?.let { handler -> { handler(song) } })
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val nowPlaying = song.isNowPlaying()
+        if (!reorderable && onToggleSelection != null) {
+            IconButton(
+                onClick = onToggleSelection,
+                modifier = Modifier.size(if (collectionType == BrowseType.PLAYLIST) 30.dp else 23.dp),
+            ) {
+                if (selected) {
+                    Box(
+                        Modifier.size(if (collectionType == BrowseType.PLAYLIST) 16.dp else 12.dp)
+                            .clip(CircleShape)
+                            .background(DesktopTheme.palette.navAccent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            DesktopIcons.Actions.CheckCircle,
+                            "Selected",
+                            tint = Color.White,
+                            modifier = Modifier.size(if (collectionType == BrowseType.PLAYLIST) 12.dp else 10.dp),
+                        )
+                    }
+                } else {
+                    Canvas(Modifier.size(if (collectionType == BrowseType.PLAYLIST) 17.dp else 12.dp)) {
+                        drawCircle(
+                            color = DesktopSecondary.copy(alpha = 0.72f),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx()),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(if (collectionType == BrowseType.PLAYLIST) 8.dp else 6.dp))
+        }
         Text(
             number.toString(),
             Modifier.width(28.dp),
@@ -9420,7 +13545,7 @@ private fun DesktopCollectionSongRow(
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.labelSmall,
         )
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(if (reorderable) 6.dp else 12.dp))
         // No sleeve on an album's rows.
         if (collectionType != BrowseType.ALBUM) {
             DesktopArtwork(
@@ -9432,18 +13557,39 @@ private fun DesktopCollectionSongRow(
             )
             Spacer(Modifier.width(12.dp))
         }
-        Text(
-            song.title,
+        Column(
             Modifier.weight(0.42f),
-            color = if (nowPlaying) DesktopForeground else DesktopForeground.copy(alpha = 0.75f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            fontWeight = FontWeight.Medium,
-        )
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(
+                song.title,
+                color = if (nowPlaying) DesktopForeground else DesktopForeground.copy(alpha = 0.75f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontWeight = FontWeight.Medium,
+            )
+            if (!song.isAvailable) {
+                Text(
+                    DesktopStrings["playlist_track_unavailable", "Unavailable"],
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                )
+            }
+        }
+        val artistBrowseId = song.artistId
+            ?: song.artists.firstOrNull { !it.browseId.isNullOrBlank() }?.browseId
+        val artistDisplayName = song.artists.firstOrNull { it.browseId == artistBrowseId }?.name
+            ?: song.artist
         Text(
-            song.artist,
-            Modifier.weight(0.20f).padding(horizontal = 8.dp),
-            color = DesktopSecondary,
+            listOfNotNull(song.artist.takeIf(String::isNotBlank), song.viewCountText).joinToString(" · "),
+            Modifier
+                .weight(0.20f)
+                .padding(horizontal = 8.dp)
+                .clickable(enabled = !reorderable && artistBrowseId != null) {
+                    artistBrowseId?.let { onOpenArtist(it, artistDisplayName) }
+                },
+            color = if (artistBrowseId != null && !reorderable) DesktopAccent else DesktopSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -9451,8 +13597,13 @@ private fun DesktopCollectionSongRow(
         if (collectionType != BrowseType.ALBUM) {
             Text(
                 song.albumName ?: "—",
-                Modifier.weight(0.25f).padding(horizontal = 8.dp),
-                color = DesktopSecondary,
+                Modifier
+                    .weight(0.25f)
+                    .padding(horizontal = 8.dp)
+                    .clickable(enabled = !reorderable && song.albumId != null) {
+                        song.albumId?.let(onOpenAlbum)
+                    },
+                color = if (song.albumId != null && !reorderable) DesktopAccent else DesktopSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -9465,9 +13616,15 @@ private fun DesktopCollectionSongRow(
             style = MaterialTheme.typography.bodySmall,
         )
         Row(
-            Modifier.width(collectionActionsWidth(onRemove != null)),
+            Modifier.width(
+                if (reorderable) 44.dp
+                else collectionActionsWidth(onRemove != null, onFindReplacement != null),
+            ),
             horizontalArrangement = Arrangement.End,
         ) {
+            if (reorderable) {
+                DesktopPlaylistReorderHandle()
+            } else {
             onRemove?.let { remove ->
                 IconButton(onClick = { remove(song) }, modifier = Modifier.size(34.dp)) {
                     Icon(
@@ -9476,6 +13633,11 @@ private fun DesktopCollectionSongRow(
                         tint = DesktopSecondary,
                         modifier = Modifier.size(18.dp),
                     )
+                }
+            }
+            onFindReplacement?.let { find ->
+                DesktopSelectionToolbarButton("Find a replacement for this track", find, size = 34.dp) {
+                    Icon(BitChordIcons.Search, null, tint = DesktopSecondary, modifier = Modifier.size(18.dp))
                 }
             }
             onToggleLike?.let { onLike ->
@@ -9510,6 +13672,7 @@ private fun DesktopCollectionSongRow(
             // The trailing ellipsis is always on the right of '+' and shares the main
             // player song menu. Spotify placeholders show a safe matching action instead.
             menu?.invoke(song)
+            }
         }
     }
 }
@@ -9664,15 +13827,26 @@ private fun DesktopShelf(
     shelf: HomeShelf,
     onItemClick: (ShelfItem, String?) -> Unit,
     gutter: Dp = DesktopPageGutter,
+    onOpenMore: ((HomeShelf) -> Unit)? = null,
 ) {
     Column(Modifier.padding(bottom = DESKTOP_SECTION_BOTTOM_PADDING)) {
-        SectionTitle(shelf.title, shelf.subtitle, gutter)
+        val canOpenMore = (shelf.moreBrowseId != null || shelf.items.isNotEmpty()) && onOpenMore != null
+        SectionTitle(
+            shelf.title,
+            shelf.subtitle,
+            gutter,
+            trailing = if (canOpenMore) {
+                { TextButton(onClick = { onOpenMore?.invoke(shelf) }) { Text("View all") } }
+            } else null,
+            onClick = if (canOpenMore) {{ onOpenMore?.invoke(shelf) }} else null,
+        )
         BoxWithConstraints {
             val squareWidth = desktopShelfCardWidth(maxWidth, gutter)
-            val videoWidth = desktopVideoCardWidth(maxWidth, gutter)
             DesktopScrollableRow(gutter = gutter, spacing = DESKTOP_SHELF_SPACING) {
                 items(shelf.items, key = { it.videoId ?: it.browseId ?: it.title }) { item ->
-                    val cardWidth = if (item.isVideo && !DesktopContentPreferences.squareVideos) videoWidth else squareWidth
+                    val media = desktopShelfMediaPresentation(item, DesktopContentPreferences.squareVideos)
+                    // Keep the entire 16:9 frame and make its height match a square card.
+                    val cardWidth = if (media.isWidescreen) squareWidth * media.aspectRatio else squareWidth
                     DesktopShelfCard(item, cardWidth = cardWidth) { onItemClick(it, shelf.title) }
                 }
             }
@@ -9816,7 +13990,8 @@ internal fun DesktopShelfCard(
     cardWidth: Dp? = null,
     onClick: (ShelfItem) -> Unit,
 ) {
-    val width = cardWidth ?: if (item.isVideo && !DesktopContentPreferences.squareVideos) 252.dp else 184.dp
+    val media = desktopShelfMediaPresentation(item, DesktopContentPreferences.squareVideos)
+    val width = cardWidth ?: if (media.isWidescreen) 252.dp else 184.dp
     val shape = RoundedCornerShape(10.dp)
     val artworkHoverInteraction = remember { MutableInteractionSource() }
     val artworkHovered by artworkHoverInteraction.collectIsHoveredAsState()
@@ -9832,7 +14007,7 @@ internal fun DesktopShelfCard(
     ) {
         Box(
             Modifier
-                .width(width).aspectRatio(if (item.isVideo && !DesktopContentPreferences.squareVideos) 16f / 9f else 1f)
+                .width(width).aspectRatio(media.aspectRatio)
                 .testTag("shelf-art-${item.videoId ?: item.browseId}")
                 .clip(shape)
                 .background(DesktopGlass)
@@ -9841,6 +14016,8 @@ internal fun DesktopShelfCard(
             DesktopArtwork(
                 item.thumbnailUrl,
                 Modifier.fillMaxSize(),
+                contentScale = media.contentScale,
+                px = CARD_ART_PX,
                 hoverMode = ArtworkHoverMode.DARKEN_ONLY,
                 hovered = artworkHovered,
             )
@@ -9864,6 +14041,134 @@ internal fun DesktopShelfCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DesktopGlobalSongSelectionToolbar(
+    selectedSongs: List<Song>,
+    onPlay: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onDownload: () -> Unit,
+    onClear: () -> Unit,
+    canDownload: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    DesktopSelectionToolbarFrame(
+        selectedCount = selectedSongs.size,
+        modifier = modifier.widthIn(max = 720.dp).fillMaxWidth(0.94f),
+    ) {
+        DesktopSelectionToolbarButton("Play selected songs", onPlay, accented = true) {
+            Icon(DesktopIcons.Player.Play, null, tint = DesktopAccent, modifier = Modifier.size(17.dp))
+        }
+        DesktopSelectionToolbarButton("Play selected songs next", onPlayNext) {
+            Icon(DesktopIcons.Actions.PlayNext, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
+        }
+        DesktopSelectionToolbarButton("Add selected songs to queue", onAddToQueue) {
+            Icon(DesktopIcons.Player.Queue, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
+        }
+        DesktopSelectionToolbarDivider()
+        DesktopSelectionToolbarButton("Add selected songs to a playlist", onAddToPlaylist) {
+            Icon(DesktopIcons.Actions.AddToPlaylist, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
+        }
+        if (canDownload) {
+            DesktopSelectionToolbarButton("Download selected songs", onDownload) {
+                Icon(DesktopIcons.Actions.Download, null, tint = DesktopForeground, modifier = Modifier.size(17.dp))
+            }
+        }
+        DesktopSelectionToolbarDivider()
+        DesktopSelectionToolbarButton("Clear song selection", onClear) {
+            Icon(DesktopIcons.Actions.Close, null, tint = DesktopSecondary, modifier = Modifier.size(17.dp))
+        }
+    }
+}
+
+@Composable
+private fun DesktopSelectionToolbarFrame(
+    selectedCount: Int,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Row(
+        modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(DesktopTheme.palette.navSelectedSurface)
+            .border(1.dp, desktopChromeDivider(), RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        content = {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(27.dp)
+                        .clip(CircleShape)
+                        .background(DesktopAccent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        selectedCount.toString(),
+                        color = DesktopAccent,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+                Text(
+                    "selected",
+                    color = DesktopForeground,
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                )
+            }
+            content()
+        },
+    )
+}
+
+@Composable
+private fun DesktopSelectionToolbarDivider() {
+    Box(
+        Modifier
+            .padding(horizontal = 2.dp)
+            .width(1.dp)
+            .height(22.dp)
+            .background(desktopChromeDivider()),
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DesktopSelectionToolbarButton(
+    label: String,
+    onClick: () -> Unit,
+    size: Dp = 34.dp,
+    accented: Boolean = false,
+    destructive: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    val containerColor = when {
+        accented -> DesktopAccent.copy(alpha = 0.13f)
+        destructive -> DesktopDestructive.copy(alpha = 0.10f)
+        else -> Color.Transparent
+    }
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) {
+        DesktopToolbarButton(
+            onClick = onClick,
+            size = size,
+            modifier = Modifier.background(containerColor, CircleShape),
+        ) { content() }
+    }
+}
+
 @Composable
 private fun DesktopSongRow(
     song: Song,
@@ -9877,19 +14182,60 @@ private fun DesktopSongRow(
     number: Int? = null,
     /** The row's own "…", when the page has a menu to give it. */
     menu: (@Composable (Song) -> Unit)? = null,
+    selectionCandidates: List<Song> = listOf(song),
+    onContextMenu: ((Song) -> Unit)? = null,
 ) {
     val rowHoverInteraction = remember { MutableInteractionSource() }
     val rowHovered by rowHoverInteraction.collectIsHoveredAsState()
+    val selectionHooks = LocalDesktopSongSelectionHooks.current
+    val selected = selectionHooks?.isSelected?.invoke(song) == true
+    val onSelectionToggle = selectionHooks?.let { hooks ->
+        { hooks.onSelect(song, selectionCandidates, true, false) }
+    }
+    val selectionClick = if (selectionHooks != null) {
+        Modifier.desktopSongSelectionClick(
+            onPlay = { onClick(song) },
+            onSelect = { control, shift ->
+                selectionHooks.onSelect(song, selectionCandidates, control, shift)
+            },
+        )
+    } else {
+        Modifier.desktopNoHoverClickable { onClick(song) }
+    }
     Row(
         Modifier
             .fillMaxWidth()
             .hoverable(rowHoverInteraction)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (DesktopTheme.isDark) DesktopGlass.copy(alpha = 0.38f) else DesktopTheme.palette.cardInsetFill)
-            .desktopNoHoverClickable { onClick(song) }
+            .background(
+                if (selected) DesktopTheme.palette.navAccent.copy(alpha = 0.18f)
+                else if (DesktopTheme.isDark) DesktopGlass.copy(alpha = 0.38f)
+                else DesktopTheme.palette.cardInsetFill,
+            )
+            .then(if (selected) Modifier.border(1.dp, DesktopTheme.palette.navAccent.copy(alpha = 0.52f), RoundedCornerShape(10.dp)) else Modifier)
+            .then(selectionClick)
+            .contextClick(onContextMenu?.let { handler -> { handler(song) } })
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (onSelectionToggle != null && (rowHovered || selected)) {
+            Box(
+                Modifier.size(23.dp).clip(CircleShape).clickable(onClick = onSelectionToggle),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Box(
+                        Modifier.size(14.dp).clip(CircleShape).background(DesktopTheme.palette.navAccent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(DesktopIcons.Actions.CheckCircle, "Selected", tint = Color.White, modifier = Modifier.size(12.dp))
+                    }
+                } else {
+                    Box(Modifier.size(11.dp).border(1.4.dp, DesktopSecondary, CircleShape))
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+        }
         if (number != null) {
             Text(
                 "$number",
@@ -9916,7 +14262,7 @@ private fun DesktopSongRow(
                 fontWeight = FontWeight.Medium,
                 color = if (song.isNowPlaying()) DesktopForeground else DesktopForeground.copy(alpha = 0.75f),
             )
-            Text(listOfNotNull(song.artist.takeIf(String::isNotBlank), song.durationText).joinToString(" · "), color = DesktopSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(song.artist.takeIf(String::isNotBlank), song.viewCountText, song.durationText).joinToString(" · "), color = DesktopSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         song.sourceQuality?.let { quality ->
             val badge = quality.uppercase().takeIf { value ->
@@ -9959,6 +14305,7 @@ private fun DesktopSongRow(
                 Icon(BitChordIcons.Plus, DesktopStrings["add_to_playlist", "Add to playlist"], tint = DesktopSecondary)
             }
         }
+        if (rowHovered) DesktopPlaylistDragHandle(LocalDesktopSongDragModifier.current(song))
         // The same menu every other surface opens, so a row on a list page offers what a row on
         // the player does; the row itself plays.
         menu?.invoke(song)
@@ -10005,8 +14352,13 @@ private fun SectionTitle(
     gutter: Dp = DesktopPageGutter,
     /** An action belonging to this heading, drawn at the far end of it. */
     trailing: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
 ) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = gutter), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = gutter)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             if (subtitle.isNotBlank()) Text(subtitle, color = DesktopSecondary, style = MaterialTheme.typography.bodyMedium)

@@ -9,14 +9,18 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.ConnectionPool
+import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.MediaFormat
@@ -360,6 +364,7 @@ object StreamResolver {
      * hearing now that there is a session to send.
      */
     fun onSessionChanged() {
+        refusedPlaybackWarmups.cancelAll()
         InnerTubeXResolver.onSessionChanged()
         unplayable.clear()
     }
@@ -396,6 +401,14 @@ object StreamResolver {
     private val inFlight = mutableMapOf<String, ResolveFlight>()
 
     private val resolverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val refusedPlaybackWarmups = PlaybackRefusalWarmup(
+        scope = resolverScope,
+        resolve = { videoId, timeoutMs -> resolve(videoId, clientWalkTimeoutMs = timeoutMs) },
+        onSuccess = { videoId -> TrackLog.d(TAG, "recovery stream prepared after CDN refusal for $videoId") },
+        onFailure = { videoId, error ->
+            TrackLog.w(TAG, "recovery stream preparation failed for $videoId: ${error.javaClass.simpleName}: ${error.message}")
+        },
+    )
 
     private suspend fun resolveUncached(videoId: String, clientWalkTimeoutMs: Long?): Stream {
         val resolveStart = MonotonicClock.nowMs()
@@ -461,6 +474,10 @@ object StreamResolver {
         return stream
     }
 
+    /** Only VISIONOS uses the upstream no-preflight path; other clients retain the CDN probe. */
+    internal fun shouldPreflightProbe(clientName: String): Boolean =
+        clientName != VisionOsClient.CLIENT_NAME
+
     /**
      * A probed stream from [InnerTubeXResolver], or null to fall through to extraction.
      *
@@ -482,15 +499,26 @@ object StreamResolver {
                 TrackLog.w(TAG, "InnerTubeX failed for $videoId: ${e.javaClass.simpleName}: ${e.message}")
                 return null
             } ?: return null
-            // Direct VISIONOS streams bypass the blocking 1 MiB pre-probe so playback opens
-            // immediately like the web player; any mid-stream 403 triggers onPlaybackRefused.
-            if (found.clientName == VisionOsClient.CLIENT_NAME) {
-                TrackLog.d(TAG, "resolved $videoId via ${found.profileId} @ ${found.kbps}kbps (fast-path)")
+            // VISIONOS is the upstream fast path: do not make a second network request
+            // (the offset probe) a prerequisite for the first audio. If the CDN later refuses
+            // a range, DesktopRangeStream reports that refusal and the desktop decoder recovery
+            // path re-resolves the track with the refused profile excluded.
+            if (!shouldPreflightProbe(found.clientName)) {
+                TrackLog.d(
+                    TAG,
+                    "resolved $videoId via ${found.profileId} @ ${found.kbps}kbps (fast-path)",
+                )
                 return Stream(found.url, found.kbps, found.mimeType, found.loudnessDb)
             }
+
+            // Other InnerTubeX clients keep the blocking validation: their media URLs must
+            // prove that the audio bytes beyond the first-megabyte boundary are reachable.
             val verdict = timed("$videoId InnerTubeX ${found.profileId} probe") { probe(found.url) }
             if (verdict == Probe.OK) {
-                TrackLog.d(TAG, "resolved $videoId via InnerTubeX ${found.profileId} @ ${found.kbps}kbps")
+                TrackLog.d(
+                    TAG,
+                    "resolved $videoId via InnerTubeX ${found.profileId} @ ${found.kbps}kbps",
+                )
                 return Stream(found.url, found.kbps, found.mimeType, found.loudnessDb)
             }
             TrackLog.w(TAG, "InnerTubeX ${found.profileId} minted an unusable URL for $videoId: $verdict")
@@ -723,7 +751,7 @@ object StreamResolver {
 
     // ---- Validation ---------------------------------------------------------
 
-    private enum class Probe {
+    internal enum class Probe {
         /** Served media bytes; safe to play and to cache. */
         OK,
 
@@ -756,7 +784,7 @@ object StreamResolver {
      * [PlayerClient.forStreamUrl] — so this tests the request that matters
      * rather than a more favourable version of it.
      */
-    private fun probe(url: String): Probe {
+    internal suspend fun probe(url: String, client: OkHttpClient = prober): Probe {
         val length = url.toHttpUrlOrNull()?.queryParameter("clen")?.toLongOrNull()
         val start = if (length != null && length > AUTH_BOUNDARY_BYTES + PROBE_READ_BYTES) AUTH_BOUNDARY_BYTES else 0L
         val end = minOf(start + PlayerClient.rangeBytesFor(url), length ?: Long.MAX_VALUE) - 1
@@ -764,7 +792,7 @@ object StreamResolver {
             .header("Range", "bytes=$start-$end")
         mediaHeadersFor(url).forEach { (name, value) -> builder.header(name, value) }
         return try {
-            prober.newCall(builder.build()).execute().use { response ->
+            client.executeCancellable(builder.build()) { response ->
                 when {
                     response.code in REFUSAL_CODES -> Probe.REFUSED
                     response.code !in 200..299 && response.code != 416 -> Probe.UNREACHABLE
@@ -779,8 +807,10 @@ object StreamResolver {
                     else -> Probe.OK
                 }
             }
-        } catch (e: Exception) {
-            TrackLog.w(TAG, "probe failed: ${e.message}")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            TrackLog.w(TAG, "probe failed: ${failure.message}")
             Probe.UNREACHABLE
         }
     }
@@ -804,6 +834,9 @@ object StreamResolver {
 
     private const val PROBE_TIMEOUT_SECONDS = 6L
 
+    /** Same client-walk budget as DesktopStreamClient; NewPipe remains the fallback. */
+    private const val DESKTOP_RECOVERY_CLIENT_WALK_TIMEOUT_MS = 12_000L
+
     /** Where googlevideo stops authorising some clients' URLs (InnerTubeX: "CDN 403 after 1 MiB"). */
     private const val AUTH_BOUNDARY_BYTES = 1024L * 1024
 
@@ -811,17 +844,31 @@ object StreamResolver {
     private const val PROBE_READ_BYTES = 16L * 1024
 
     /**
-     * A URL that [probe] cleared has been refused while actually playing.
+     * An InnerTubeX URL returned to playback (after preflight or through the VISIONOS fast path)
+     * has been refused while the track is playing.
      *
-     * [probe] runs before playback and not again, so without this [recent]
-     * would keep handing back the same dead URL for the rest of its TTL and
-     * every replay would fail the same way. So the refusal is fed back: forget
-     * the URL, and when InnerTubeX minted it, skip that client for the track.
+     * Clients that require [probe] are checked before playback, but VISIONOS intentionally skips
+     * that extra request. Without feeding a later refusal back into [recent], the resolver could
+     * keep returning the same dead URL for the rest of its TTL and every replay would fail again.
+     * Forget the URL and, when InnerTubeX minted it, skip that client for the track.
      *
-     * Called from the playback path — see
-     * [ChunkedDataSource][com.music.bitchord.playback.ChunkedDataSource].
+     * Called from the Android playback range reader. Desktop uses the proactive companion below.
      */
-    fun onPlaybackRefused(url: String, responseCode: Int) {
+    fun onPlaybackRefused(url: String, responseCode: Int) =
+        handlePlaybackRefusal(url, responseCode, recoveryClientWalkTimeoutMs = null)
+
+    /**
+     * Desktop's range reader can see a refused prefetched range before the current audio window
+     * runs out. Prime the next URL in the background while that current window is still audible.
+     */
+    fun onDesktopPlaybackRefused(url: String, responseCode: Int) =
+        handlePlaybackRefusal(url, responseCode, recoveryClientWalkTimeoutMs = DESKTOP_RECOVERY_CLIENT_WALK_TIMEOUT_MS)
+
+    private fun handlePlaybackRefusal(
+        url: String,
+        responseCode: Int,
+        recoveryClientWalkTimeoutMs: Long?,
+    ) {
         if (responseCode !in REFUSAL_CODES) return
         // Only googlevideo's URLs say anything about the client that minted
         // them. A module's stream URL answering 404 is that server's business,
@@ -833,6 +880,9 @@ object StreamResolver {
             ?: recent.entries.firstOrNull { it.value.url == url }?.key
             ?: return
         recent.remove(videoId)
+        if (recoveryClientWalkTimeoutMs != null) {
+            refusedPlaybackWarmups.schedule(videoId, recoveryClientWalkTimeoutMs)
+        }
     }
 
     // ---- Failsafe -----------------------------------------------------------
@@ -1121,5 +1171,42 @@ object StreamResolver {
             if (recent.size >= MAX_REMEMBERED) recent.clear()
         }
         recent[videoId] = Resolved(url, MonotonicClock.nowMs())
+    }
+}
+
+
+/**
+ * Coalesces a background URL re-resolution after a desktop CDN refusal.
+ *
+ * It never blocks the current audio thread; the resulting URL is held in StreamResolver's normal
+ * recent cache so the engine's later playhead-preserving recovery can open it immediately.
+ */
+internal class PlaybackRefusalWarmup(
+    private val scope: CoroutineScope,
+    private val resolve: suspend (String, Long?) -> Unit,
+    private val onSuccess: (String) -> Unit = {},
+    private val onFailure: (String, Exception) -> Unit = { _, _ -> },
+) {
+    private val jobs = ConcurrentHashMap<String, Job>()
+
+    fun schedule(videoId: String, clientWalkTimeoutMs: Long?) {
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                resolve(videoId, clientWalkTimeoutMs)
+                onSuccess(videoId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                onFailure(videoId, failure)
+            } finally {
+                currentCoroutineContext()[Job]?.let { jobs.remove(videoId, it) }
+            }
+        }
+        if (jobs.putIfAbsent(videoId, job) == null) job.start() else job.cancel()
+    }
+
+    fun cancelAll() {
+        jobs.values.forEach { it.cancel() }
+        jobs.clear()
     }
 }

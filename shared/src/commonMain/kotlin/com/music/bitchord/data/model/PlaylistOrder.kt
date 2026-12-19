@@ -1,6 +1,16 @@
 package com.music.bitchord.data.model
 
 /**
+ * Server-side ordering preference supported by YouTube Music's playlist editor.
+ * The numeric values are the InnerTube PlaylistVideoOrder enum values.
+ */
+enum class PlaylistVideoOrder(val innertubeValue: Int) {
+    MANUAL(0),
+    NEWEST_FIRST(1),
+    NEWEST_LAST(2),
+}
+
+/**
  * One step of a playlist reorder: put the entry [setVideoId] directly before
  * [before], or at the very end of the playlist when [before] is null.
  *

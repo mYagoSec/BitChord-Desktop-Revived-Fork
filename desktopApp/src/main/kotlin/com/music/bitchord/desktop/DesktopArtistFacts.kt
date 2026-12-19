@@ -49,7 +49,7 @@ internal object DesktopArtistFacts {
         val fetchedAt: Long = 0L,
     )
 
-    private val preferences: Preferences = Preferences.userRoot().node("com.music.bitchord.desktop")
+    private val preferences: Preferences = Preferences.userRoot().node(DesktopAppIdentity.PREFERENCES_NODE)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val cache = ConcurrentHashMap<String, CachedArtist>()

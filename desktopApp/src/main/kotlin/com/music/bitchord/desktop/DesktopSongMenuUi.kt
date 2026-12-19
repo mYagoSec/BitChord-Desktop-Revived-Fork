@@ -98,6 +98,7 @@ internal data class DesktopSongActions(
     val onShare: (Song) -> Unit,
     val onRemoveHistory: ((Song) -> Unit)? = null,
     val onSwitchMediaVersion: (() -> Unit)? = null,
+    val onRemoveFromPlaylist: ((Song) -> Unit)? = null,
 )
 
 /** The "…" beside the player's heart, and the menu it opens. */
@@ -175,6 +176,7 @@ internal fun DesktopSongMenuFor(
         onSwitchMediaVersion = actions.onSwitchMediaVersion?.let { { it(); close() } },
         onDismiss = close,
         onRemoveHistory = actions.onRemoveHistory?.let { remove -> { remove(song); close() } },
+        onRemoveFromPlaylist = actions.onRemoveFromPlaylist?.let { remove -> { remove(song); close() } },
         miniPlayerActions = miniPlayerActions,
         onAutomixOverview = onAutomixOverview?.let { { it(); close() } },
         showSleepTimer = showSleepTimer,
@@ -210,6 +212,7 @@ internal fun DesktopSongMenu(
     onShare: () -> Unit,
     onDismiss: () -> Unit,
     onRemoveHistory: (() -> Unit)? = null,
+    onRemoveFromPlaylist: (() -> Unit)? = null,
     onSwitchMediaVersion: (() -> Unit)? = null,
     miniPlayerActions: DesktopMiniPlayerMenuActions? = null,
     onAutomixOverview: (() -> Unit)? = null,
@@ -334,6 +337,14 @@ internal fun DesktopSongMenu(
 
         onRemoveHistory?.let { remove ->
             DesktopMenuRow(DesktopIcons.Player.SleepTimer, "Remove from history", onClick = remove)
+            DesktopMenuDivider()
+        }
+        onRemoveFromPlaylist?.let { remove ->
+            DesktopMenuRow(
+                icon = DesktopIcons.Actions.RemoveCircle,
+                label = DesktopStrings["d_remove_from_playlist", "Remove from playlist"],
+                onClick = remove,
+            )
             DesktopMenuDivider()
         }
         onSwitchMediaVersion?.let { switch ->
@@ -503,6 +514,8 @@ internal data class DesktopCollectionMenuActions(
     val onAddToQueue: (() -> Unit)?,
     val onDownloadAll: (() -> Unit)?,
     val onShare: (() -> Unit)?,
+    val onFindDuplicates: (() -> Unit)? = null,
+    val onShowHistory: (() -> Unit)? = null,
     val onSaveToLibrary: (() -> Unit)? = null,
     val savedToLibrary: Boolean = false,
     val onPin: (() -> Unit)? = null,
@@ -515,6 +528,8 @@ internal data class DesktopCollectionMenuActions(
     val playlistStale: Boolean = false,
     /** Throws the whole-collection download away; offered when one exists. */
     val onRemovePlaylistDownload: (() -> Unit)? = null,
+    val onExportJson: (() -> Unit)? = null,
+    val onExportCsv: (() -> Unit)? = null,
 )
 
 @Composable
@@ -525,6 +540,12 @@ internal fun DesktopCollectionContextMenu(
     DesktopMenuSurface(onDismiss = onDismiss) {
         DesktopMenuRow(BitChordIcons.Shuffle, "Shuffle") { onDismiss(); actions.onShuffle() }
         DesktopMenuRow(BitChordIcons.Search, "Find in playlist") { onDismiss(); actions.onFind() }
+        actions.onFindDuplicates?.let { find ->
+            DesktopMenuRow(DesktopIcons.Actions.Copy, "Find duplicate tracks") { onDismiss(); find() }
+        }
+        actions.onShowHistory?.let { show ->
+            DesktopMenuRow(BitChordIcons.Clock, "Playlist history") { onDismiss(); show() }
+        }
         actions.onStartMix?.let { mix ->
             DesktopMenuRow(DesktopIcons.Player.StartRadio, "Start mix") { onDismiss(); mix() }
         }
@@ -563,6 +584,21 @@ internal fun DesktopCollectionContextMenu(
         }
         actions.onShare?.let { share ->
             DesktopMenuRow(DesktopIcons.Actions.Share, "Share") { onDismiss(); share() }
+        }
+        if (actions.onExportJson != null || actions.onExportCsv != null) {
+            DesktopMenuDivider()
+            actions.onExportJson?.let { export ->
+                DesktopMenuRow(DesktopIcons.Actions.Download, "Export playlist as JSON") {
+                    onDismiss()
+                    export()
+                }
+            }
+            actions.onExportCsv?.let { export ->
+                DesktopMenuRow(DesktopIcons.Actions.Download, "Export playlist as CSV") {
+                    onDismiss()
+                    export()
+                }
+            }
         }
         if (actions.onRename != null || actions.onDelete != null) {
             DesktopMenuDivider()
@@ -693,6 +729,68 @@ private fun MenuCard(
                 .verticalScroll(menuScrollState),
         ) {
             content()
+        }
+    }
+}
+
+/** Context menu for an active multi-song selection. Uses the same desktop glass menu as every other action menu. */
+@Composable
+internal fun DesktopSongSelectionMenu(
+    selectedCount: Int,
+    canDownload: Boolean,
+    canRemoveFromPlaylist: Boolean,
+    onPlay: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onDownload: () -> Unit,
+    onRemoveFromPlaylist: () -> Unit,
+    onClearSelection: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    DesktopMenuSurface(onDismiss = onDismiss, maxHeight = 420.dp) {
+        Text(
+            if (selectedCount == 1) "1 song selected" else "$selectedCount songs selected",
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = DesktopSecondary,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+        )
+        DesktopMenuDivider()
+        DesktopMenuRow(DesktopIcons.Player.Play, "Play selected songs") {
+            onDismiss()
+            onPlay()
+        }
+        DesktopMenuRow(DesktopIcons.Actions.PlayNext, "Play next") {
+            onDismiss()
+            onPlayNext()
+        }
+        DesktopMenuRow(DesktopIcons.Player.Queue, "Add to queue") {
+            onDismiss()
+            onAddToQueue()
+        }
+        DesktopMenuRow(DesktopIcons.Actions.AddToPlaylist, "Add to playlist") {
+            onDismiss()
+            onAddToPlaylist()
+        }
+        if (canDownload) {
+            DesktopMenuDivider()
+            DesktopMenuRow(DesktopIcons.Actions.Download, "Download selected songs") {
+                onDismiss()
+                onDownload()
+            }
+        }
+        if (canRemoveFromPlaylist) {
+            DesktopMenuDivider()
+            DesktopMenuRow(DesktopIcons.Actions.RemoveFromPlaylist, "Remove from playlist") {
+                onDismiss()
+                onRemoveFromPlaylist()
+            }
+        }
+        DesktopMenuDivider()
+        DesktopMenuRow(DesktopIcons.Actions.Close, "Clear selection") {
+            onDismiss()
+            onClearSelection()
         }
     }
 }

@@ -11,18 +11,18 @@ class DesktopImageLoaderTest {
 
     @Test
     fun constantsMatchMemoryBudgets() {
-        assertEquals(12L * 1024 * 1024, DesktopImageLoader.MAX_MEMORY_CACHE_BYTES)
-        assertEquals(64L * 1024 * 1024, DesktopImageLoader.MAX_DISK_CACHE_BYTES)
+        assertEquals(32L * 1024 * 1024, DesktopImageLoader.MAX_MEMORY_CACHE_BYTES)
+        assertEquals(192L * 1024 * 1024, DesktopImageLoader.MAX_DISK_CACHE_BYTES)
     }
 
     @Test
     fun imageLoaderConfiguresMemoryAndDiskCaches() {
         val loader = DesktopImageLoader.createImageLoader(PlatformContext.INSTANCE)
         val memoryCache = assertNotNull(loader.memoryCache)
-        assertEquals(12L * 1024 * 1024, memoryCache.maxSize)
+        assertEquals(32L * 1024 * 1024, memoryCache.maxSize)
 
         val diskCache = assertNotNull(loader.diskCache)
-        assertEquals(64L * 1024 * 1024, diskCache.maxSize)
+        assertEquals(192L * 1024 * 1024, diskCache.maxSize)
     }
 
     @Test

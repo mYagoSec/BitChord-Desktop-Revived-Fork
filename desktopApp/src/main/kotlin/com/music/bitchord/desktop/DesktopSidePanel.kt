@@ -46,8 +46,9 @@ import dev.chrisbanes.haze.hazeEffect
 internal enum class DesktopSidePanel { LYRICS, QUEUE, DETAILS }
 
 /**
- * Apple Music's right-hand sidebar: the lyrics or the queue in a column beside the page, while the
- * player itself stays closed. Home extends beneath the glass; other pages reserve a solid column.
+ * Apple Music's right-hand sidebar: lyrics, queue or details beside the main page.
+ * DesktopPageWithSidePanel reserves the panel's measured width on every page; this flag controls
+ * only whether the panel uses the frosted Haze material while the Home feed is visible.
  */
 @Composable
 internal fun DesktopSidePanelColumn(

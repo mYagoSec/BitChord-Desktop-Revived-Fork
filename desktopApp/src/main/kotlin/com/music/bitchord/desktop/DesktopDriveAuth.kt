@@ -80,7 +80,7 @@ internal object DesktopDriveAuth {
         // Old keyring entries used an unverified login hint or a shared default.
         // Never read them into the new account-bound store.
         if (System.getProperty("os.name").orEmpty().lowercase(Locale.ROOT).contains("linux")) {
-            DesktopSecretStore.remove(mapOf("service" to "bitchord-drive"))
+            DesktopSecretStore.remove(mapOf("service" to DesktopAppIdentity.DRIVE_SECRET_SERVICE))
         }
     }
 
