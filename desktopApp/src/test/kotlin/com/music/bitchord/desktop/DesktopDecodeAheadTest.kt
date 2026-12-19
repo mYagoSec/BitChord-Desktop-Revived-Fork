@@ -79,7 +79,7 @@ class DesktopDecodeAheadTest {
             durationUs = null,
             measuredFormat = null,
             aheadSamples = 4,
-            playbackTrace = trace,
+            diagnosticsBinding = DesktopPlaybackDiagnosticsBinding(trace),
         )
         try {
             assertEquals(0f, reader.readSamples()!![0])

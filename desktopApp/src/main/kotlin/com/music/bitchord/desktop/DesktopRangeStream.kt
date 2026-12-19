@@ -41,7 +41,7 @@ internal class DesktopRangeStream(
     private val networkRead: ((Long) -> Unit)? = null,
     private val prefetchNext: Boolean = false,
     private val onPlaybackRefused: (String, Int) -> Unit = StreamResolver::onPlaybackRefused,
-    private val playbackTrace: DesktopPlaybackTrace? = null,
+    private val diagnosticsBinding: DesktopPlaybackDiagnosticsBinding? = null,
 ) {
     init { require(windowBytes >= 1 && (cache == null || windowBytes <= DesktopAudioCache.MAX_SPAN)) }
     @Volatile var unsupportedRange: Boolean = false
@@ -64,7 +64,7 @@ internal class DesktopRangeStream(
     private val expiresAt = minOf(System.currentTimeMillis() + 24 * 60 * 60 * 1000L,
         Regex("(?:^|&)expire=(\\d+)(?:&|$)").find(uri.rawQuery.orEmpty())?.groupValues?.get(1)
             ?.toLongOrNull()?.takeIf { it in 1..Long.MAX_VALUE / 1000 }?.times(1000) ?: Long.MAX_VALUE)
-    private val cacheKey = if (uri.userInfo != null || headers.keys.any { it.equals("Authorization", true) || it.equals("Cookie", true) }) null
+    private val cacheKey = if (cache == null || uri.userInfo != null || headers.keys.any { it.equals("Authorization", true) || it.equals("Cookie", true) }) null
         else DesktopAudioCache.identity("$cacheIdentity|$url|$windowBytes|" + headers.toSortedMap(String.CASE_INSENSITIVE_ORDER).entries.joinToString())
 
     fun position(): Long = position
@@ -87,13 +87,17 @@ internal class DesktopRangeStream(
 
     private fun fetchWindowFor(at: Long): Boolean {
         val start = at - (at % windowBytes)
-        val key = if (cache == null) null else cacheKey?.takeIf { expiresAt > System.currentTimeMillis() }
-        key?.let { cache?.read(it, start) }?.let {
-            windowStart = start; length = it.total; window = it.bytes
-            playbackTrace?.recordRangeCacheHit()
-            return holds(at)
+        val key = cacheKey?.takeIf { expiresAt > System.currentTimeMillis() }
+        if (key == null) {
+            diagnosticsBinding?.recordRangeCacheBypass()
+        } else {
+            cache?.read(key, start)?.let {
+                windowStart = start; length = it.total; window = it.bytes
+                diagnosticsBinding?.recordRangeCacheHit()
+                return holds(at)
+            }
+            diagnosticsBinding?.recordRangeCacheMiss()
         }
-        playbackTrace?.recordRangeCacheMiss()
         val end = start + windowBytes - 1
         if (cancelled() || Thread.currentThread().isInterrupted) return false
         val started = if (networkRead != null) System.nanoTime() else 0L
@@ -298,7 +302,7 @@ internal class DesktopWindowedAvio(
     cancelled: () -> Boolean = { false },
     rangeRead: ((Long) -> Unit)? = null,
     prefetchNext: Boolean = false,
-    playbackTrace: DesktopPlaybackTrace? = null,
+    diagnosticsBinding: DesktopPlaybackDiagnosticsBinding? = null,
 ) : AutoCloseable {
     val source = DesktopRangeStream(
         url = url,
@@ -309,7 +313,7 @@ internal class DesktopWindowedAvio(
         cancelled = cancelled,
         networkRead = rangeRead,
         prefetchNext = prefetchNext,
-        playbackTrace = playbackTrace,
+        diagnosticsBinding = diagnosticsBinding,
     )
     private var readPacket: Read_packet_Pointer_BytePointer_int?
     private var seekPacket: Seek_Pointer_long_int?

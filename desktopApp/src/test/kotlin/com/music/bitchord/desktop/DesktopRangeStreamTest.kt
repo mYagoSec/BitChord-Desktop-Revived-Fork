@@ -72,7 +72,7 @@ class DesktopRangeStreamTest {
                 windowBytes = 32 * 1024,
                 cacheIdentity = "diagnostic-isolation",
                 cache = cache,
-                playbackTrace = initialTrace,
+                diagnosticsBinding = DesktopPlaybackDiagnosticsBinding(initialTrace),
             )
             assertEquals(16, first.read(ByteArray(16), 16))
             first.close()
@@ -82,7 +82,7 @@ class DesktopRangeStreamTest {
                 windowBytes = 32 * 1024,
                 cacheIdentity = "diagnostic-isolation",
                 cache = cache,
-                playbackTrace = cachedTrace,
+                diagnosticsBinding = DesktopPlaybackDiagnosticsBinding(cachedTrace),
             )
             assertEquals(16, cached.read(ByteArray(16), 16))
             cached.close()
@@ -92,6 +92,48 @@ class DesktopRangeStreamTest {
             assertEquals(1L, cachedTrace.snapshotCounts().rangeCacheHits)
             assertEquals(0L, cachedTrace.snapshotCounts().rangeCacheMisses)
             assertEquals(1, requested.size, "the second playback should read the cached range")
+        } finally {
+            cache.clear()
+            Files.deleteIfExists(directory)
+        }
+    }
+
+    @Test
+    fun `prefetched cache activity transfers when the deck is promoted`() = serve { url, requested ->
+        val directory = Files.createTempDirectory("bitchord-prefetched-diagnostics")
+        val cache = DesktopAudioCache(directory)
+        val binding = DesktopPlaybackDiagnosticsBinding()
+        try {
+            val prepared = DesktopRangeStream(
+                url,
+                windowBytes = 32 * 1024,
+                cacheIdentity = "prefetch-transfer",
+                cache = cache,
+                diagnosticsBinding = binding,
+            )
+            assertEquals(16, prepared.read(ByteArray(16), 16))
+            prepared.close()
+
+            // No click trace exists while the deck is being prepared.
+            val trace = DesktopPlaybackTrace(3, System.nanoTime())
+            binding.attach(trace)
+            assertEquals(0L, trace.snapshotCounts().rangeCacheHits)
+            assertEquals(1L, trace.snapshotCounts().rangeCacheMisses)
+
+            // The same deck binding continues to attribute its future disk-cache hits.
+            val promoted = DesktopRangeStream(
+                url,
+                windowBytes = 32 * 1024,
+                cacheIdentity = "prefetch-transfer",
+                cache = cache,
+                diagnosticsBinding = binding,
+            )
+            assertEquals(16, promoted.read(ByteArray(16), 16))
+            promoted.close()
+            assertEquals(1L, trace.snapshotCounts().rangeCacheHits)
+            assertEquals(1L, trace.snapshotCounts().rangeCacheMisses)
+            assertEquals(0L, trace.snapshotCounts().rangeCacheBypasses)
+            assertEquals(1, requested.size)
         } finally {
             cache.clear()
             Files.deleteIfExists(directory)
@@ -308,14 +350,30 @@ class DesktopRangeStreamTest {
     }
 
     @Test
-    fun `authenticated requests and expired signed URLs bypass disk reuse`() = serve { url, requested ->
+    fun `authenticated requests and expired signed URLs count as cache bypasses`() = serve { url, requested ->
+        val authTrace = DesktopPlaybackTrace(4, System.nanoTime())
+        val authBinding = DesktopPlaybackDiagnosticsBinding(authTrace)
         repeat(2) {
-            DesktopRangeStream(url, headers = mapOf("Authorization" to "Bearer test-only"), windowBytes = 32 * 1024)
-                .read(ByteArray(16), 16)
+            DesktopRangeStream(
+                url,
+                headers = mapOf("Authorization" to "Bearer test-only"),
+                windowBytes = 32 * 1024,
+                diagnosticsBinding = authBinding,
+            ).read(ByteArray(16), 16)
         }
         assertEquals(2, requested.size)
-        repeat(2) { DesktopRangeStream("$url?expire=1", windowBytes = 32 * 1024).read(ByteArray(16), 16) }
+        assertEquals(2L, authTrace.snapshotCounts().rangeCacheBypasses)
+        assertEquals(0L, authTrace.snapshotCounts().rangeCacheMisses)
+
+        val expiredTrace = DesktopPlaybackTrace(5, System.nanoTime())
+        val expiredBinding = DesktopPlaybackDiagnosticsBinding(expiredTrace)
+        repeat(2) {
+            DesktopRangeStream("$url?expire=1", windowBytes = 32 * 1024, diagnosticsBinding = expiredBinding)
+                .read(ByteArray(16), 16)
+        }
         assertEquals(4, requested.size)
+        assertEquals(2L, expiredTrace.snapshotCounts().rangeCacheBypasses)
+        assertEquals(0L, expiredTrace.snapshotCounts().rangeCacheMisses)
     }
 
     @Test
@@ -349,16 +407,20 @@ class DesktopRangeStreamTest {
     }
 
     @Test
-    fun `null cache streams bounded windows without disk reuse`() = serve { url, requested ->
-        val first = DesktopRangeStream(url, windowBytes = 32 * 1024, cache = null)
+    fun `null cache streams are counted as bypasses, not misses`() = serve { url, requested ->
+        val trace = DesktopPlaybackTrace(6, System.nanoTime())
+        val binding = DesktopPlaybackDiagnosticsBinding(trace)
+        val first = DesktopRangeStream(url, windowBytes = 32 * 1024, cache = null, diagnosticsBinding = binding)
         val buffer = ByteArray(16)
         assertEquals(16, first.read(buffer, buffer.size))
         assertContentEquals(body.copyOf(16), buffer)
 
-        val second = DesktopRangeStream(url, windowBytes = 32 * 1024, cache = null)
+        val second = DesktopRangeStream(url, windowBytes = 32 * 1024, cache = null, diagnosticsBinding = binding)
         assertEquals(16, second.read(buffer, buffer.size))
         assertEquals(2, requested.size)
         assertTrue(requested.all { it.startsWith("bytes=") })
+        assertEquals(2L, trace.snapshotCounts().rangeCacheBypasses)
+        assertEquals(0L, trace.snapshotCounts().rangeCacheMisses)
     }
 
     @Test

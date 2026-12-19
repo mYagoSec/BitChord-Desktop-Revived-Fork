@@ -45,7 +45,7 @@ internal class DesktopDecodeAhead(
     /** How far ahead to decode, in samples across all channels. */
     private var aheadSamples: Int = outputFormat.sampleRate * outputFormat.channels * AHEAD_SECONDS,
     name: String = "BitChord-Decode",
-    private val playbackTrace: DesktopPlaybackTrace? = null,
+    private val diagnosticsBinding: DesktopPlaybackDiagnosticsBinding? = null,
 ) {
 
     private val lock = ReentrantLock()
@@ -133,7 +133,7 @@ internal class DesktopDecodeAhead(
             if (lifecycle == DesktopDecodeState.RUNNING) {
                 if (underrunSinceNanos == 0L) {
                     underrunSinceNanos = System.nanoTime()
-                    if (started) playbackTrace?.recordDecodeUnderrun()
+                    if (started) diagnosticsBinding?.recordDecodeUnderrun()
                 }
             } else {
                 underrunSinceNanos = 0L
