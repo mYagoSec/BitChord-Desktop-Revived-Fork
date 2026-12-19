@@ -165,7 +165,7 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
         av_dict_set(options, "rw_timeout", "15000000", 0)
 
         this.trace = trace
-        val opened = if (windowed) windowedContext(url, headers, cacheIdentity, cancelled, rangeRead) else avformat_alloc_context()
+        val opened = if (windowed) windowedContext(url, headers, cacheIdentity, cancelled, rangeRead, trace) else avformat_alloc_context()
         if (transport == null) {
             // Bound FFmpeg's initial probe for single audio containers (Opus/WebM, M4A) so
             // avformat_find_stream_info starts emitting PCM with minimal extra buffering.
@@ -308,7 +308,7 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
      */
     private fun windowedContext(
         url: String, headers: Map<String, String>, cacheIdentity: String, cancelled: () -> Boolean,
-        rangeRead: ((Long) -> Unit)?,
+        rangeRead: ((Long) -> Unit)?, trace: DesktopPlaybackTrace?,
     ): AVFormatContext {
         val wrapper = DesktopWindowedAvio(
             url = url,
@@ -317,6 +317,7 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
             cache = DesktopAudioCache.shared,
             cancelled = cancelled,
             rangeRead = rangeRead,
+            playbackTrace = trace,
             // Fetch the following byte range while the current one is decoded, avoiding a wait
             // at the 512 KiB boundary when the network is slower than the decode-ahead buffer.
             prefetchNext = true,

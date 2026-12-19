@@ -2,6 +2,7 @@ package com.music.bitchord.desktop
 
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
+import java.nio.file.Files
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -56,6 +57,44 @@ class DesktopRangeStreamTest {
             block("http://127.0.0.1:${server.address.port}/media", requested)
         } finally {
             server.stop(0)
+        }
+    }
+
+    @Test
+    fun `range cache counters belong to the trace that used each stream`() = serve { url, requested ->
+        val directory = Files.createTempDirectory("bitchord-range-diagnostics")
+        val cache = DesktopAudioCache(directory)
+        val initialTrace = DesktopPlaybackTrace(1, System.nanoTime())
+        val cachedTrace = DesktopPlaybackTrace(2, System.nanoTime())
+        try {
+            val first = DesktopRangeStream(
+                url,
+                windowBytes = 32 * 1024,
+                cacheIdentity = "diagnostic-isolation",
+                cache = cache,
+                playbackTrace = initialTrace,
+            )
+            assertEquals(16, first.read(ByteArray(16), 16))
+            first.close()
+
+            val cached = DesktopRangeStream(
+                url,
+                windowBytes = 32 * 1024,
+                cacheIdentity = "diagnostic-isolation",
+                cache = cache,
+                playbackTrace = cachedTrace,
+            )
+            assertEquals(16, cached.read(ByteArray(16), 16))
+            cached.close()
+
+            assertEquals(0L, initialTrace.snapshotCounts().rangeCacheHits)
+            assertEquals(1L, initialTrace.snapshotCounts().rangeCacheMisses)
+            assertEquals(1L, cachedTrace.snapshotCounts().rangeCacheHits)
+            assertEquals(0L, cachedTrace.snapshotCounts().rangeCacheMisses)
+            assertEquals(1, requested.size, "the second playback should read the cached range")
+        } finally {
+            cache.clear()
+            Files.deleteIfExists(directory)
         }
     }
 

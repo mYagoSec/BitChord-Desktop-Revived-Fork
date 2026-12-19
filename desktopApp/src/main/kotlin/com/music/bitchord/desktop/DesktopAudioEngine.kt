@@ -550,6 +550,7 @@ class DesktopPlaybackEngine internal constructor(
                                 else -> 8
                             },
                         name = "BitChord-Decode ${song.title.take(24)}",
+                        playbackTrace = trace,
                     )
                     wrappedDecoder = ahead
                     rawDecoder = null
