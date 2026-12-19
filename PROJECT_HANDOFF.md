@@ -2461,8 +2461,15 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - Do not push application code until this run completes and its portable ZIP artifact is inspected. If it fails, stop at the first real test/compile/package error and make only the smallest correction.
 - No artifact or CI pass is claimed yet.
 
-### Next scope after #291 passes
-- Separate visual cycle: in Apple Music Red mode, tint only the actively current collection-row title with `#FA243C` and add a restrained three-bar equalizer marker beside it.
-- The marker may animate only while the exact row matches the live snapshot and `isActivelyAdvancing` is true. When Reduce animation is on, render a fixed non-animated bar shape; paused/loading/buffering/non-advancing playback must never animate. Current accent mode keeps the original row appearance.
-- Keep broader collection action/icon red coverage separate. Sidebar pins/folders follow after the current-track visual pass.
+### Follow-up source audit — advancement signal differs between remote and local playback
+- The stable `DesktopPlaybackService.position` object is currently updated by `playerPosition.report()` only inside the `PhoneConnectPlayback` remote-clock effect. The local `DesktopAudioEngine` publishes its own `DesktopPlaybackState` and does not report its samples to that object.
+- For local playback, the actual decoder/sink wait signal is `playback.awaitingAudio`, promoted after a measured decoder underrun and cleared when PCM resumes; `playbackBuffering` already combines this with `isLoading`. The engine also turns `isPlaying` off on pause and terminal recovery failure.
+- Consequently, `DesktopNowPlayingState.isActivelyAdvancing` must not always trust `position.advancing`: that value can be stale from the last remote session, and it defaults to true in a fresh local session. A focused follow-up should add an explicit `remotePlayback` flag; only consult the position object's advancement signal while remote playback is active. Local playback should use `isPlaying && !isBuffering`, whose buffering flag is driven by the engine's actual underrun state. Add a regression test for a local session inheriting a stale false remote advancement value.
+- Keep the playhead object passed by reference; never read its mutable fields at the root composition level. The row visual can read the exact active predicate from within the matched row.
+
+### Next implementation order
+1. Finish and inspect exact-head Windows Portable ZIP #291 for `bc911d5586678cc60ab9da08e565264db86d7482`.
+2. Correct the remote-vs-local advancement policy in one isolated app commit and validate with its own exact-head Windows Portable ZIP.
+3. In a separate visual cycle, in Apple Music Red mode tint only the actively current collection-row title with `#FA243C` and add a restrained three-bar equalizer marker. Animate only for an exact matching row with the corrected live advancement predicate. With Reduce animation on, or while paused/loading/buffering/not advancing, show a fixed static marker. Current accent mode keeps the original row appearance.
+4. Keep broader relevant collection action/icon red coverage separate. Sidebar pins/folders follow after the current-track visual pass.
 - PR #11 remains open/draft/unmerged, base `custom`, development branch `test/integrated-windows-build`. Do not alter `custom`, merge the PR or touch upstream.
