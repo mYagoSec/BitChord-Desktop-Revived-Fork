@@ -2672,7 +2672,7 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 ### PR / branch isolation
 - PR #11 remains open/draft/unmerged with base `custom`. Do not change `custom`, merge PR #11, or touch upstream.
 
-## 37. Typed account-scoped sidebar playlist pins — implementation pushed; Windows Portable ZIP #301 failed on two pin tests; minimal correction prepared for #302 (2026-12-19)
+## 37. Typed account-scoped sidebar playlist pins — Windows Portable ZIP #302 passed; manual pin acceptance completed (2026-12-19)
 
 ### Application implementation
 - Feature commit: `584530379ff4e7afa73df31277ed6294b457c31f`, `feat(sidebar): add account-scoped playlist pins`.
@@ -2689,7 +2689,7 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - Static preflight confirmed the shared projection remains remote-and-account scoped, the sidebar renders the mixed pinned group, remote/local actions point to the typed store, and the legacy assignment affordance is explicit.
 - The immediate correction replaced invalid string/constructor syntax in the codec before the final validation run. The corrected source now uses Kotlin string templates and explicit constructors for local and unassigned records.
 - This is source implementation plus focused test coverage; it is not yet a claim that the tests or UI have passed CI or been manually accepted in the user's Windows session.
-- Manual validation still needed after a green ZIP: account A/B switching, profile switching within an account, local pins, mixed order, unpin from sidebar and collection overflow, and recovery of old unassigned pins.
+- Manual validation completed by the user against #302: all requested pin behaviours were reported functional, including account A/B separation, profile switching within one account, local pins, mixed ordering, sidebar and collection-overflow pin/unpin, and legacy-pin assignment. The user also confirmed the red Shuffle/Download tint is visible; remaining header feedback is tracked in Section 38.
 
 ### Windows CI history and current state
 - First run: [Windows Portable ZIP #299](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50534952234), run ID `50534952234`, tested the initial feature commit `584530379ff4e7afa73df31277ed6294b457c31f`. It was cancelled when the immediate codec correction advanced the branch; do not classify it as a source-test failure.
@@ -2709,3 +2709,33 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 3. Obtain manual acceptance of the preceding Apple Music Red header icons separately.
 4. Only after pins and pinned ordering are validated, consider persistent playlist folders as a distinct scope.
 5. PR #11 remains open/draft/unmerged, base `custom`; do not edit `custom`, merge the PR, or touch upstream.
+
+ 
+## 38. Collection header polish based on #302 manual feedback — focused implementation pushed for Windows Portable ZIP #303 (2026-12-19)
+
+### User acceptance and newly clarified design
+- The user manually tested the #302 artifact and reported that all requested sidebar pin behaviours work: account A/B separation, profile switching within one account, local playlists, mixed pinned order, pin/unpin in the sidebar and collection overflow, and legacy pin assignment. The user also confirmed the collection Shuffle/Download icons are red in Apple Music Red mode.
+- The user explicitly no longer wants any playlist visibility/privacy label. Remove the Public/Private/Unlisted line entirely; do not spend UI space or perform a per-playlist Data API lookup to show it.
+- The main collection actions **Shuffle, Play and Download** should sit immediately beside the playlist creator / album lead-artist identity, not at the far right edge. Keep secondary tools (reorder, sort, artwork, search, statistics, More) as a separate secondary control row.
+- The collection description should be clearly more substantial and bold, while retaining the provider's verbatim copy, read-more/less behavior and red/rose treatment. The revised shared style is 16sp / 24sp / Bold.
+- This latest feedback supersedes Section 21's privacy-line requirement and Section 22's 15sp/22sp Medium description typography.
+
+### Ambience is present but visually rejected
+- The #302 build includes the release-header ambience implemented in Sections 23/25: a warm, artwork-aware colour selector, broad vertical wash, two radial glow sources, full-header measurement and a 112dp soft fade extension. The old arch mask is absent.
+- The user reports the current ambience looks very bad and is not the requested result. Treat this as a **manual visual rejection**, not acceptance. CI-green tests only establish that the drawing code compiles and its helper tests pass; they do not establish the desired appearance.
+- Do not combine ambience tuning with the collection header hierarchy/typography/action-placement patch. Use the original soft diffuse orange/terracotta reference and latest user feedback for a separate focused cycle after the current one.
+
+### Current focused correction
+- Remove the privacy lookup from the live collection page and remove the Public/Private/Unlisted display line. The unused verification helper may remain for now; it is no longer invoked by the playlist/album header.
+- Split primary collection controls from secondary controls. Place the identity and Shuffle/Play/Download in the same left-aligned row, with responsive identity width; render secondary controls separately.
+- Increase the shared release-description typography from 15sp/22sp Medium to 16sp/24sp Bold. Preserve the active rose accent, provider text, font family, expansion and accessibility behaviour.
+- Do not change the warm ambience overlay, pins, folder logic, playback, Now Playing, or other collection types in this cycle.
+
+### Previous validation prerequisite
+- Windows Portable ZIP #302 [passed all steps](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50537090586) for exact application SHA `c6896fab11d52c93b9ff05b6e2049ea963f5f022`: Windows desktop tests, portable app build, Automix native/model packaging checks, ZIP creation, real in-place updater helper and artifact upload.
+- Artifact: `BitChord-Custom-Portable-dev-test`, ID `17329174129`, size `280,006,981` bytes, SHA-256 `83a2b677744bbb2bda1adca49185c6955866592c033e8b2af204c5d7c6f4dfc0`, expires `2026-12-26T20:49:27Z`. The user manually tested this artifact and reported the pin functionality works.
+
+### Current CI and next work
+- Application correction commit: `PENDING_SHA`; exact-head Windows Portable ZIP #303 must pass all test/build/package/update/upload stages before the user tests it.
+- PR #11 remains open/draft/unmerged with base `custom`; keep the work on `test/integrated-windows-build`. Do not modify `custom`, merge PR #11, or touch upstream.
+- After #303 passes, ask the user to verify the absent privacy line, the new identity-adjacent Play/Shuffle/Download row, secondary controls, and bold rose description in both wide and stacked layouts. Then start the separate ambience redesign cycle.

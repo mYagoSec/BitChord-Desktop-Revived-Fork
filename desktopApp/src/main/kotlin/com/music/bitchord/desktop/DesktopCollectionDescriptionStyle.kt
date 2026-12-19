@@ -9,7 +9,7 @@ import androidx.compose.ui.unit.sp
  * The caller supplies the active theme's body style so the configured font family is preserved.
  */
 internal fun desktopReleaseDescriptionStyle(base: TextStyle): TextStyle = base.copy(
-    fontSize = 15.sp,
-    lineHeight = 22.sp,
-    fontWeight = FontWeight.Medium,
+    fontSize = 16.sp,
+    lineHeight = 24.sp,
+    fontWeight = FontWeight.Bold,
 )

@@ -9,7 +9,7 @@ import org.junit.Test
 
 class DesktopCollectionDescriptionStyleTest {
     @Test
-    fun releaseDescriptionUsesLargerConsistentMediumTypography() {
+    fun releaseDescriptionUsesLargerBoldTypography() {
         val base = TextStyle(
             fontFamily = FontFamily.SansSerif,
             fontSize = 13.sp,
@@ -19,9 +19,9 @@ class DesktopCollectionDescriptionStyleTest {
 
         val result = desktopReleaseDescriptionStyle(base)
 
-        assertEquals(15.sp, result.fontSize)
-        assertEquals(22.sp, result.lineHeight)
-        assertEquals(FontWeight.Medium, result.fontWeight)
+        assertEquals(16.sp, result.fontSize)
+        assertEquals(24.sp, result.lineHeight)
+        assertEquals(FontWeight.Bold, result.fontWeight)
         assertEquals(FontFamily.SansSerif, result.fontFamily)
     }
 }

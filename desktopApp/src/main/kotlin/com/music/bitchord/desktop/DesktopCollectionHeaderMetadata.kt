@@ -3,8 +3,7 @@ package com.music.bitchord.desktop
 /**
  * Formats the collection facts shown under a release title.
  *
- * Playlist privacy is deliberately not an input: it is a separately verified line directly
- * below the title, never part of the metadata string.
+ * Playlist privacy is intentionally omitted from the collection header.
  */
 internal fun desktopCollectionMetadataLine(
     typeLabel: String,

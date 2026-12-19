@@ -12113,11 +12113,6 @@ private fun DesktopCollectionPage(
         animationSpec = tween(durationMillis = 620),
         label = "collection-header-artwork-ambience",
     )
-    val playlistPrivacyLabel = rememberDesktopPlaylistPrivacyLabel(
-        playlistId = collection.playlistId,
-        isYouTubePlaylist = collection.type == BrowseType.PLAYLIST && collection.browseId.startsWith("VL"),
-        activeAccount = activeAccount,
-    )
     val metadata = desktopCollectionMetadataLine(
         typeLabel = typeLabel,
         genre = appleAlbumInfo?.genre,
@@ -12602,15 +12597,6 @@ private fun DesktopCollectionPage(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            playlistPrivacyLabel?.let { privacy ->
-                                Spacer(Modifier.height(if (compactCollectionHeader) 3.dp else 5.dp))
-                                Text(
-                                    privacy,
-                                    color = DesktopSecondary,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 1,
-                                )
-                            }
                             if (!compactCollectionHeader) {
                                 identity()
                             }
@@ -12683,21 +12669,15 @@ private fun DesktopCollectionPage(
                             }
                         }
                     }
-                    // Keep the original Shuffle / Search / More handlers and menu anchor.
-                    // Scale only the compact header controls; other screens stay untouched.
-                    val actions: @Composable (Modifier, Boolean) -> Unit = { actionsModifier, alignToEnd ->
-                        val collectionActionIconTint = desktopCollectionActionIconTint(
-                            LocalDesktopAccentMode.current,
-                            DesktopForeground,
-                        )
-                        Row(
-                            modifier = actionsModifier,
-                            horizontalArrangement = if (alignToEnd) Arrangement.End else Arrangement.Start,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            val buttonSize = if (compactCollectionHeader) 36.dp else 50.dp
+                    val buttonSize = if (compactCollectionHeader && stacked) 32.dp else if (compactCollectionHeader) 36.dp else 50.dp
+                    val collectionActionIconTint = desktopCollectionActionIconTint(
+                        LocalDesktopAccentMode.current,
+                        DesktopForeground,
+                    )
+                    val primaryActions: @Composable (Modifier) -> Unit = { primaryModifier ->
                             if (!reorderMode) {
                                 Row(
+                                    modifier = primaryModifier,
                                     horizontalArrangement = Arrangement.spacedBy(if (compactCollectionHeader) 8.dp else 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -12729,10 +12709,23 @@ private fun DesktopCollectionPage(
                                     }
                                 }
                             }
-                            if (alignToEnd) {
-                                if (!reorderMode) Spacer(Modifier.width(12.dp))
-                            } else {
-                                Spacer(Modifier.weight(1f))
+                    }
+                    // Keep the original Shuffle / Search / More handlers and menu anchor.
+                    // Scale only the compact header controls; other screens stay untouched.
+                    val actions: @Composable (Modifier, Boolean, Boolean) -> Unit = { actionsModifier, alignToEnd, includePrimary ->
+                        Row(
+                            modifier = actionsModifier,
+                            horizontalArrangement = if (alignToEnd) Arrangement.End else Arrangement.Start,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (includePrimary) primaryActions(Modifier)
+
+                            if (includePrimary) {
+                                if (alignToEnd) {
+                                    if (!reorderMode) Spacer(Modifier.width(12.dp))
+                                } else {
+                                    Spacer(Modifier.weight(1f))
+                                }
                             }
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(if (compactCollectionHeader) 8.dp else 10.dp),
@@ -12976,7 +12969,18 @@ private fun DesktopCollectionPage(
                         }
                         }
                     }
-                    val inlineIdentityActions = compactCollectionHeader && !stacked && maxWidth >= 920.dp
+                    val identityAndPrimaryActions: @Composable (Modifier) -> Unit = { rowModifier ->
+                        Row(
+                            modifier = rowModifier,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (hasHeaderIdentity) {
+                                Box(Modifier.widthIn(max = if (stacked) 220.dp else 300.dp)) { identity() }
+                            }
+                            primaryActions(Modifier.wrapContentWidth())
+                        }
+                    }
                     if (stacked) {
                         Column(Modifier.fillMaxWidth()) {
                             Row(
@@ -12991,12 +12995,12 @@ private fun DesktopCollectionPage(
                                 Spacer(Modifier.height(8.dp))
                                 blurb()
                             }
-                            if (hasHeaderIdentity) {
+                            if (hasHeaderIdentity || !reorderMode) {
                                 Spacer(Modifier.height(if (description != null) 12.dp else 8.dp))
-                                identity()
+                                identityAndPrimaryActions(Modifier.fillMaxWidth())
+                                Spacer(Modifier.height(8.dp))
                             }
-                            Spacer(Modifier.height(8.dp))
-                            actions(Modifier.fillMaxWidth(), true)
+                            actions(Modifier.fillMaxWidth(), true, false)
                         }
                     } else {
                         Row(
@@ -13022,28 +13026,14 @@ private fun DesktopCollectionPage(
                                         Spacer(Modifier.height(24.dp))
                                     }
                                     if (compactCollectionHeader) {
-                                        if (inlineIdentityActions) {
-                                            Row(
-                                                Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.End,
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                if (hasHeaderIdentity) {
-                                                    Box(Modifier.weight(1f)) { identity() }
-                                                    Spacer(Modifier.width(16.dp))
-                                                }
-                                                actions(Modifier.wrapContentWidth(), true)
-                                            }
-                                        } else {
-                                            if (hasHeaderIdentity) {
-                                                if (description == null) Spacer(Modifier.height(8.dp))
-                                                identity()
-                                                Spacer(Modifier.height(8.dp))
-                                            }
-                                            actions(Modifier.fillMaxWidth(), true)
+                                        if (hasHeaderIdentity || !reorderMode) {
+                                            if (description == null) Spacer(Modifier.height(8.dp))
+                                            identityAndPrimaryActions(Modifier.fillMaxWidth())
+                                            Spacer(Modifier.height(8.dp))
                                         }
+                                        actions(Modifier.fillMaxWidth(), true, false)
                                     } else {
-                                        actions(Modifier.fillMaxWidth(), false)
+                                        actions(Modifier.fillMaxWidth(), false, true)
                                     }
                                 }
                             }
