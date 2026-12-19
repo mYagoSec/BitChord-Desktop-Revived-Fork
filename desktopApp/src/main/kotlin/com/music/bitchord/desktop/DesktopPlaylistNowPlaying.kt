@@ -2,6 +2,24 @@ package com.music.bitchord.desktop
 
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.isSameTrackAs
+import com.music.bitchord.playback.PlaybackPosition
+
+/**
+ * Clock-free playback identity plus the sink's stable advancement signal.
+ *
+ * The PlaybackPosition object is intentionally passed by reference: only a row that reads
+ * isActivelyAdvancing observes its state changes. The root composition must not read the
+ * playhead or recompose on every position sample.
+ */
+internal data class DesktopNowPlayingState(
+    val song: Song? = null,
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+    val position: PlaybackPosition = PlaybackPosition(),
+) {
+    val isActivelyAdvancing: Boolean
+        get() = song != null && isPlaying && !isBuffering && position.advancing
+}
 
 internal data class PlayableSongSelection(
     val songs: List<Song>,

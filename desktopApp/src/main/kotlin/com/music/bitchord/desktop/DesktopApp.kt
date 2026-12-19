@@ -5410,7 +5410,12 @@ internal fun BitChordDesktopApp(
     ) {
         CompositionLocalProvider(
             LocalContentColor provides DesktopForeground,
-            LocalNowPlaying provides selectedSong,
+            LocalNowPlaying provides DesktopNowPlayingState(
+                song = playback.song,
+                isPlaying = playback.isPlaying,
+                isBuffering = playbackBuffering,
+                position = playerPosition,
+            ),
             LocalDesktopAmbientArtworkUrl provides selectedSong?.thumbnailUrl,
             LocalDesktopCompactHeadings provides true,
             LocalDesktopShortcutTextFocus provides { shortcutEditorFocused = it },
@@ -13522,10 +13527,11 @@ private fun DesktopCollectionSongRow(
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val nowPlayingState = LocalNowPlaying.current
         val nowPlaying = if (collectionType == BrowseType.PLAYLIST) {
-            song.matchesPlaylistNowPlayingEntry(LocalNowPlaying.current, ambiguousPlaylistTrack)
+            song.matchesPlaylistNowPlayingEntry(nowPlayingState.song, ambiguousPlaylistTrack)
         } else {
-            song.isNowPlaying()
+            song.isNowPlaying(nowPlayingState.song)
         }
         if (!reorderable && onToggleSelection != null) {
             IconButton(
@@ -13698,11 +13704,10 @@ private fun DesktopCollectionSongRow(
 
 
 /** The track playing, for rows that want to say so. */
-private val LocalNowPlaying = compositionLocalOf<Song?> { null }
+private val LocalNowPlaying = compositionLocalOf { DesktopNowPlayingState() }
 
-/** Whether this row is the track being played, for the now-playing highlight. */
-@Composable
-private fun Song.isNowPlaying(): Boolean = isSameTrackAs(LocalNowPlaying.current)
+/** Whether this row is the track currently reported by the playback engine. */
+private fun Song.isNowPlaying(currentSong: Song?): Boolean = isSameTrackAs(currentSong)
 
 /** The frosted pane shared by floating bars, Search, and Quick Search. */
 @Composable

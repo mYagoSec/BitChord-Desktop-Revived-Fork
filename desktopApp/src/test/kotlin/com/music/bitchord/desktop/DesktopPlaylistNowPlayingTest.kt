@@ -1,6 +1,7 @@
 package com.music.bitchord.desktop
 
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.playback.PlaybackPosition
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -8,6 +9,22 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DesktopPlaylistNowPlayingTest {
+    private fun liveState(
+        song: Song? = song("current"),
+        isPlaying: Boolean = true,
+        isBuffering: Boolean = false,
+        advancing: Boolean = true,
+    ): DesktopNowPlayingState {
+        val position = PlaybackPosition()
+        position.report(positionMs = 1_000L, isPlaying = isPlaying, advancing = advancing)
+        return DesktopNowPlayingState(
+            song = song,
+            isPlaying = isPlaying,
+            isBuffering = isBuffering,
+            position = position,
+        )
+    }
+
     private fun song(
         videoId: String,
         setVideoId: String? = null,
@@ -20,6 +37,25 @@ class DesktopPlaylistNowPlayingTest {
         thumbnailUrl = null,
         setVideoId = setVideoId,
     )
+
+    @Test
+    fun `active playback requires a current song playing without buffering and an advancing sink`() {
+        assertTrue(liveState().isActivelyAdvancing)
+        assertFalse(liveState(isPlaying = false).isActivelyAdvancing)
+        assertFalse(liveState(isBuffering = true).isActivelyAdvancing)
+        assertFalse(liveState(advancing = false).isActivelyAdvancing)
+        assertFalse(liveState(song = null).isActivelyAdvancing)
+    }
+
+    @Test
+    fun `active playback follows the sink advancing signal without replacing the snapshot`() {
+        val state = liveState()
+        assertTrue(state.isActivelyAdvancing)
+
+        state.position.report(positionMs = 1_250L, isPlaying = true, advancing = false)
+
+        assertFalse(state.isActivelyAdvancing)
+    }
 
     @Test
     fun `filtering placeholders keeps the exact selected duplicate entry`() {
