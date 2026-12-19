@@ -94,6 +94,11 @@ internal object DesktopAppearanceSettings {
         MutableStateFlow(DesktopPersistence().boolean(key, default))
 
     private val _reduceAnimation = flag(KEY_REDUCE_ANIMATION, false)
+    private val _accentMode = MutableStateFlow(
+        DesktopAccentMode.fromStored(
+            DesktopPersistence().string(KEY_ACCENT_MODE, DesktopAccentMode.CURRENT.name),
+        ),
+    )
     private val _animateLyricsWhileUnfocused = flag(KEY_ANIMATE_LYRICS_WHILE_UNFOCUSED, false)
     private val _reduceDynamicBlur = flag(KEY_REDUCE_DYNAMIC_BLUR, false)
     private val _disableBlendEffects = flag(KEY_DISABLE_BLEND_EFFECTS, false)
@@ -113,6 +118,9 @@ internal object DesktopAppearanceSettings {
 
     /** Freezes the main player's gradient instead of drifting. */
     val reduceAnimation: StateFlow<Boolean> = _reduceAnimation
+
+    /** Primary Play button accent; independent of the app-wide theme palette. */
+    val accentMode: StateFlow<DesktopAccentMode> = _accentMode
 
     /** Keep synced lyrics moving on a visible, unfocused desktop window when enabled. */
     val animateLyricsWhileUnfocused: StateFlow<Boolean> = _animateLyricsWhileUnfocused
@@ -154,6 +162,12 @@ internal object DesktopAppearanceSettings {
 
     fun setReduceAnimation(value: Boolean) = write(KEY_REDUCE_ANIMATION, value, _reduceAnimation)
 
+    fun setAccentMode(value: DesktopAccentMode) {
+        if (_accentMode.value == value) return
+        DesktopPersistence().saveString(KEY_ACCENT_MODE, value.name)
+        _accentMode.value = value
+    }
+
     fun setAnimateLyricsWhileUnfocused(value: Boolean) =
         write(KEY_ANIMATE_LYRICS_WHILE_UNFOCUSED, value, _animateLyricsWhileUnfocused)
 
@@ -186,6 +200,7 @@ internal object DesktopAppearanceSettings {
     }
 
     internal const val KEY_REDUCE_ANIMATION = "reduce_animation"
+    internal const val KEY_ACCENT_MODE = "desktop_accent_mode"
     internal const val KEY_ANIMATE_LYRICS_WHILE_UNFOCUSED = "animate_lyrics_while_unfocused"
     internal const val KEY_REDUCE_DYNAMIC_BLUR = "reduce_dynamic_blur"
     internal const val KEY_DISABLE_BLEND_EFFECTS = "disable_blend_effects"

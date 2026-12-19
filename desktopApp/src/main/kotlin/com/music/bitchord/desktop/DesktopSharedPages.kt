@@ -256,11 +256,13 @@ internal fun DesktopPlayPill(
     size: Dp = 50.dp,
     compact: Boolean = false,
 ) {
+    val accentMode by DesktopAppearanceSettings.accentMode.collectAsState()
+    val pillColors = desktopPlayPillColors(accentMode, DesktopAccent, DesktopOnAccent)
     Row(
         Modifier
             .then(if (iconOnly) Modifier.size(size) else Modifier.height(size))
             .clip(CircleShape)
-            .background(DesktopAccent)
+            .background(pillColors.background)
             .desktopHoverWash()
             .clickable(onClick = onClick)
             .then(if (iconOnly) Modifier else Modifier.padding(horizontal = if (compact) 12.dp else 32.dp)),
@@ -270,7 +272,7 @@ internal fun DesktopPlayPill(
         Icon(
             BitChordIcons.Play,
             contentDescription = if (iconOnly) label else null,
-            tint = DesktopOnAccent,
+            tint = pillColors.content,
             modifier = Modifier.size(
                 if (iconOnly) size * 0.44f else if (compact) 14.dp else 18.dp,
             ),
@@ -281,7 +283,7 @@ internal fun DesktopPlayPill(
                 label,
                 style = if (compact) MaterialTheme.typography.titleMedium.copy(fontSize = 12.sp)
                     else MaterialTheme.typography.titleMedium,
-                color = DesktopOnAccent,
+                color = pillColors.content,
             )
         }
     }

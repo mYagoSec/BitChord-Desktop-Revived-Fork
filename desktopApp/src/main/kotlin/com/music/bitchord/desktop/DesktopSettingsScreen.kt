@@ -475,6 +475,26 @@ internal fun DesktopSettingsScreen(
                 DesktopTheme::updatePitchBlack,
             )
         }
+        val accentMode by DesktopAppearanceSettings.accentMode.collectAsState()
+        row(
+            "Primary Play button",
+            "Choose the current accent or Apple Music Red without changing the rest of the app theme.",
+            "Current Apple Music Red",
+            icon = true,
+        ) {
+            DesktopSettingsControl(
+                "Primary Play button",
+                "This preference changes the main Play button on album, playlist and artist pages.",
+                icon = DesktopIcons.Settings.Brightness,
+            ) {
+                DesktopSettingsSegmentedControl(
+                    DesktopAccentMode.entries,
+                    accentMode,
+                    { it.label },
+                    DesktopAppearanceSettings::setAccentMode,
+                )
+            }
+        }
         choice(
             FONT.title,
             fontLabel(DesktopFontSettings.mode),
