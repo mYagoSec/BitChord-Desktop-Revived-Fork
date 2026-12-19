@@ -2328,7 +2328,7 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 - The old shallow curved arch and its DstIn path mask are obsolete and are removed. There must be no visible arch, horizontal band, hard endpoint or graphic divider.
 - The glow is limited to playlist/album collection headers. It remains behind the header, then fades softly into the first song rows; it must not tint track surfaces, the sidebar, bottom player or unrelated pages.
 - Keep the existing persisted playlist-header ambience toggle and hide the wash once the release header has scrolled away.
-- Artwork palette selection now prefers saturated warm orange/terracotta swatches. Cool/neutral/low-contrast artwork uses a stable warm fallback rather than producing blue/purple light or a nearly invisible wash.
+- Playlist/album release headers use a dedicated palette selector that prefers saturated warm orange/terracotta swatches. Cool/neutral/low-contrast release artwork uses a stable warm fallback. Artist and other collection pages retain the original artwork-colour selector and lifted theme-accent fallback.
 - The vertical layer and two broad radial sources are low-opacity and overlap softly. The measured extent follows the full header (including description and identity/actions), plus a 112 dp fade tail; it no longer ends above the description.
 
 ### Application change
@@ -2344,3 +2344,5 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 ### Next work
 - After this cycle passes, implement the persisted Apple Music Red accent mode and currently-playing track-row indicator (with reduced-motion handling).
 - Then complete individual playlist pin visibility/ordering and persistent folders, preserving account-scoped remote IDs and local playlist IDs.
+
+- Review correction before CI: the new warm selector is scoped exclusively to playlist/album release headers; generic artist/other collection artwork auras retain the original colour selection and lifted accent fallback. Focused regression tests cover both paths.

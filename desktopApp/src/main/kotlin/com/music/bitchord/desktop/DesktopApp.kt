@@ -11936,11 +11936,20 @@ private fun DesktopCollectionPage(
     val isReleaseCollection = collection.type == BrowseType.PLAYLIST || collection.type == BrowseType.ALBUM
     val showHeaderAmbience = !isReleaseCollection || playlistHeaderAmbience
     val coverPalette = if (showHeaderAmbience) rememberArtworkColors(coverUrl) else null
-    val glowColor = collectionAmbienceColor(
-        artworkColors = coverPalette?.colors.orEmpty(),
-        fallback = DesktopAccent,
-        background = MaterialTheme.colorScheme.background,
-    )
+    val glowColor = if (isReleaseCollection) {
+        collectionReleaseAmbienceColor(
+            artworkColors = coverPalette?.colors.orEmpty(),
+            fallback = Color(0xFFC45F3F),
+            background = MaterialTheme.colorScheme.background,
+        )
+    } else {
+        // Preserve the original artwork aura for artists and other collection pages.
+        collectionAmbienceColor(
+            artworkColors = coverPalette?.colors.orEmpty(),
+            fallback = DesktopAccent,
+            background = MaterialTheme.colorScheme.background,
+        )
+    }
     val animatedGlowColor by animateColorAsState(
         targetValue = glowColor,
         animationSpec = tween(durationMillis = 620),
