@@ -65,12 +65,13 @@ class DesktopAudioDecoderTest {
 
         decoder.open(
             file.absolutePath,
-            requested = DesktopPcmFormat(44_100, 2, 2),
+            requested = DesktopPcmFormat(44_100, 2, bytesPerSample = 4, isFloat = true),
             trace = trace,
         ).getOrThrow()
         try {
             assertTrue(trace.snapshotStages().containsAll(setOf("input", "probe", "open")))
-            assertNotNull(decoder.read())
+            assertNotNull(decoder.readSamples())
+            assertTrue(decoder.sampleCount > 0, "decoder should return actual PCM samples")
             assertTrue("pcm" in trace.snapshotStages())
         } finally {
             decoder.close()
