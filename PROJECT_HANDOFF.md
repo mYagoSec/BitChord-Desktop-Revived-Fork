@@ -2656,25 +2656,49 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - Add persistent playlist folders only after the pin group and pinned ordering pass their own validation.
 - PR #11 remains open/draft/unmerged, base `custom`, development branch `test/integrated-windows-build`. Do not alter `custom`, merge the PR or touch upstream.
 
-## 36. Sidebar pin implementation audit and safe migration plan — 2026-12-19
+## 36. Sidebar pin implementation audit — completed (2026-12-19)
 
-### Existing implementation confirmed (read-only audit)
-- The concrete desktop host is `DesktopAppUiHost` in `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopSharedPages.kt`, not a separate host file.
-- Current storage is the app-wide desktop preference `pinned_playlists`, with newline-separated bare browse IDs. `togglePinnedPlaylist(browseId)` currently has no account identity and has no distinct local-playlist identity.
-- The existing `AppUiHost.pinnedPlaylists: StateFlow<List<String>>` contract is consumed by shared `LibraryScreen.kt` / `HomeShelf.pinnedFirst` to place playlist cards first. Keep that shared contract intact for compatibility, but the desktop projection must contain only remote pins belonging to the currently active **account**; do not include another account's pins or local pins in this projection.
-- The desktop sidebar is composed in `DesktopApp.kt`. It already receives `accountPlaylists` and `localPlaylists` separately and keys its local filter state with account/profile identity. Pin ownership must use `activeAccountId` only (not `activeProfileId`), so switching profiles inside the same Google/BitChord account does not lose or duplicate pins.
-- Current sidebar playlist rows are flat and `DesktopSidebarItem` has no trailing pin action. Remote playlist overflow at `DesktopApp.kt` currently calls `DesktopAppUiHost.togglePinnedPlaylist(collection.browseId)`; adapt this existing action rather than introduce a duplicate mechanism. `DesktopSettingsReset.kt` currently resets only the legacy `pinned_playlists` key and must include any new pin keys.
-- Local playlists have stable `DesktopPlaylist.id` values and already persist through `DesktopPersistence`; their pins should use that ID, not their title or first song.
+### Findings retained
+- The concrete desktop host is `DesktopAppUiHost` in `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopSharedPages.kt`.
+- The prior implementation stored unscoped newline-separated browse IDs in `pinned_playlists`, with no account ownership and no local-playlist identity.
+- Shared `AppUiHost.pinnedPlaylists: StateFlow<List<String>>` is still required by `LibraryScreen.kt` / `HomeShelf.pinnedFirst`. The desktop host must keep this compatibility contract while projecting only current-account remote pins.
+- Remote pins belong to `activeAccountId`, not the selected YouTube profile. Local pins use stable `DesktopPlaylist.id` values.
+- `DesktopSettingsReset.kt` must preserve the typed pins and migration marker along with the legacy preference during settings-only reset.
 
-### Safe implementation design (not yet implemented)
-- Add a small typed model with `Remote(accountId, browseId)`, `Local(localPlaylistId)`, and `UnassignedLegacy(browseId)`. Preserve insertion order and deduplicate by the full typed identity.
-- Migrate the old newline-separated `pinned_playlists` values into `UnassignedLegacy` entries. Do not infer an owner from the currently active account, do not expose these legacy IDs as current-account pins, and keep the original legacy preference untouched for recovery/rollback. Store new typed entries under a separate versioned preference key plus a migration marker, so a legacy browse ID cannot collide with a tagged record format.
-- Keep the shared-library `List<String>` contract by publishing only the active account's ordered remote browse IDs. The sidebar itself consumes the typed pin flow and can combine Remote and Local entries in one ordered Pinned group, leaving unpinned entries in their existing source order.
-- Add explicit pin/unpin affordances to both remote and local sidebar rows, keep the existing remote collection overflow action in sync, and ensure profile switching within an account does not change pin ownership. Missing remote playlists stay persisted and become visible again if they return; they must not be silently deleted.
-- Add focused pure tests for typed serialization, legacy migration/unassigned preservation, identity isolation across accounts, profile-independent account ownership, local-ID isolation, ordered mixed pin projection, duplicate suppression, and reset behavior. After the first implementation slice, run exact-head Windows Portable ZIP CI before adding folder support. Persistent playlist folders remain out of scope until pins and ordering are validated.
+### Implementation status — source now committed
+- The previous read-only audit has been implemented in Section 37. Do not treat the audit's earlier "not implemented" statements as current.
+- Persistent playlist folders remain deliberately out of scope until pins and ordering have passed Windows CI and manual verification.
 
-### Validation / continuation state
-- No application source was changed during this audit. No pin feature is claimed as implemented.
-- Windows Portable ZIP #298 passed for exact application commit `9c457fafd85e7e49d6d24b3fb07185969f4a8ea1`; run and artifact details are recorded in Section 35. The complete Windows validation gate is clear, so the sidebar-pin implementation may now begin as one isolated application commit.
-- PR #11 remains open/draft/unmerged, with base `custom`; keep the branch isolated. Do not edit `custom`, merge PR #11, or touch upstream.
+### PR / branch isolation
+- PR #11 remains open/draft/unmerged with base `custom`. Do not change `custom`, merge PR #11, or touch upstream.
 
+## 37. Typed account-scoped sidebar playlist pins — implementation pushed; Windows Portable ZIP #300 in progress (2026-12-19)
+
+### Application implementation
+- Feature commit: `584530379ff4e7afa73df31277ed6294b457c31f`, `feat(sidebar): add account-scoped playlist pins`.
+- Immediate Kotlin codec correction: `2f9c9d9991669229a6f91c44b0abaa43e389af2f`, `fix(sidebar): correct typed pin codec Kotlin syntax`. The corrected commit is the exact head under test; do not treat the earlier cancelled run as a failure of the corrected source.
+- New `DesktopPlaylistPins.kt` defines typed `Remote(accountId, browseId)`, `Local(localPlaylistId)`, and `UnassignedLegacy(browseId)` identities, preserving order and deduplicating by complete identity.
+- New storage uses `pinned_playlists_v2` plus `pinned_playlists_migrated_v2`. Old `pinned_playlists` is read once and retained unchanged; each legacy ID enters as `UnassignedLegacy`, never inferred to belong to the currently active account. A matching legacy pin is assigned only when the user explicitly pins that playlist while viewing an account; the typed entry replaces it in the existing order position.
+- `DesktopAppUiHost` now publishes a typed `playlistPins` flow for the sidebar and maintains the existing shared `List<String>` flow as a current-account-only remote browse-ID projection. Local pins and other accounts' remote pins never leak into shared Library ordering.
+- The sidebar now displays a mixed ordered Pinned group before remaining playlists. Remote and local rows have pin/unpin affordances; the existing collection overflow action writes through the same account-scoped remote pin store. Missing remote entries stay persisted and become visible again if returned.
+- Pin ownership uses the account ID, not profile ID, so profile switching within one account does not change pin ownership.
+- Settings-only reset preserves the new typed key and migration marker. New pure tests cover encoding/decoding, legacy migration, explicit assignment, account isolation, local identity, ordering, malformed data, missing remote entries and reset preservation.
+- Files changed by the feature commit: `DesktopPlaylistPins.kt`, `DesktopPlaylistPinsTest.kt`, `DesktopSharedPages.kt`, `DesktopApp.kt`, `DesktopSettingsReset.kt`, and `DesktopSettingsResetTest.kt`.
+
+### Static checks and known acceptance boundary
+- Static preflight confirmed the shared projection remains remote-and-account scoped, the sidebar renders the mixed pinned group, remote/local actions point to the typed store, and the legacy assignment affordance is explicit.
+- The immediate correction replaced invalid string/constructor syntax in the codec before the final validation run. The corrected source now uses Kotlin string templates and explicit constructors for local and unassigned records.
+- This is source implementation plus focused test coverage; it is not yet a claim that the tests or UI have passed CI or been manually accepted in the user's Windows session.
+- Manual validation still needed after a green ZIP: account A/B switching, profile switching within an account, local pins, mixed order, unpin from sidebar and collection overflow, and recovery of old unassigned pins.
+
+### Windows CI history and current state
+- First run: [Windows Portable ZIP #299](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50534952234), run ID `50534952234`, tested the initial feature commit `584530379ff4e7afa73df31277ed6294b457c31f`. It was cancelled when the immediate codec correction advanced the branch; do not classify it as a source-test failure.
+- Current exact-head validation: [Windows Portable ZIP #300](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50535097166), run ID `50535097166`; exact tested SHA `2f9c9d9991669229a6f91c44b0abaa43e389af2f`.
+- Last checked at `2026-12-19T20:20:12Z`: workflow `in_progress`; setup, checkout, JDK 21, Gradle cache, local.properties and version validation passed; Windows desktop tests were `in_progress`. Portable build, Automix runtime/model verification, ZIP packaging, real in-place updater exercise and artifact upload were still pending. No success/failure conclusion or artifact is claimed yet.
+- Do not stack unrelated application changes while #300 runs. Once it completes, inspect the exact result; fix only actual diagnostics and run exact-head validation again if needed.
+
+### Next tasks
+1. Complete exact-head Windows Portable ZIP #300 and inspect its test/build/package/updater results.
+2. After a green ZIP, obtain manual Windows acceptance for the sidebar pins and the preceding Apple Music Red header icons.
+3. Only after pins and pinned ordering are validated, consider the separately scoped persistent playlist folders.
+4. PR #11 remains open/draft/unmerged, base `custom`; do not edit `custom`, merge the PR, or touch upstream.
