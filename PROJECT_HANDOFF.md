@@ -2080,8 +2080,11 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 
 ### Exact Windows validation
 - Windows Portable ZIP #275: [run #275](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50449550932), exact application SHA `5ac8b5755aacd1b4148cbd36768eda01de59eeff`.
-- At this checkpoint setup, checkout, JDK, Gradle cache, properties and version validation passed. Windows desktop tests were running; app build, Automix packaging verification, ZIP packaging, real updater exercise and artifact upload were still pending.
-- Do not push another application-code change while this exact-head run is active. Inspect the new tests and complete CI logs; fix any failure without weakening test assertions.
+- Exact workflow result: **success**. Windows desktop tests, portable build, Automix native runtime/on-demand model verification, ZIP packaging, real portable ZIP in-place updater exercise, artifact upload and runner post-steps all passed.
+- The Windows desktop tests passed the per-trace isolation test, the cache miss/hit attribution test and the decode-ahead underrun test. Build logs show `BUILD SUCCESSFUL in 8m 56s` for desktop tests and `BUILD SUCCESSFUL in 1m 39s` for the portable build. The retrieved log did not print `PLAYBACK_RECOVERY_MAX_WRITE_GAP_MS`; only state that the under-3-second assertion passed as part of the green suite, not a numeric measurement.
+- Artifact `BitChord-Custom-Portable-dev-test`: ID `17294198948`, 279,904,447 bytes, SHA-256 `5050fe24f1f13d4f5b717a5ef12d492cc9747332c4a0bc7597d87211dd6d16e7`, expires 2026-12-26 05:46:03 UTC. Download from [Actions artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50449550932/artifacts/17294198948).
+- This green result validates application SHA `5ac8b5755aacd1b4148cbd36768eda01de59eeff`. The skip-CI handoff commits that followed it do not change the validated application code.
+- Next app change remains the documented prefetch-promotion trace binding and true cache-bypass accounting. Do not ask the user to test until that follow-up and its own complete Windows Portable ZIP workflow are green.
 
 ### Live repository and PR state
 - PR #11 remains open, draft and unmerged; base `custom`; head branch `test/integrated-windows-build`. Keep `custom` unchanged; upstream `Bntagaaa/BitChord-Desktop-Revived` remains untouched.
