@@ -2137,9 +2137,9 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 - Artifact `BitChord-Custom-Portable-dev-test`: ID `17294569753`, 279,909,042 bytes, SHA-256 `0e30dad72c750d67bc3fef28c450723e72cf9ee691583deeec605ed083f06533`, expires 2026-12-26 06:17:27 UTC. Download from [Actions artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50452304789/artifacts/17294569753).
 - This green result validates application SHA `0ddd7ea0454793469c964dfd53b8b0b4d18e58c8`. The skip-CI handoff commits that followed it do not change the validated application code.
 
-### Next startup optimization after #277
-- Section 15 records the source finding: the desktop configures InnerTubeX after the application is interactive and YouTube playback is enabled, but does not call warm-up there. The first extraction schedules `warm(0)`; `WARM_DELAY_MS = 2_000L` is currently unused.
-- Once #277 is green, implement the delayed desktop-only startup prewarm and promote it to immediate if the first track is requested before the two-second delay. Keep player-cache initialization serialized, preserve session-change restart, and do not change the 12-second resolver budget or audio behavior. See Section 15 for the exact prewarm operations and ordering.
+### Startup warm-up follow-up — implementation now in #278
+- The missing startup scheduling was implemented in `111febbb69e58033ef4f9eec984a35d3b325af3a`; see Section 17 for exact behavior and the Windows CI result.
+- The warm-up remains unproven as a real first-play improvement until the user provides one Windows diagnostic log. Measure cold first play versus the following warm track and record idle RAM/CPU cost because JavaFX/WebView may be retained when YouTube is enabled.
 
 ### Live repository state
 - PR #11 remains open, draft and unmerged; base `custom`; head `test/integrated-windows-build`. Keep `custom` unchanged and upstream read-only.
