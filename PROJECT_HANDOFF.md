@@ -2456,10 +2456,11 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - No row accent colour, equalizer artwork/animation, settings, audio engine, queue mutation or playback behavior was changed in this slice.
 - The source-level diff was re-fetched from the commit and reviewed. Focused runtime tests and Windows compilation remain subject to the exact-head workflow below.
 
-### Validation — exact-head Windows Portable ZIP #291 queued
-- Workflow: [Windows Portable ZIP #291](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50522383222), run ID `50522383222`; queued for exact application SHA `bc911d5586678cc60ab9da08e565264db86d7482`.
-- Do not push application code until this run completes and its portable ZIP artifact is inspected. If it fails, stop at the first real test/compile/package error and make only the smallest correction.
-- No artifact or CI pass is claimed yet.
+### Validation — exact-head Windows Portable ZIP #291 failed at compilation
+- Workflow: [Windows Portable ZIP #291](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50522383222), run ID `50522383222`; exact tested application SHA `bc911d5586678cc60ab9da08e565264db86d7482`.
+- Windows desktop tests were blocked before portable packaging by one Kotlin compile diagnostic: `DesktopApp.kt:14287:46 No value passed for parameter 'currentSong'`. The source refactor changed `Song.isNowPlaying()` to accept the current playback song but had one remaining queue-row call site.
+- No test failure or unrelated compiler diagnostic was reported in that run; portable build, package and updater checks were skipped because compilation failed. No ZIP artifact was produced.
+- The failure is recorded rather than described as a green validation. The minimum correction is recorded in section 29 below.
 
 ### Follow-up source audit — advancement signal differs between remote and local playback
 - The stable `DesktopPlaybackService.position` object is currently updated by `playerPosition.report()` only inside the `PhoneConnectPlayback` remote-clock effect. The local `DesktopAudioEngine` publishes its own `DesktopPlaybackState` and does not report its samples to that object.
@@ -2468,8 +2469,21 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - Keep the playhead object passed by reference; never read its mutable fields at the root composition level. The row visual can read the exact active predicate from within the matched row.
 
 ### Next implementation order
-1. Finish and inspect exact-head Windows Portable ZIP #291 for `bc911d5586678cc60ab9da08e565264db86d7482`.
+1. Complete and inspect exact-head Windows Portable ZIP #292 for the single compile correction in section 29.
 2. Correct the remote-vs-local advancement policy in one isolated app commit and validate with its own exact-head Windows Portable ZIP.
 3. In a separate visual cycle, in Apple Music Red mode tint only the actively current collection-row title with `#FA243C` and add a restrained three-bar equalizer marker. Animate only for an exact matching row with the corrected live advancement predicate. With Reduce animation on, or while paused/loading/buffering/not advancing, show a fixed static marker. Current accent mode keeps the original row appearance.
 4. Keep broader relevant collection action/icon red coverage separate. Sidebar pins/folders follow after the current-track visual pass.
 - PR #11 remains open/draft/unmerged, base `custom`, development branch `test/integrated-windows-build`. Do not alter `custom`, merge the PR or touch upstream.
+
+
+## 29. Compile correction — exact now-playing source for shared desktop song rows — Windows CI #292 in progress (2026-12-19)
+
+### Application correction
+- Commit: `e66a84fabb3bdc5b842353416b98d94811417f4b`, `fix(playlist): update queue row to live now-playing state`.
+- The #291 compiler log identified exactly one missed call after the extension signature changed: `DesktopSongRow` still invoked `song.isNowPlaying()` without the newly required `currentSong` parameter.
+- Updated that one expression to `song.isNowPlaying(LocalNowPlaying.current.song)`. This preserves the row's existing foreground/secondary colouring while sourcing its current-track identity from the live playback snapshot, just like the collection row.
+- The commit changes only that one line in `DesktopApp.kt`. A fresh exact-commit diff was inspected and no other zero-argument `isNowPlaying()` call remains.
+
+### Validation — exact-head Windows Portable ZIP #292 in progress
+- Workflow: [Windows Portable ZIP #292](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50523061017), run ID `50523061017`; exact tested application SHA `e66a84fabb3bdc5b842353416b98d94811417f4b`.
+- The job has started; its final result and artifact are not yet available. Do not push application code while this run is active.
