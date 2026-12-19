@@ -2102,10 +2102,12 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 - Cache accounting now distinguishes a real lookup miss (eligible cache lookup attempted, no cached span found) from `rangeCacheBypasses` (no cache object, authenticated/private URL, cookie/userinfo headers, or expired signed URL). Cache lookup eligibility is now represented directly by a null cache key when cache is disabled.
 - Added tests for pending counter transfer and idempotent binding attachment, cache miss during prefetch followed by a hit after promotion, authenticated and expired URL bypasses, and null-cache bypasses. Updated the existing per-trace range-cache and decode-underrun tests to use the shared binding.
 
-### Windows CI #276
+### Windows CI #276 — complete and green
 - Workflow: [Windows Portable ZIP #276](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50451061905), exact application SHA `0fa1134bed365cdff1f2484f98604ddebd27f527`.
-- At this checkpoint setup, checkout, JDK 21, Gradle cache, local properties and version validation passed; Windows desktop tests were running. The portable build, Automix native runtime/model verification, ZIP packaging, real in-place updater exercise and artifact upload were pending.
-- Do not push another application-code change until this exact SHA finishes the complete Windows Portable ZIP workflow. Inspect the focused test results and full job logs; fix failures without weakening the assertions.
+- Every job step succeeded: Windows desktop tests, portable application build, Automix native runtime/on-demand model verification, ZIP packaging, real portable ZIP in-place updater exercise, artifact upload and runner post-steps.
+- The Windows desktop tests completed successfully in `9m 35s`; the portable application build completed in `44s`. No failure lines were present in the downloaded job log.
+- Artifact `BitChord-Custom-Portable-dev-test`: ID `17294554065`, 279,908,956 bytes, SHA-256 `a0fcd6bcd72bc009e3b8b7047769ecd632f2e64ce6e695ff81509a5a4baba725`, expires 2026-12-26 06:02:43 UTC. Download from [Actions artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50451061905/artifacts/17294554065).
+- This validates the per-deck binding and cache-bypass changes from `0fa1134` on Windows. The next planned application cycle is the separate desktop startup warm-up improvement documented below; do not ask for testing this intermediate artifact.
 
 ### Live repository and PR state
 - PR #11 remains open, draft and unmerged; base `custom`; head `test/integrated-windows-build`. Keep `custom` unchanged and the upstream repository read-only.
