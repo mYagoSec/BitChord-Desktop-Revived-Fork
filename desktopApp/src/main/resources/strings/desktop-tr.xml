@@ -96,4 +96,8 @@
     <string name="d_off">Kapalı</string>
     <string name="d_ui_scale">Arayüz ölçeği</string>
     <string name="d_ui_scale_subtitle">BitChord genelinde metinlerin, kontrollerin ve panellerin boyutunu ayarlayın.</string>
+    <string name="d_accent_style">Vurgu stili</string>
+    <string name="d_accent_style_subtitle">Mevcut vurguyu veya Apple Music Red'i seçin. Kırmızı, çalma listesindeki o anda çalan parçayı da vurgular.</string>
+    <string name="d_accent_style_control_subtitle">Apple Music Red ana Oynat düğmesini renklendirir ve çalma listesindeki etkin parçayı işaretler.</string>
+    <string name="d_now_playing_track">Şimdi çalıyor, parça %1$d</string>
 </resources>

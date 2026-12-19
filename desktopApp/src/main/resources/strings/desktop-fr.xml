@@ -96,4 +96,8 @@
     <string name="d_off">Désactivé</string>
     <string name="d_ui_scale">Échelle de l’interface</string>
     <string name="d_ui_scale_subtitle">Agrandissez ou réduisez le texte, les commandes et les panneaux dans BitChord.</string>
+    <string name="d_accent_style">Style d’accentuation</string>
+    <string name="d_accent_style_subtitle">Choisissez l’accent actuel ou Apple Music Red. Le rouge met aussi en évidence le morceau en cours de lecture dans une playlist.</string>
+    <string name="d_accent_style_control_subtitle">Apple Music Red colore le bouton principal Lecture et signale le morceau actif dans la playlist.</string>
+    <string name="d_now_playing_track">Lecture en cours, piste %1$d</string>
 </resources>

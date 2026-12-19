@@ -96,4 +96,8 @@
     <string name="d_off">オフ</string>
     <string name="d_ui_scale">UI の表示倍率</string>
     <string name="d_ui_scale_subtitle">BitChord 全体の文字、操作ボタン、パネルの大きさを変更します。</string>
+    <string name="d_accent_style">アクセントスタイル</string>
+    <string name="d_accent_style_subtitle">現在のアクセントまたは Apple Music Red を選択します。赤色はプレイリストで再生中の曲も強調表示します。</string>
+    <string name="d_accent_style_control_subtitle">Apple Music Red はメインの再生ボタンに色を付け、プレイリストの再生中の曲を示します。</string>
+    <string name="d_now_playing_track">再生中、トラック %1$d</string>
 </resources>

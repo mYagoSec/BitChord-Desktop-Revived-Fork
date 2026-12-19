@@ -96,4 +96,8 @@
     <string name="d_off">끄기</string>
     <string name="d_ui_scale">UI 배율</string>
     <string name="d_ui_scale_subtitle">BitChord 전체의 텍스트, 컨트롤 및 패널 크기를 조절합니다.</string>
+    <string name="d_accent_style">강조 색상</string>
+    <string name="d_accent_style_subtitle">현재 강조 색상 또는 Apple Music Red를 선택합니다. 빨간색은 재생 중인 플레이리스트 트랙도 강조합니다.</string>
+    <string name="d_accent_style_control_subtitle">Apple Music Red는 기본 재생 버튼을 빨간색으로 표시하고 플레이리스트의 현재 트랙을 표시합니다.</string>
+    <string name="d_now_playing_track">재생 중, 트랙 %1$d</string>
 </resources>

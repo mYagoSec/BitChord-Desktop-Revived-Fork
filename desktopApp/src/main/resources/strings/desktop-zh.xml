@@ -96,4 +96,8 @@
     <string name="d_off">关闭</string>
     <string name="d_ui_scale">界面缩放</string>
     <string name="d_ui_scale_subtitle">调整 BitChord 中的文字、控件和面板大小。</string>
+    <string name="d_accent_style">强调样式</string>
+    <string name="d_accent_style_subtitle">选择当前强调色或 Apple Music Red。红色还会突出显示播放列表中正在播放的曲目。</string>
+    <string name="d_accent_style_control_subtitle">Apple Music Red 会为主要播放按钮着色，并标记播放列表中当前播放的曲目。</string>
+    <string name="d_now_playing_track">正在播放，曲目 %1$d</string>
 </resources>
