@@ -2164,9 +2164,25 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 
 ### Windows CI #278
 - Workflow: [Windows Portable ZIP #278](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50453615605), exact application SHA `111febbb69e58033ef4f9eec984a35d3b325af3a`.
-- Setup, checkout, JDK 21, Gradle cache, properties and version validation passed. Windows desktop tests were running when this checkpoint was written; portable build, Automix, ZIP packaging, in-place updater exercise and artifact upload remained pending.
-- Do not push another application-code change while this exact-head workflow is active. Inspect the policy tests and full Windows job result before proceeding.
+- Exact workflow result: **success**. Windows desktop tests, portable application build, Automix native runtime/on-demand model verification, ZIP packaging, real portable ZIP in-place update validation, artifact upload and all runner post-steps passed.
+- Windows desktop test suite completed in **9m 3s** and portable build in **59s**. No `BUILD FAILED` or test failure appeared in the retrieved job log.
+- Artifact `BitChord-Custom-Portable-dev-test`: ID `17295868300`, 279,913,442 bytes, SHA-256 `750e17d2bdf2919e040bead071c2f80e7d597ccc49543a1b32331201574ef4e0`, expires 2026-12-26 06:30:21 UTC. Download from [Actions artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50453615605/artifacts/17295868300).
+- This green result validates application SHA `111febbb69e58033ef4f9eec984a35d3b325af3a`. Later handoff-only commits do not alter the validated application code.
 
 ### Live repository and PR state
 - PR #11 remains open, draft and unmerged; base `custom`; head `test/integrated-windows-build`. Keep `custom` unchanged and upstream `Bntagaaa/BitChord-Desktop-Revived` untouched.
 - No manual test should be requested until #278 completes the full Windows Portable ZIP workflow and all playback diagnostics are stable.
+
+---
+
+## 18. Warm-up generation guard and diagnostic label precision — next application cycle (2026-12-19)
+
+### Findings from post-CI review of #278
+- `scheduleWarmLocked` currently cancels the previous `Job`, but the coroutine does not verify its identity/generation before calling `warmupPolicy.markStarted()` and entering the prewarm body. A delayed job cancelled at the delay boundary can still pass through a non-suspending section; add a monotonically increasing generation and check both generation and current `Job` before marking it started. Re-check cancellation/current generation after persistent player-cache setup and immediately before `extractor.prewarm()`. A superseded job must not update policy state or enter a new prewarm cycle.
+- `DesktopPlaybackDiagnosticsBinding.markPrefetchedPcmReady` records the age at deck promotion, not necessarily at the exact UI click timestamp. Rename the log fields from `prefetchedPcmReadyBeforeClick` / `prefetchedPcmAgeMs` to `prefetchedPcmReadyBeforePromotion` / `prefetchedPcmAgeAtPromotionMs` so the report states the measured event accurately.
+- `DesktopAudioDecoder.open` has a legacy `trace` argument that creates `this.diagnosticsBinding` when a binding is not passed. Its input/probe/open marks currently refer to the shadowing parameter `diagnosticsBinding`, so a direct caller that supplies only `trace` loses those marks. Use `this.diagnosticsBinding` and add a real WAV decoder regression test covering input, probe, open and first PCM.
+
+### Validation requirements
+- Keep this follow-up isolated from playback/quality/timeout behavior; only concurrency guards, diagnostic labels and trace fallback are in scope.
+- Add a stale-generation policy test and the decoder trace-only fallback regression test. Run the complete Windows Portable ZIP workflow on the exact application SHA; only ask for manual acceptance after that full build and updater test pass.
+- Current accepted portable artifact from #278 remains available through 2026-12-26 06:30:21 UTC, but do not ask the user to test it because this final hardening cycle is not yet validated.
