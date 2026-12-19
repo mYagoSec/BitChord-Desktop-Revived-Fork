@@ -2216,3 +2216,35 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 - The accepted Section 18 test artifact is #281, ID `17306528078`, retained until `2026-12-26T11:13:40Z`. Use this build for manual acceptance; do not substitute the older #278 artifact.
 - Next, request one consolidated Windows acceptance pass with this exact ZIP: (1) compare cold first YouTube play after app startup against the following warm track; (2) verify playback recovers audibly after a source failure without losing the heard playhead; (3) record idle process CPU/RAM and JVM heap after startup warm-up. Include a diagnostic log created with `-Dbitchord.playback.diagnostics=true`; Windows `DesktopTrackLog` writes to `%LOCALAPPDATA%\\bitchord-custom\\desktop.log`. The portable executable is `BitChord.exe`; from its folder, PowerShell can launch it with `$env:JAVA_TOOL_OPTIONS = '-Dbitchord.playback.diagnostics=true'; .\\BitChord.exe`. The `output` timing is first PCM submission, not measured acoustic latency. The warm-up speedup and retained WebView/PoToken resource cost remain hypotheses until this actual Windows run is observed.
 - No further playback or cache tuning should be made before examining that trace; keep the 12-second InnerTubeX extraction budget and current audio fidelity unchanged.
+
+---
+
+## 19. Proactive desktop recovery after prefetched CDN refusal — Windows CI #282 successful (2026-12-19)
+
+### User feedback and diagnosis
+- The user reports that music now starts immediately, but intermittent playback stalls remain. Do not conflate first-audio latency with playback continuity; the former is improved, the latter is still under investigation.
+- The supplied Windows desktop log showed repeated YouTube media-range HTTP 403 responses at later byte offsets, followed by decode-ahead failure and full source re-resolution. Several recoveries took approximately 12–14 seconds.
+- Source audit confirmed that `DesktopRangeStream.schedulePrefetch()` already requests the next bounded range while the current range is still being consumed, but it only reported a definitive CDN refusal when the decoder later tried to consume the failed prefetched response. That delayed source recovery until the current range was exhausted.
+
+### Application commit
+- Commit: `773d754a344550c22ce13aacba5313d0ca7d2eba`, `fix(playback): warm recovery before CDN range failure`.
+- Desktop range streams now report definitive YouTube CDN refusals (403/404/410) as soon as a prefetched future range completes with that response, while the current range may still contain playable audio.
+- The shared resolver now has a desktop-specific refusal handler. It invalidates the refused InnerTubeX URL/profile and starts a coalesced background re-resolution using the existing 12-second primary client-walk budget. The normal Android refusal callback remains non-proactive; no Android path was changed.
+- The resulting replacement URL is placed in the existing resolver cache so the desktop engine's established recovery path can reopen it at the heard playhead and wait for replacement PCM before switching.
+- Repeated reports for the same byte-range start are deduplicated. The prewarm job is coalesced by video ID and cancelled on account/session changes. Current codec, bitrate, sample rate, source quality, decode buffer, range window size, and audio-thread scheduling remain unchanged.
+- Added regression coverage for early notification of a prefetched 403 while the current range is still readable, coalescing repeated background resolves, and cancellation on session change.
+- This is a targeted attempt to use the pre-existing buffer time for recovery. It is not proof of uninterrupted playback on the user's device; a real listening check is still required.
+
+### Windows CI #282 — complete and green
+- Workflow: [Windows Portable ZIP #282](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50486370654), exact application/test SHA `773d754a344550c22ce13aacba5313d0ca7d2eba`; conclusion: **success**.
+- Windows desktop tests, portable application build, Automix native runtime/model verification, ZIP packaging, real in-place updater validation, artifact upload and runner cleanup all passed.
+- Artifact: `BitChord-Custom-Portable-dev-test`; ID `17310125160`; 279,922,820 bytes; SHA-256 `75720451b477ff2de3c8126eb990f9ed338187e254f64275596c6729f671c207`; expires `2026-12-26T12:31:37Z`. [Download from Actions artifacts](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50486370654/artifacts/17310125160).
+- CI confirms compilation and automated tests only. The reported immediate start is user feedback, but the reduction of mid-track stalls remains unverified in a real listening session.
+
+### Next implementation cycle — playlist picker responsiveness
+- Follow the already documented Section 19? No: the next approved item remains Section 8, step 3 (add-to-playlist picker responsiveness).
+- Confirmed current bottleneck: when the picker opens, `DesktopApp.kt`'s `LaunchedEffect(playlistPickerOpen, ...)` calls `DesktopSearchClient.playlistEntries()` for every account playlist, limited to three concurrent requests; the UI then sorts destinations by duplicate counts and shows per-row check status. Picking an account destination fetches it again.
+- Required change: no membership lookup when opening the picker; alphabetic/search-only destination listing; dismiss the picker immediately after destination selection; inspect only that one destination in background; reuse its before-snapshot for add-history/undo; keep local duplicate detection local and cheap after selection; report lookup failures with retry/cancel rather than assuming an empty playlist. Preserve single-item “Add again” and batch “Add all” / “Add only new” choices.
+- Add focused tests for one-destination membership lookup, reusing the before-snapshot, and failure/retry behaviour. Keep the change isolated from collection header, description, ambience, red accent, pins and folders.
+- After the implementation, run the exact-head Windows Portable ZIP workflow and record its result before proceeding to the header redesign.
+- PR #11 remains open/draft/unmerged; base `custom`; head `test/integrated-windows-build`. Do not alter `custom` or upstream.
