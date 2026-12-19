@@ -2132,8 +2132,10 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 
 ### Windows CI #277
 - Workflow: [Windows Portable ZIP #277](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50452304789), exact application SHA `0ddd7ea0454793469c964dfd53b8b0b4d18e58c8`.
-- Setup, checkout, JDK 21, Gradle cache, properties and version validation passed. Windows desktop tests completed successfully in **10m 24s**, portable app build in **1m 5s**, Automix runtime/model verification and ZIP packaging also passed. The real in-place updater validation is now running; artifact upload remains pending.
-- Do not push another application code commit until #277 completes its exact-head Windows Portable ZIP validation.
+- Exact workflow result: **success**. All setup steps, Windows desktop tests, portable application build, Automix native runtime/on-demand model verification, ZIP packaging, real portable ZIP in-place update validation, artifact upload and runner post-steps passed.
+- Windows desktop tests completed successfully in **10m 24s** and the portable application build in **1m 5s**. The new prefetch PCM-ready diagnostic regression is included in this green test suite.
+- Artifact `BitChord-Custom-Portable-dev-test`: ID `17294569753`, 279,909,042 bytes, SHA-256 `0e30dad72c750d67bc3fef28c450723e72cf9ee691583deeec605ed083f06533`, expires 2026-12-26 06:17:27 UTC. Download from [Actions artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50452304789/artifacts/17294569753).
+- This green result validates application SHA `0ddd7ea0454793469c964dfd53b8b0b4d18e58c8`. The skip-CI handoff commits that followed it do not change the validated application code.
 
 ### Next startup optimization after #277
 - Section 15 records the source finding: the desktop configures InnerTubeX after the application is interactive and YouTube playback is enabled, but does not call warm-up there. The first extraction schedules `warm(0)`; `WARM_DELAY_MS = 2_000L` is currently unused.
