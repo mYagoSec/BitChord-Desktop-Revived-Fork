@@ -2075,8 +2075,9 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 - `resolveUpcoming` opens a prepared next-song deck with `prefetch = true` and no click trace. When a later `Command.Select` reuses that prepared deck, `drainCommands` currently assigns `prepared.trace = command.trace` only to the outer `Track`.
 - The already-created `DesktopAudioDecoder`, `DesktopWindowedAvio` / `DesktopRangeStream` and `DesktopDecodeAhead` still have no trace. As a result, a playback that reuses a prefetched deck can have missing input/probe/open stages and no per-trace cache/underrun counters. It is incorrect to claim 5ac8 covers that promotion path.
 - Additional cache-counter issue: `DesktopRangeStream.fetchWindowFor` currently increments cacheMiss whenever the read does not return a cache hit, even if the cache lookup was deliberately bypassed (`cache == null`, private Authorization/Cookie headers disable the cache key, or the URL has expired). The next schema should report a true miss only when a lookup was actually attempted and returned no span; count an ineligible/disabled lookup separately as `rangeCacheBypasses`.
-- Next isolated improvement after #275 finishes: introduce a shared mutable diagnostics binding owned by the prepared deck/decoder, propagate it into range reader and decode-ahead worker, and attach the new click trace when the prepared deck is promoted. It must transfer cache activity collected while prefetching and continue tracking underruns after promotion. Label prefetch reuse and its age explicitly; do not fabricate post-click input/probe/open durations for work completed before the click. Add deterministic tests for late attachment, pending-counter transfer, the promoted-deck accounting path, and cache bypass versus true miss.
-- Preserve all existing optional constructor defaults and all audio behaviour; do not alter buffering, timeout, codec, bitrate, quality, or source-resolution policy as part of this diagnostics-only change.
+- The follow-up described here was implemented in `0fa1134bed365cdff1f2484f98604ddebd27f527` and is detailed in Section 15 below: a shared per-deck diagnostics binding transfers pending prefetch counters when the deck is promoted, and cache bypasses are separated from actual cache misses.
+- The report labels prefetched deck reuse and its age explicitly. It deliberately does not fabricate post-click input/probe/open durations for work completed before the click.
+- Preserve all existing audio behaviour; do not alter buffering, timeout, codec, bitrate, quality, or source-resolution policy as part of this diagnostics-only change.
 
 ### Exact Windows validation
 - Windows Portable ZIP #275: [run #275](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50449550932), exact application SHA `5ac8b5755aacd1b4148cbd36768eda01de59eeff`.
@@ -2089,3 +2090,23 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 ### Live repository and PR state
 - PR #11 remains open, draft and unmerged; base `custom`; head branch `test/integrated-windows-build`. Keep `custom` unchanged; upstream `Bntagaaa/BitChord-Desktop-Revived` remains untouched.
 - Do not request user testing for an intermediate artifact. Manual startup/continuity acceptance remains pending until the complete diagnostics path and a consolidated portable ZIP have passed.
+
+---
+
+## 15. Prefetch-promotion diagnostics and cache bypass accounting — Windows CI #276 in progress (2026-12-19)
+
+### Application change
+- Commit: `0fa1134bed365cdff1f2484f98604ddebd27f527`, `fix(playback): bind diagnostics to prefetched decks`.
+- Added `DesktopPlaybackDiagnosticsBinding`, shared by the prepared `Track`, `DesktopAudioDecoder`, `DesktopWindowedAvio` / `DesktopRangeStream` and `DesktopDecodeAhead`. It accumulates pending per-deck cache and underrun counters while a track is preloaded without a click trace; on `Command.Select` reuse, `Track.attachTrace` binds the selected playback trace and transfers those counts exactly once. Future cache/underrun events continue to that trace.
+- The trace now marks a prefetched deck's source stage at promotion and logs `prefetchedDeckReused` and `prefetchedDecoderAgeMs`. It does not fabricate input/probe/open durations after selection; those stages occurred before the click and remain unavailable in the click-based timeline.
+- Cache accounting now distinguishes a real lookup miss (eligible cache lookup attempted, no cached span found) from `rangeCacheBypasses` (no cache object, authenticated/private URL, cookie/userinfo headers, or expired signed URL). Cache lookup eligibility is now represented directly by a null cache key when cache is disabled.
+- Added tests for pending counter transfer and idempotent binding attachment, cache miss during prefetch followed by a hit after promotion, authenticated and expired URL bypasses, and null-cache bypasses. Updated the existing per-trace range-cache and decode-underrun tests to use the shared binding.
+
+### Windows CI #276
+- Workflow: [Windows Portable ZIP #276](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50451061905), exact application SHA `0fa1134bed365cdff1f2484f98604ddebd27f527`.
+- At this checkpoint setup, checkout, JDK 21, Gradle cache, local properties and version validation passed; Windows desktop tests were running. The portable build, Automix native runtime/model verification, ZIP packaging, real in-place updater exercise and artifact upload were pending.
+- Do not push another application-code change until this exact SHA finishes the complete Windows Portable ZIP workflow. Inspect the focused test results and full job logs; fix failures without weakening the assertions.
+
+### Live repository and PR state
+- PR #11 remains open, draft and unmerged; base `custom`; head `test/integrated-windows-build`. Keep `custom` unchanged and the upstream repository read-only.
+- Do not request manual testing for an intermediate ZIP. After #276 is green, use the completed per-track/per-prefetch timing data to decide whether another diagnostics correctness gap remains before the consolidated manual acceptance build.
