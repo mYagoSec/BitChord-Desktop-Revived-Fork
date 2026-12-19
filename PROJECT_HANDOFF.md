@@ -2115,3 +2115,27 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 - Separate cold-start opportunity found during source audit (do not fold it into #276): `DesktopYouTubePlayback.configure()` is called after `startup.awaitInteractive()`, playback restoration and account restoration, and only when the YouTube source is enabled. It currently calls `InnerTubeXResolver.init()`, which only stores the cache directory/config/token provider; it does **not** schedule warm-up. The resolver's `ensureWarmed()` first calls `warm(0)` from inside the first audio/video extraction, and `WARM_DELAY_MS = 2_000L` is currently unused.
 - The pinned `innertubex:v0.7.0` `InnerTubeExtractor.prewarm()` source confirms the work involved: fetches default player config, initializes the cipher service, optionally fetches authenticated player config, prefetches BotGuard PoToken through the platform provider, preloads player JavaScript/cipher code, and logs total prewarm time. On Windows the PoToken provider can initialize the JavaFX WebView/FX toolkit, so the startup delay should be after the app's interactive-ready/account-restore boundary, not before the window is usable.
 - Proposed next isolated cycle after #276 is green: request startup warm-up from the desktop-only `DesktopYouTubePlayback.configure()` path, using the existing 2,000 ms delay. If the first track is requested before the delayed warm-up starts, promote it to immediate warm-up rather than leaving the delay in place. Centralize the suspendable preprocessed-player-cache setup so both startup warm and first extraction cannot race it. Keep the warm-up asynchronous (no UI-thread wait), preserve session-change cancellation/re-warm, and test scheduling, early first-play promotion, and cache setup ordering. Do not change the 12-second InnerTubeX extraction budget or playback audio settings in this cycle.
+
+---
+
+## 16. Preserve PCM-ready state for prefetched decks — Windows CI #277 in progress (2026-12-19)
+
+### Application commit
+- Commit: `0ddd7ea0454793469c964dfd53b8b0b4d18e58c8`, `fix(playback): retain PCM timing after prefetch promotion`.
+- `DesktopAudioDecoder` now routes input/probe/open/PCM stage marks through the same `DesktopPlaybackDiagnosticsBinding` already shared with range reads and decode-ahead. If the decoder is created for a prepared deck before a click trace exists, the binding preserves only the first pre-click PCM-ready timestamp; it does not inject pre-click input/probe/open timestamps into the later click-relative timeline.
+- On promotion, the binding transfers the PCM-ready fact into `DesktopPlaybackTrace`, which reports `prefetchedPcmReadyBeforeClick` and `prefetchedPcmAgeMs`. Once attached, subsequent decoder stage marks go to the click trace normally.
+- Added a regression test proving pre-click decoder stages do not appear as click-relative stages, while a pre-click PCM-ready timestamp is preserved and later PCM marks attach to the click trace.
+- This supplements Section 15: `prefetchedDecoderAgeMs` describes deck age; `prefetchedPcmAgeMs` now separately says how long actual PCM was ready before the user selected it.
+
+### Windows CI #277
+- Workflow: [Windows Portable ZIP #277](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50452304789), exact application SHA `0ddd7ea0454793469c964dfd53b8b0b4d18e58c8`.
+- Setup, checkout, JDK 21, Gradle cache, properties and version validation passed. Windows desktop tests were running when this checkpoint was written. Portable build, Automix verification, ZIP packaging, real updater validation and artifact upload were pending.
+- Do not push another application code commit until #277 completes its exact-head Windows Portable ZIP validation.
+
+### Next startup optimization after #277
+- Section 15 records the source finding: the desktop configures InnerTubeX after the application is interactive and YouTube playback is enabled, but does not call warm-up there. The first extraction schedules `warm(0)`; `WARM_DELAY_MS = 2_000L` is currently unused.
+- Once #277 is green, implement the delayed desktop-only startup prewarm and promote it to immediate if the first track is requested before the two-second delay. Keep player-cache initialization serialized, preserve session-change restart, and do not change the 12-second resolver budget or audio behavior. See Section 15 for the exact prewarm operations and ordering.
+
+### Live repository state
+- PR #11 remains open, draft and unmerged; base `custom`; head `test/integrated-windows-build`. Keep `custom` unchanged and upstream read-only.
+- No manual testing until the startup-prewarm change and its complete Windows Portable ZIP validation are green.
