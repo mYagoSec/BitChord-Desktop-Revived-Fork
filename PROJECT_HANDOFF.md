@@ -2822,3 +2822,25 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - No speculative timeout increase/decrease, lower quality tier, preemptive sample-rate conversion, or output-device change.
 - PR #11 remains open/draft/unmerged, base `custom`. Development remains on `test/integrated-windows-build`; do not alter `custom`, merge the PR or touch upstream.
 
+## 42. Proactive alternate-decoder preparation — exact Windows Portable ZIP #306 running (2026-12-19)
+
+### Application implementation
+- Main application commit: `5dad2d72bee86079f39f9969639d0dfc2706f580`, `fix(playback): prime alternate decoder before CDN range runs out`.
+- Follow-up race/fallback commit: `c887fa797e35c4930b71802ae8e673667958bddd`, `fix(playback): wait for proactive decoder before duplicate recovery`. Exact-head validation targets the final SHA `c887fa797e35c4930b71802ae8e673667958bddd`.
+- Forwarded the existing range-refusal callback through `DesktopAudioDecoder` and `DesktopWindowedAvio`. The desktop engine still calls the shared resolver refusal handler, and additionally receives a sanitized video-ID signal for definitive YouTube 403/404/410 range refusals. No URL, cookie, account credential or media bytes are logged.
+- When the current YouTube deck receives that signal, the audio thread starts one background alternate resolve/open/PCM-prime task. The current decoder and output remain untouched while it runs. The alternate deck is held as a standby only after it has actually supplied decoded PCM.
+- When the current decoder eventually stalls/fails, the engine selects that standby, re-seeks and re-primes it against the latest sink-heard playhead, then performs the existing deck replacement. The existing normal recovery path remains the fallback if proactive resolution/open/PCM preparation fails.
+- Added coordination for a refusal arriving while early preparation is still running: the watchdog waits for that single preparation rather than launching a duplicate resolver/FFmpeg open. If the proactive attempt fails while recovery is needed, the bounded standard recovery path resumes. Track teardown closes any held standby decoder and cancels its pending substitute.
+- Extended the late-CDN refusal integration test to assert that the alternate source resolve begins while the original track is still playing and submitting writes, that the replacement does not rewind, and that PCM write gaps remain under the existing three-second regression ceiling.
+- No changes to codec, bitrate, sample rate, output engine, decode-ahead duration, range size, InnerTubeX timeout budget or first-track fast-start behavior.
+
+### Exact Windows validation
+- Windows Portable ZIP [#306](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50551240725), run ID `50551240725`, validates final application SHA `c887fa797e35c4930b71802ae8e673667958bddd`.
+- At this checkpoint the job is `in_progress`; checkout has started. Desktop tests, portable build, Automix checks, packaging, updater validation and artifact upload are still pending. No artifact exists yet.
+- Do not stack another application change while #306 runs. Inspect the full Windows job result/log and artifact after completion. If it fails, fix the exact failure and re-run the final head.
+
+### Acceptance boundary
+- Automated local-source regression coverage and a green Windows ZIP can validate the early-preparation path and PCM write-gap threshold, but cannot establish zero audible stalls on the user's physical Windows audio endpoint/network.
+- The next real listening session must specifically check whether the previous short pause disappears during extended YouTube playback. Until that test is performed, do not claim the audible-stall count has reached zero.
+- PR #11 remains open/draft/unmerged, base `custom`; the development branch remains isolated. Do not merge, retarget, modify `custom` or touch upstream.
+
