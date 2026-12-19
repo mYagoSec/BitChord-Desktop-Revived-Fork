@@ -22,6 +22,14 @@ internal data class DesktopPlayPillColors(
 )
 
 /** Keep the existing theme colours by default; Apple Music Red is stable across light and dark. */
+internal fun desktopCollectionActionIconTint(
+    mode: DesktopAccentMode,
+    currentTint: Color,
+): Color = when (mode) {
+    DesktopAccentMode.CURRENT -> currentTint
+    DesktopAccentMode.APPLE_MUSIC_RED -> DESKTOP_APPLE_MUSIC_RED
+}
+
 internal fun desktopPlayPillColors(
     mode: DesktopAccentMode,
     currentBackground: Color,

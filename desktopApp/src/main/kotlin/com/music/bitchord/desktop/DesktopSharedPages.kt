@@ -299,6 +299,7 @@ internal fun DesktopCircleButton(
     contentDescription: String,
     onClick: () -> Unit,
     size: Dp = 50.dp,
+    iconTint: Color = DesktopForeground,
 ) {
     Box(
         Modifier
@@ -309,6 +310,6 @@ internal fun DesktopCircleButton(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription, tint = DesktopForeground, modifier = Modifier.size(size * 0.44f))
+        Icon(icon, contentDescription, tint = iconTint, modifier = Modifier.size(size * 0.44f))
     }
 }

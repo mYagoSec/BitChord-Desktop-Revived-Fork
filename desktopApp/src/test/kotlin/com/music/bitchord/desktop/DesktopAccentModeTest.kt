@@ -29,6 +29,23 @@ class DesktopAccentModeTest {
     }
 
     @Test
+    fun `Current mode preserves collection action icon tint`() {
+        listOf(DARK_PALETTE.foreground, LIGHT_PALETTE.foreground).forEach { foreground ->
+            assertEquals(foreground, desktopCollectionActionIconTint(DesktopAccentMode.CURRENT, foreground))
+        }
+    }
+
+    @Test
+    fun `Apple Music Red uses shared collection action icon token`() {
+        listOf(DARK_PALETTE.foreground, LIGHT_PALETTE.foreground).forEach { foreground ->
+            assertEquals(
+                DESKTOP_APPLE_MUSIC_RED,
+                desktopCollectionActionIconTint(DesktopAccentMode.APPLE_MUSIC_RED, foreground),
+            )
+        }
+    }
+
+    @Test
     fun `Apple Music Red is consistent across light and dark themes`() {
         val expected = DesktopPlayPillColors(Color(0xFFFA243C), Color.White)
         listOf(DARK_PALETTE, LIGHT_PALETTE).forEach { palette ->

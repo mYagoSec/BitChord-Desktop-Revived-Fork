@@ -12551,6 +12551,10 @@ private fun DesktopCollectionPage(
                     // Keep the original Shuffle / Search / More handlers and menu anchor.
                     // Scale only the compact header controls; other screens stay untouched.
                     val actions: @Composable (Modifier, Boolean) -> Unit = { actionsModifier, alignToEnd ->
+                        val collectionActionIconTint = desktopCollectionActionIconTint(
+                            LocalDesktopAccentMode.current,
+                            DesktopForeground,
+                        )
                         Row(
                             modifier = actionsModifier,
                             horizontalArrangement = if (alignToEnd) Arrangement.End else Arrangement.Start,
@@ -12567,6 +12571,7 @@ private fun DesktopCollectionPage(
                                         DesktopStrings["shuffle", "Shuffle"],
                                         onClick = { if (playableSongs.isNotEmpty()) onShuffle(playableSongs) },
                                         size = buttonSize,
+                                         iconTint = collectionActionIconTint,
                                     )
                                     DesktopPlayPill(
                                         label = DesktopStrings["play", "Play"],
@@ -12584,6 +12589,7 @@ private fun DesktopCollectionPage(
                                             DesktopStrings["download", "Download"],
                                             onClick = { onDownloadAll(playableSongs) },
                                             size = buttonSize,
+                                             iconTint = collectionActionIconTint,
                                         )
                                     }
                                 }
