@@ -2057,3 +2057,30 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 - Diagnostics correctness issue for the next isolated cycle: `DesktopPlaybackDiagnostics.cacheHit`, `cacheMiss` and `underruns` are process-wide atomics. The one-shot per-playback timing trace currently prints those session totals, so a later track can inherit earlier tracks' counts; concurrent decoders can also contribute. The right fix is per-trace counters passed only to that decoder's range reader and decode-ahead worker, with the startup report explicitly labelled as counts observed before first output. Do not substitute a global counter snapshot/delta: that would still mix concurrent tracks.
 - Preserve the accepted one-issue-per-cycle rule: do not add a new application-code change while #274 is active. After this exact-head workflow completes, make the per-trace diagnostic-counter correction with focused isolation/propagation tests, then use the resulting trace and existing resolver timing lines to assess cold versus warm startup before changing warm-up, networking, decoder, quality or timeout behaviour.
 - The user's manual acceptance of actual startup responsiveness and audible continuity is still pending. The recovery regression test is not a substitute for listening on Windows.
+
+---
+
+## 14. Per-playback diagnostic counters — Windows CI #275 in progress (2026-12-19)
+
+### Application commit
+- Commit: `5ac8b5755aacd1b4148cbd36768eda01de59eeff`, `fix(playback): scope diagnostics to each track`.
+- Changed the opt-in playback diagnostic counters from process-wide atomics to counters owned by each `DesktopPlaybackTrace`. This removes contamination between songs and concurrent decoders.
+- Passed the same trace from `DesktopPlaybackEngine.openTrack` into `DesktopDecodeAhead` and through `DesktopAudioDecoder` → `DesktopWindowedAvio` → `DesktopRangeStream`, so cache hit/miss and decode queue underrun events belong to the decoder whose startup trace is being reported.
+- Startup report fields now explicitly say `rangeCacheHitsBeforeFirstOutput`, `rangeCacheMissesBeforeFirstOutput` and `decodeUnderrunsBeforeFirstOutput`. The report is a snapshot at first output submission; it is not a later whole-track statistics report and submission is not acoustic TTFAA.
+- Added focused coverage: independent trace counter snapshots; a range-cache miss in one trace and hit in a second trace using the cached span; a stalled decode-ahead worker reporting an underrun only to its own trace.
+- `DesktopRangeStream.close()` exists and the added cache test closes both readers and cleans its temporary cache directory.
+
+### Important remaining coverage gap found during review
+- `resolveUpcoming` opens a prepared next-song deck with `prefetch = true` and no click trace. When a later `Command.Select` reuses that prepared deck, `drainCommands` currently assigns `prepared.trace = command.trace` only to the outer `Track`.
+- The already-created `DesktopAudioDecoder`, `DesktopWindowedAvio` / `DesktopRangeStream` and `DesktopDecodeAhead` still have no trace. As a result, a playback that reuses a prefetched deck can have missing input/probe/open stages and no per-trace cache/underrun counters. It is incorrect to claim 5ac8 covers that promotion path.
+- Next isolated improvement after #275 finishes: introduce a shared mutable trace binding owned by the prepared deck/decoder, propagate it into range reader and decode-ahead worker, and attach the new click trace when the prepared deck is promoted. Label prefetch reuse explicitly; do not fabricate post-click input/probe/open durations for work completed before the click. Add deterministic tests for attaching a trace after decoder construction and for the promoted-deck accounting path.
+- Preserve all existing optional constructor defaults and all audio behaviour; do not alter buffering, timeout, codec, bitrate, quality, or source-resolution policy as part of this diagnostics-only change.
+
+### Exact Windows validation
+- Windows Portable ZIP #275: [run #275](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50449550932), exact application SHA `5ac8b5755aacd1b4148cbd36768eda01de59eeff`.
+- At this checkpoint setup, checkout, JDK, Gradle cache, properties and version validation passed. Windows desktop tests were running; app build, Automix packaging verification, ZIP packaging, real updater exercise and artifact upload were still pending.
+- Do not push another application-code change while this exact-head run is active. Inspect the new tests and complete CI logs; fix any failure without weakening test assertions.
+
+### Live repository and PR state
+- PR #11 remains open, draft and unmerged; base `custom`; head branch `test/integrated-windows-build`. Keep `custom` unchanged; upstream `Bntagaaa/BitChord-Desktop-Revived` remains untouched.
+- Do not request user testing for an intermediate artifact. Manual startup/continuity acceptance remains pending until the complete diagnostics path and a consolidated portable ZIP have passed.
