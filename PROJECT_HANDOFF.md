@@ -2563,6 +2563,12 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - No CI pass or artifact is claimed yet. Wait for the exact-head Windows desktop tests, portable build, Automix verification, ZIP packaging, real in-place updater exercise and artifact upload.
 - Do not push application code while #295 is queued or running. If it fails, inspect the first actual compiler/test diagnostic and make only the smallest correction.
 
+### Post-commit review notes for the next small polish pass
+- The current red-mode row calls `nowPlayingState.isActivelyAdvancing` even when Reduce animation is enabled. The static Canvas correctly has no transition, but the active row still subscribes to the mutable playhead and can recompose on every clock sample. Add a short-circuit for `!LocalDesktopReduceAnimation.current` before reading the advancement state.
+- The Appearance setting still describes the accent as applying only to the primary Play button. Update both the title/summary and control subtitle so it also discloses the current playlist-row title/equalizer effect.
+- The Canvas equalizer currently has no semantics label; give it an accessible description that preserves the row's track number (for example, “Now playing, track N”) while visually replacing that number.
+- Keep these changes out of #295 while its exact-head validation is active. They are a separate follow-up polish commit and CI cycle, not a reason to change the running build.
+
 ### Next separate scope after #295 passes
 - Broader Apple Music Red collection action/icon coverage: review only semantically relevant collection controls such as Shuffle and applicable interactive details, retaining their hierarchy and keeping destructive/error states semantically distinct. Do not recolour every icon or surface.
 - Then complete the existing sidebar playlist pin support with stable account-scoped identities before adding persistent playlist folders; do not create a competing pin system.
