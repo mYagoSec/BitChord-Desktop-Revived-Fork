@@ -2251,7 +2251,7 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 
 ---
 
-## 20. Selected-destination playlist membership checks — Windows CI #283 in progress (2026-12-19)
+## 20. Selected-destination playlist membership checks — Windows CI #283 passed (2026-12-19)
 
 ### Application commit
 - Commit: `93e9023e7ded3b383b851076f705764dea4f6ce0`, `perf(playlist): check membership only for selected destination`.
@@ -2262,12 +2262,14 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 - When duplicates are found, the pending confirmation retains the original destination snapshot. Choosing Add all or Add only new reuses that snapshot for the actual add and for playlist-history/undo verification; the same account playlist is not fetched a second time before adding.
 - Existing single-track Add again and batch Add all / Add only new semantics are preserved.
 - Added focused tests proving that the lookup calls only the selected browse ID once, preserves the before-snapshot and duplicate IDs, and propagates lookup failure rather than treating the playlist as empty.
-- The code is committed but is **not yet CI-validated**. No artifact or manual acceptance claim should be made until the exact-head Windows Portable ZIP workflow completes.
+- The exact application commit passed the full Windows Portable ZIP workflow #283. CI validates desktop tests, portable compilation, Automix runtime/model packaging, ZIP packaging, the in-place update helper and artifact upload. This is build/test validation; it does not replace manual confirmation of picker responsiveness in the user's environment.
 
-### Windows CI #283 — in progress
-- Workflow: [Windows Portable ZIP #283](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50488371134), exact application SHA `93e9023e7ded3b383b851076f705764dea4f6ce0`.
-- At the latest check, setup and version validation were complete; the Windows desktop test step was running. No artifact had been uploaded at that time.
-- Wait for this exact-head Windows Portable ZIP workflow to finish. Inspect its logs for Kotlin/test failures before proceeding.
+### Windows CI #283 — passed
+- Workflow: [Windows Portable ZIP #283](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50488371134), exact application SHA `93e9023e7ded3b383b851076f705764dea4f6ce0`; run ID `50488371134`.
+- All job steps completed successfully: Windows desktop tests, portable build, Automix native runtime/on-demand model verification, ZIP packaging, real in-place updater exercise and artifact upload. Job log inspection showed no failed step.
+- Artifact: `BitChord-Custom-Portable-dev-test`, ID `17310586637`, size `279,910,558` bytes (279.9 MB), SHA-256 `eea93341eeaabe329c41e6479271a20a3eeec98d7dfece1405daa8b280bd0fa5`, expires `2026-12-26T12:50:40Z`.
+- Branch head is docs-only commit `06e68ba95f03a285b1a21195418382a9c01e9475` on top of the tested application commit. PR #11 remains open/draft/unmerged.
+- CI does not replace manual confirmation of picker responsiveness in the user's environment.
 
 ### Next work after a green exact-head workflow
 - Collection header hierarchy: title, discreet playlist privacy line, separate type/year/track-count/duration metadata, stronger shared description treatment and creator/lead-artist identity row below the description, with actions aligned to the right responsively.
