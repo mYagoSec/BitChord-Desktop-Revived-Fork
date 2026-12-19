@@ -2581,7 +2581,7 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - The new organization model must distinguish `Remote(accountId, browseId)` from `Local(localPlaylistId)`, preserve ordering, and leave missing remote entries recoverable. Existing legacy bare IDs do not encode an owner, so migration must preserve them as unassigned/recoverable instead of silently attaching them to whichever account happens to be active or exposing them across accounts. First complete the pin group/icon for the sidebar in its own cycle; folders, folder pages and drag/context-menu membership moves remain a later independent implementation.
 
 
-## 33. Accessible equalizer and Reduce animation subscription polish — Windows Portable ZIP #296 in progress (2026-12-19)
+## 33. Accessible equalizer and Reduce animation subscription polish — Windows Portable ZIP #296 failed at catalog test (2026-12-19)
 
 ### Application change
 - Application commit: `db91609db5979575094c7724018566bcb4a42579`, `fix(playlist): polish accessible now-playing indicator`.
@@ -2597,13 +2597,34 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - English and Portuguese formatting keys retain the track number placeholder; the test checks that the resulting label includes the exact current row number.
 - This is a presentation/accessibility/settings wording correction only. It does not change playback state, queue behavior, track identity, animation timing, persistence keys or the Red token.
 
-### Validation — exact-head Windows Portable ZIP #296 queued
+### Validation — exact-head Windows Portable ZIP #296 failed at catalog test
 - Workflow: [Windows Portable ZIP #296](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50528853018), run ID `50528853018`; exact tested application SHA `db91609db5979575094c7724018566bcb4a42579`.
-- Setup, checkout, JDK 21, Gradle cache, local.properties and version validation have passed. The Windows desktop tests are running; the portable build, Automix, ZIP, updater exercise and upload remain pending.
-- No pass or artifact is claimed yet. Do not push application code while #296 runs. If it fails, inspect the first actual compiler/test diagnostic and make only the minimal correction.
+- Setup and Kotlin compilation succeeded. The Windows desktop test task ran 1,153 tests (6 skipped) and failed one assertion: `DesktopStringsTest > every language translates every desktop-only string`. The failing test is at `DesktopStringsTest.kt:32`; the four newly introduced keys were present in English and Portuguese but missing from all other 13 desktop catalogues.
+- No production compile error or indicator assertion failure was reported. The failed unit-test task stopped the pipeline before portable build, Automix verification, ZIP packaging, updater exercise and artifact upload. No artifact was produced.
+- The correction adds all four keys to every affected locale, with translations, in section 34. The test itself was deliberately kept intact.
 
 ### Next implementation order after #296 passes
 1. Apple Music Red collection-header actions: add an optional icon tint to `DesktopCircleButton` while keeping the default foreground unchanged, and use the red token only for the collection-header Shuffle and Download buttons in Red mode. Keep Search, artwork edit, More and other shared usages neutral in this first pass.
+2. Complete sidebar pin support with typed account-scoped remote identities and distinct local-playlist identities; keep existing unscoped legacy pins recoverable/unassigned instead of silently assigning them to the active account.
+3. Add persistent playlist folders only after the pin group/icon and pinned ordering are independently validated.
+- PR #11 remains open/draft/unmerged, base `custom`, development branch `test/integrated-windows-build`. Do not alter `custom`, merge the PR or touch upstream.
+
+
+## 34. Complete localized accent and now-playing catalogue — Windows Portable ZIP #297 in progress (2026-12-19)
+
+### Application correction
+- Commit: `662a9f2baa266017579d5e066c9a2d4d8d8f478c`, `fix(i18n): translate new accent and now-playing strings`.
+- Added `d_accent_style`, `d_accent_style_subtitle`, `d_accent_style_control_subtitle` and `d_now_playing_track` to the desktop catalogues for German, Spanish, French, Hebrew, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Russian, Turkish and Simplified Chinese.
+- Each locale now has all four keys with translated copy and the `%1$d` track-number placeholder. English and Portuguese already contained their entries from the preceding accessibility polish.
+- The failing test was not changed. Before editing, a complete key-set comparison showed exactly these four keys missing in each of the 13 catalogues; no other desktop-only keys were missing.
+
+### Validation — exact-head Windows Portable ZIP #297 in progress
+- Workflow: [Windows Portable ZIP #297](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50531517598), run ID `50531517598`; exact tested application SHA `662a9f2baa266017579d5e066c9a2d4d8d8f478c`.
+- No pass or artifact is claimed yet. The exact-head Windows test, portable build, Automix verification, ZIP packaging, in-place updater exercise and artifact upload remain subject to this run.
+- Do not push application code while #297 is active. If it fails, inspect the first actual diagnostic and correct only that issue.
+
+### Next implementation order after #297 passes
+1. Apple Music Red collection-header actions: add an optional icon tint to `DesktopCircleButton` while keeping its default foreground unchanged, and use the red token only for the collection-header Shuffle and Download buttons in Red mode. Keep Search, artwork edit, More and other shared usages neutral in this first pass.
 2. Complete sidebar pin support with typed account-scoped remote identities and distinct local-playlist identities; keep existing unscoped legacy pins recoverable/unassigned instead of silently assigning them to the active account.
 3. Add persistent playlist folders only after the pin group/icon and pinned ordering are independently validated.
 - PR #11 remains open/draft/unmerged, base `custom`, development branch `test/integrated-windows-build`. Do not alter `custom`, merge the PR or touch upstream.
