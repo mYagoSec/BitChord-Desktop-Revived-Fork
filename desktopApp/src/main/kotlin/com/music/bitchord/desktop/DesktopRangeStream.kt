@@ -164,7 +164,10 @@ internal class DesktopRangeStream(
         prefetchFuture = null
         if (inFlight != null) {
             val prefetched = runCatching { inFlight.get(requestTimeoutMs, TimeUnit.MILLISECONDS) }.getOrNull()
-            if (prefetched != null && prefetched.statusCode in listOf(200, 206)) return prefetched
+            // Keep terminal responses (notably a late CDN 403) so fetchWindowFor can record
+            // the refusal immediately. Only transient gateway errors go through fetchRange's
+            // bounded 502-504 retry policy.
+            if (prefetched != null && prefetched.statusCode !in 502..504) return prefetched
         }
         return fetchRange(buildRangeRequest(start, end))
     }
@@ -175,9 +178,17 @@ internal class DesktopRangeStream(
         val nextEnd = minOf(nextStart + windowBytes - 1, length - 1)
         if (nextEnd < nextStart) return
         val request = buildRangeRequest(nextStart, nextEnd)
+        // Publish the future before enqueueing the HTTP request. The server can observe the
+        // request immediately; publishing afterwards lets a concurrent seek miss the in-flight
+        // future and issue the same byte range a second time.
+        val prefetched = CompletableFuture<RangeResponse?>()
         prefetchedStart = nextStart
-        prefetchFuture = enqueueRange(request)
-            .handle { response, _ -> response }
+        prefetchFuture = prefetched
+        val requestFuture = enqueueRange(request)
+        prefetched.whenComplete { _, _ ->
+            if (prefetched.isCancelled) requestFuture.cancel(true)
+        }
+        requestFuture.whenComplete { response, _ -> prefetched.complete(response) }
     }
 
     fun close() {

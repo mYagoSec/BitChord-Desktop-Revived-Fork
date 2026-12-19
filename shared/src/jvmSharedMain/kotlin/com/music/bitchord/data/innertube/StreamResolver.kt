@@ -829,15 +829,15 @@ object StreamResolver {
     private const val PROBE_READ_BYTES = 16L * 1024
 
     /**
-     * A URL that [probe] cleared has been refused while actually playing.
+     * An InnerTubeX URL returned to playback (after preflight or through the VISIONOS fast path)
+     * has been refused while the track is playing.
      *
-     * [probe] runs before playback and not again, so without this [recent]
-     * would keep handing back the same dead URL for the rest of its TTL and
-     * every replay would fail the same way. So the refusal is fed back: forget
-     * the URL, and when InnerTubeX minted it, skip that client for the track.
+     * Clients that require [probe] are checked before playback, but VISIONOS intentionally skips
+     * that extra request. Without feeding a later refusal back into [recent], the resolver could
+     * keep returning the same dead URL for the rest of its TTL and every replay would fail again.
+     * Forget the URL and, when InnerTubeX minted it, skip that client for the track.
      *
-     * Called from the playback path — see
-     * [ChunkedDataSource][com.music.bitchord.playback.ChunkedDataSource].
+     * Called from the Android and desktop playback range readers.
      */
     fun onPlaybackRefused(url: String, responseCode: Int) {
         if (responseCode !in REFUSAL_CODES) return

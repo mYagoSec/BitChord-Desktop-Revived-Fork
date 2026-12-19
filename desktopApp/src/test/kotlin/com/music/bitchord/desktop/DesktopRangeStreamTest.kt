@@ -147,6 +147,62 @@ class DesktopRangeStreamTest {
     }
 
     @Test
+    fun `a prefetched CDN refusal is reused and reported once`() {
+        val requested = CopyOnWriteArrayList<String>()
+        val refused = CopyOnWriteArrayList<Pair<String, Int>>()
+        val windowBytes = 64 * 1024
+        val totalBytes = windowBytes * 4
+        val firstWindow = ByteArray(windowBytes) { (it % 251).toByte() }
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/audio") { exchange ->
+            val range = exchange.requestHeaders.getFirst("Range").orEmpty()
+            requested += range
+            val start = Regex("bytes=(\\d+)-(\\d+)").find(range)?.groupValues?.get(1)?.toIntOrNull()
+            if (start == 0) {
+                exchange.responseHeaders.add("Content-Range", "bytes 0-${windowBytes - 1}/$totalBytes")
+                exchange.sendResponseHeaders(206, firstWindow.size.toLong())
+                exchange.responseBody.use { it.write(firstWindow) }
+            } else {
+                exchange.sendResponseHeaders(403, -1)
+                exchange.close()
+            }
+        }
+        server.start()
+        val url = "http://127.0.0.1:${server.address.port}/audio"
+        val stream = DesktopRangeStream(
+            url,
+            windowBytes = windowBytes,
+            cache = null,
+            prefetchNext = true,
+            onPlaybackRefused = { refusedUrl, status -> refused += refusedUrl to status },
+        )
+        try {
+            val buffer = ByteArray(16)
+            assertEquals(buffer.size, stream.read(buffer, buffer.size))
+
+            // Wait until the prefetch request is visible. Its future must already be published,
+            // so the following seek consumes that response instead of requesting the range again.
+            val nextRange = "bytes=$windowBytes-${windowBytes * 2 - 1}"
+            val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2)
+            while (nextRange !in requested && System.nanoTime() < deadline) Thread.sleep(5)
+            assertTrue(nextRange in requested, "expected the next range to prefetch")
+
+            stream.seek(windowBytes.toLong())
+            assertEquals(-1, stream.read(buffer, buffer.size))
+            assertEquals(
+                listOf("bytes=0-${windowBytes - 1}", nextRange),
+                requested.toList(),
+                "the prefetched 403 must be reused rather than issuing the same range twice",
+            )
+            assertEquals(listOf(url to 403), refused.toList())
+            assertEquals("Audio range request returned HTTP 403", stream.failure?.message)
+        } finally {
+            stream.close()
+            server.stop(0)
+        }
+    }
+
+    @Test
     fun `reads a whole file a window at a time`() = serve { url, requested ->
         val stream = DesktopRangeStream(url, windowBytes = 32 * 1024)
         val collected = ArrayList<Byte>(body.size)
