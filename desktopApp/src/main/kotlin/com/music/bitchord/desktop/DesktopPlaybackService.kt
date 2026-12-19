@@ -151,6 +151,19 @@ internal class DesktopPlaybackService(
         while (!closed.get() && pendingActions.isNotEmpty()) pendingActions.removeFirst().invoke()
     }
 
+    init {
+        scope.launch {
+            localPlaybackPositionUpdates(
+                localPlayback = engine.state,
+                remotePlaybackActive = PhoneConnectController.remote
+                    .map { it.active }
+                    .distinctUntilChanged(),
+            ).collect { state ->
+                state.reportTo(position)
+            }
+        }
+    }
+
     fun startRestoring() { restoration.start() }
 
     suspend fun awaitRestored() { restoration.await() }
