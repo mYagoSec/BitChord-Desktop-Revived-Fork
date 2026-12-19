@@ -1766,3 +1766,168 @@ Inspected the exact current branch sources: `DesktopPlayerSheet.kt`, `NowPlaying
 - **Deferred work:** description typography/accent styling remains separate and not started; public-profile redesign remains postponed; Now Playing close-control target remains unidentified. The source audit found no player-specific top-right X in the inspected sources, so do not remove the top-left minimize chevron or native app-close button. Ask for a screenshot of the visible control before changing it.
 - **Documentation discipline:** keep this handoff current after each meaningful implementation/CI/manual-acceptance milestone. Documentation-only handoff commits may use `[skip ci]`; do not push an application change while its exact-head Windows workflow is active.
 
+
+---
+
+## New playback, collection design and playlist-organization requirements — 2026-12-18
+
+This section records and supersedes the earlier visual/UX priorities wherever the user's latest screenshot and written specification conflict with them. The user explicitly asked for a study and documentation first; **no application-code change has been made for this new request**. Keep the one-issue-per-cycle CI discipline below.
+
+### 1. Priority reset
+
+The user reports that selecting a new song still takes an unacceptably long time before the first sound, and that playback continuity is also not accepted as fixed. This is now the highest-priority work. The user describes the remaining playback delay as the main current problem.
+
+The #264 range-prefetch change and #265 ambience implementation remain CI-green, but CI success is not proof of real-world playback responsiveness. The user's feedback supersedes the earlier acceptance criteria for the curved ambience: the pronounced wash and arch from #265 are **not** the desired final design.
+
+The supplied reference image (1600×1200) is a visual reference for the collection-header ambience and general information hierarchy only. Do not copy its unrelated brand, names, Spanish copy, or entire interface.
+
+### 2. Playback startup and continuity — source audit
+
+#### What is already implemented
+
+- DesktopPlaybackEngine performs source resolution and decoder opening away from the real-time audio thread. Its normal source-resolution budget is 28 seconds; opening happens on an IO dispatcher before the prepared track is sent to the audio thread.
+- DesktopPlaybackDiagnostics already provides opt-in stage timing with the JVM property -Dbitchord.playback.diagnostics=true. It separates click-to-engine, source resolution, container input, stream probing, codec opening, first decoded PCM and output submission. Output submission is only a proxy for acoustic output; it is not a microphone measurement of the first audible sample.
+- DesktopAudioDecoder records input/probe/open/PCM milestones. The range-based AVIO path is used for bounded media reads.
+- Commit 898a44d enabled the already-supported next-range prefetch for audio. The exact Windows Portable ZIP run #264 passed. That change requests the next HTTP range while the current range is consumed; it addresses a range-boundary wait, not the first source-resolution/decoder-open delay.
+- DesktopPlaybackEngine also has a separate prepared-upcoming-track path and a decoder recovery path. Recovery reopens away from the audio thread, carries the heard playhead forward, waits for replacement PCM before switching, and has a bounded retry policy. These mechanisms need live Windows validation; source presence is not proof that every HTTP refusal reaches the recovery path.
+
+#### Confirmed fork-versus-upstream difference: VISIONOS pre-probe
+
+Compared against upstream branch 1.10.4-final:
+
+- Fork file: shared/src/jvmSharedMain/kotlin/com/music/bitchord/data/innertube/StreamResolver.kt, blob 023a96b4a2d03e70c54a333830c818cc86588fd5.
+- Upstream file: the same path, blob 6b628254f98b2514dc564d6354fd3036b919d132.
+- Upstream immediately returns a stream when the extracted client is VISIONOS. Its comment explicitly calls this the fast path; a later CDN refusal is meant to be handled through the playback-refusal path.
+- The fork deliberately removed that exception. It sends VISIONOS through the same synchronous probe as other clients before returning the stream. The fork comment says this is to detect URLs that serve the first megabyte but refuse later ranges.
+- The fork probe sends a separate ranged HTTP request, normally starting at the 1 MiB authorization boundary for sufficiently large files, and requires 16 KiB of response data. Its HTTP client has a six-second call timeout. The URL cannot reach DesktopAudioDecoder until that probe returns or fails. Up to three InnerTubeX profiles may be tried.
+
+This is a **confirmed source divergence and a high-priority latency hypothesis**, not yet a proven explanation of every slow track. When VISIONOS is selected, the fork adds a blocking network round trip that upstream deliberately skips. A slow or unreachable probe can consume several seconds; retries can compound the delay. The user's 10–20 second symptom makes this especially worth addressing.
+
+The fork added the pre-probe for a real reliability reason: some URLs may work for the first megabyte and then return 403. Do not simply delete the guard without testing the desktop recovery path. The intended design is fast first audio plus reliable recovery: keep refusal detection and alternate-source recovery, but do not make a full preflight request a prerequisite for the first sound. Evaluate non-blocking validation/alternate preparation or the upstream fast path with a tested background recovery mechanism.
+
+#### Other measured or code-level candidates
+
+- Fork and upstream share the same InnerTubeXResolver blob (26524ff5f550ed453919ede4f03316388b5e2bc1) and DesktopYouTubePlayback binding blob (bc893a1b6aa047db52c5e90e9cc2519dd3aaa516). Thus the cold EJS/PoToken setup is inherited, not introduced by this fork. The shared resolver comments document cold costs including an approximately 8.7-second EJS solve when the player's preprocessed hash is missing and BotGuard WebView work for WEB_REMIX PoTokens; it cites 15–20 seconds for some cold age-restricted first-play paths. This is a documented potential cost, not proof that every ordinary track follows that route.
+- InnerTubeXResolver starts its warm-up only when extraction is first needed. Review moving safe prewarm work earlier into an idle/startup phase after the app is ready, so first-click playback does not pay initialization costs. It must stay off the UI/audio threads, be cancellation-safe, respect session changes, and not mint a token per song.
+- Fork DesktopSourceRegistry has an extra YouTube fallback: if the selected upload cannot be played, it can search YouTube Music for a matching recording, bounded by YOUTUBE_MATCH_TIMEOUT_MS (15 seconds). Its live fallback leg calls this method; upstream's corresponding leg calls the direct YouTube resolver. This can add delay on failed/unusable uploads, but it is not evidence that ordinary successful YouTube URLs are slow. Preserve the track-identity safeguards; only alter this path after timing shows it is involved.
+- DesktopAudioDecoder's FFmpeg open/probe and first range remain possible contributors. Do not lower the codec, bitrate, sample rate, quality ceiling, range budget, or timeouts speculatively.
+
+#### Playback investigation and implementation sequence
+
+1. Add or use sanitized stage timing that distinguishes InnerTubeX extraction, VISIONOS pre-probe, other-client probes, NewPipe fallback, decoder input/probe/codec open, first PCM and output submission. Do not log media URLs, cookies, OAuth tokens or personal account data. Keep the normal playback path unchanged while measuring.
+2. Isolate the VISIONOS fast-start difference. Test the first PCM arriving without waiting for the offset probe, while a background/parallel check or alternative source is prepared. Exercise a simulated 403 after the first megabyte and verify that the current desktop decoder/engine recovers without a long audible pause. Do not mark this fixed until the exact Windows portable build and a real listening test pass.
+3. Measure cold first play versus warm subsequent tracks, including ordinary tracks and age-restricted/PoToken-dependent tracks. If warm-up remains on the critical path, move it to a safe background initialization point.
+4. Only if traces show it is material, isolate the extra title/artist rematch fallback in DesktopSourceRegistry. Keep its useful identity behavior for genuinely unavailable uploads.
+5. Validate next-track preparation and range-prefetch separately from first-click startup. Test normal sequential playback, manual Next, queue changes, slow responses, truncated range responses, and a refusal beyond the first megabyte. Record underruns/cache misses and first-PCM timing. Do not infer "no interruption" from compilation alone.
+
+Acceptance target: selecting a track should begin producing sound as soon as a playable stream and initial decoder data are ready, without waiting on unrelated background validation; if the selected stream is later refused, recovery must preserve the playhead and avoid an audible gap as far as the transport allows. Retain current audio fidelity.
+
+### 3. Add-to-playlist picker — remove eager all-playlist membership scans
+
+#### Current behavior confirmed in the fork
+
+- DesktopApp's LaunchedEffect is keyed to playlist-picker visibility and selection. When the picker opens, it calls playlistEntries for every account playlist, using a semaphore of three concurrent requests, then stores a full video-ID set per playlist.
+- DesktopPlaylistUi displays per-playlist duplicate counts and "Checking which account playlists already contain these tracks…" while the picker is open. The account list is also sorted by duplicate count.
+- After the user clicks an account playlist, addToAccountPlaylist fetches that destination again, sets playlistBusy, and keeps the add flow attached to the picker while this lookup happens.
+- The existing duplicate-choice dialog and songsForPlaylistAdd rules already support adding all selected tracks or adding only new tracks for a batch.
+
+#### Required behavior
+
+- Opening the picker performs **no** playlist-membership requests and does not enumerate the contents of every account playlist.
+- Clicking a destination immediately dismisses the picker and starts a background operation for that one selected destination only. The rest of BitChord remains usable.
+- If no selected track is already present, add the tracks and show a lightweight completion notification.
+- If one or more tracks already exist, show the duplicate-choice dialog after the check finishes, outside the original picker. For a batch, offer exactly the existing intended choices: add all selected tracks again, or add only the new tracks. Preserve the existing single-track "add again" behavior.
+- If membership lookup fails, do not assume the playlist is empty and silently add duplicates. Report the failure and allow retry/cancel.
+- Reuse the fetched before-snapshot for the existing playlist-history/undo verification rather than fetching the same destination contents a second time. Keep the post-add verification needed for safe history.
+- Local playlists can be checked cheaply from the already-loaded local song list when the user chooses that destination; they do not need network pre-scans either.
+
+Implementation should remove the picker-open LaunchedEffect and the per-row membership/status/sorting UI, then move the check into the selected-destination background action. Add tests for no request on picker-open, exactly one destination lookup on selection, immediate dismissal, failed lookup, single duplicate, mixed batch duplicate/new choices, and correct history snapshots.
+
+### 4. Playlist and album header redesign — exact content hierarchy
+
+The desired header order is:
+
+1. Collection title (playlist or album).
+2. For playlists only, a separate privacy line directly underneath the title: Public, Private, or Unlisted only when verified. Never infer a privacy value from ownership or a failed lookup.
+3. A clean metadata line: Playlist/Album · year · track count · total duration. Do not put the privacy word into this metadata line.
+4. The provider-supplied description, styled as a more substantial, elegant, heavier red/rose-accent text. Preserve the actual provider text; do not invent or rewrite the description.
+5. One identity/action row: playlist creator profile or album lead-artist profile/avatar on the left; Play, Shuffle and other applicable collection controls on the right, separated by a noticeable flexible gap.
+
+The profile/action row belongs **below** the description. Current playlist creator and album artist presentation helpers already exist and should be reused; preserve their ownership/third-party attribution and safe provider-backed identity rules. Do not fabricate profile images, biographies, stats or private history. For an artist page itself, do not add a redundant link to the same artist as a second profile row.
+
+The current source confirms why the user's description feedback remains valid: playlist descriptions are currently 14sp/20sp Medium and use DesktopAccent; album descriptions are 13sp/18sp Normal and muted. DesktopAccent is the existing theme accent, which is white in the dark palette and near-black in the light palette, not a dedicated red. Both playlist and album descriptions therefore need an explicit shared treatment in the new red mode.
+
+Keep the layout responsive. In wide headers the identity row and action cluster should align horizontally with ample separation. In narrow/stacked headers, allow them to wrap or stack without overlap, clipping or pushing the description beneath controls. Preserve current collection search, shuffle, sort, context-menu and artwork-editor handlers.
+
+### 5. Collection ambience — new reference replaces the old curved-arch specification
+
+The reference image shows a restrained, broad, warm orange/terracotta glow spreading from the artwork/title area into the upper collection background. It is soft and diffuse, with a natural radial centre and gentle vertical fade. It does not form a prominent horizontal band or a visible arch/graphic divider. The darker song-list area remains readable; the sidebar, bottom player and unrelated pages are not washed over.
+
+The new implementation should:
+- Use the collection artwork palette as the source of the glow colour, with a tasteful warm fallback when artwork is missing or unsuitable.
+- Be visibly present but subtle, with a broad radial layer plus a soft vertical falloff. Avoid the earlier high-alpha wash and the curved hard-to-tune mask.
+- Fade naturally toward the track-list region, without an abrupt line. Do not tint track rows or the entire app.
+- Remain limited to playlist/album collection headers and retain the existing ambience setting switch.
+- Be checked in dark/light/pitch-black themes and wide/stacked header layouts.
+
+This section **supersedes** the old requirement for a shallow arch, strong wash and an endpoint measured 12dp above the description. Do not continue tuning that old geometry; replace it with the soft reference style in its own isolated cycle.
+
+### 6. Apple Music-inspired red accent mode and currently-playing track row
+
+Current theme inspection:
+- DesktopAccent resolves to DesktopTheme.palette.accent. The current dark palette uses white and the light palette uses a near-black accent. The navigation already has a separate rose/red navAccent, but that is not a unified app accent mode.
+- The playlist row already calls song.isNowPlaying() and slightly strengthens the title text when it is the current track. It does not currently display the requested animated equalizer/playing glyph, and the title is not explicitly set to the new red accent.
+
+Required changes:
+- Add a persisted accent-style choice with two modes: Current (preserve today's appearance and make it the default for existing users) and Apple Music Red.
+- In Apple Music Red mode, use a coherent accessible red/rose accent for the main Play button, collection actions/icons, relevant interactive details and the currently playing track. Keep destructive/error states semantically distinct; do not recolour every surface or status indiscriminately.
+- In playlist rows, show an animated equalizer/playing indicator for the actual currently playing entry and colour its title red. Keep the track's normal number for other rows. Respect Reduce animation: use a static equalizer/playing symbol when motion is reduced.
+- Base active-row state on the real playback engine's current track and playing state, not selection/hover. Handle duplicate occurrences by preferring a stable playlist-entry/queue identity so every duplicate row is not incorrectly highlighted.
+- The collection Play CTA should be the prominent red action in Apple Music Red mode; Shuffle and related icons should use the same token system without losing their semantic hierarchy.
+
+Add focused tests for accent preference migration/default, dark/light contrast, reduced-motion behavior and correct active-row identity.
+
+### 7. Sidebar playlist pinning and folders
+
+#### Existing partial pin support
+
+A playlist pin state/action already exists in the collection overflow: DesktopCollectionPage reads DesktopAppUiHost.pinnedPlaylists and the collection menu can call togglePinnedPlaylist. However, DesktopSidebar is not passed the pinned-playlist collection and the current sidebar still renders account playlists and local playlists as ordinary flat lists. The requested sidebar pinned group/icon/order is therefore **not complete**; reuse the existing pin state where possible and wire it into the sidebar instead of creating a competing pin system.
+
+#### Folder behavior to implement
+
+- Pin individual account/local playlists in the sidebar and display a clear pin icon.
+- Allow creation of named playlist folders, renaming, choosing a folder colour, pinning/unpinning the folder, and expanding/collapsing it in the sidebar.
+- Allow playlists to be moved into/out of folders, ideally by drag/drop and also with a context-menu action for precision.
+- Clicking a folder opens a BitChord folder page showing all member playlists; clicking a member opens that playlist through the existing collection route.
+- Keep pinned folders/playlists visible in a predictable pinned section, with other folders and unfiled playlists below. Do not show duplicate copies of a playlist in multiple sidebar sections.
+- Persist organization metadata locally through DesktopPersistence. Use typed stable identities: account ID + remote playlist ID for YouTube account playlists, and a local-playlist ID for local lists. This prevents collisions and account leakage if two accounts use the same playlist identifier.
+- Persist folder name, colour, pin state, collapsed state and ordering/membership. An unfiled playlist remains visible. If a remote playlist is missing or an account is switched, do not silently delete organization metadata; keep it recoverable and scope remote membership to its owning account.
+- This is local organization only. Do not edit the actual YouTube playlist contents or server ordering when moving a playlist into a folder or pinning it.
+
+The existing DesktopPlaylist model currently contains only local playlist id/title/songs; it does not represent folders. Add a separate versioned organization model rather than overloading remote playlist metadata or rewriting the contents of every playlist.
+
+### 8. Implementation order and CI gates
+
+Keep the mandatory one-issue-per-cycle workflow. The proposed order is:
+
+1. **Playback first-audio latency:** isolate the confirmed VISIONOS blocking-probe divergence and add targeted timing; design the fast-first-audio path with a tested refusal/recovery path. Do not stack visual or playlist work into this cycle.
+2. **Playback continuity:** validate and fix range-boundary and post-1MiB refusal/recovery behavior separately from first-audio latency. Preserve current audio quality.
+3. **Playlist add responsiveness:** eliminate eager scans of all account playlists and move one-target duplicate checks into a background operation after destination selection.
+4. **Collection header hierarchy:** move creator/artist identity below the description, separate privacy from metadata and place actions at the right with responsive spacing.
+5. **Description typography:** shared stronger red/rose description treatment for playlists and albums, preserving provider copy and expansion.
+6. **Reference ambience:** replace the strong curved arch with the subtle diffuse artwork glow described above.
+7. **Accent/playing-state mode:** current vs Apple Music Red, red primary Play control, active-track title and equalizer indicator.
+8. **Sidebar pins:** complete the existing pin state in the left playlist list, including the visual icon and pinned section.
+9. **Playlist folders:** persistent folders, color, pin, collapse, page view, move/order and account-safe identity.
+
+For every cycle: inspect the exact current code and focused tests; make one coherent change; run targeted tests; commit once; wait for that exact application's full Windows Portable ZIP workflow; inspect actual failed logs if needed; after a green exact-head run record the artifact and proceed. Do not push application code during an active workflow. A cancellation is not a code failure. A green package is not manual acceptance. Preserve Windows Portable ZIP as the only delivery target.
+
+### 9. Live state at the time these requirements were documented
+
+- Fork: mYagoSec/BitChord-Desktop-Revived-Fork, branch test/integrated-windows-build. Upstream Bntagaaa/BitChord-Desktop-Revived remains read-only and untouched.
+- Latest application-code commit remains 2bb500c675fe8a891c895797bf4932f2ec6f5789. No application code was changed during this requirements/source audit.
+- PR #11 remains open, draft, unmerged, base custom, head test/integrated-windows-build. Do not merge or retarget without explicit user approval.
+- Latest full Windows Portable ZIP validation remains #265 attempt 2, green for application commit 2bb500c675fe8a891c895797bf4932f2ec6f5789. Artifact 17272466522 is recorded above. No newer application run exists for this new request.
+- The #265 curved ambience is now superseded by the uploaded soft-glow reference. The next visual ambience work must implement the new reference, not ask the user to accept the obsolete arch.
+- Keep this handoff updated after each implementation, CI and manual-acceptance milestone. This new requirements/source-audit section is documentation only and should use [skip ci].
+
