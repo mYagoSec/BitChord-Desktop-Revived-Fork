@@ -2739,3 +2739,45 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - Application correction commit: `b9fd57250775eacd5751e47cdb0fe532ad9b2c91` (`style(collection): move primary actions beside creator and strengthen description`). Exact-head Windows Portable ZIP [#303](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50540467119), run ID `50540467119`, is currently `in_progress`; the job has completed checkout/setup and `Windows desktop tests` is running. No ZIP artifact exists yet.
 - PR #11 remains open/draft/unmerged with base `custom`; keep the work on `test/integrated-windows-build`. Do not modify `custom`, merge PR #11, or touch upstream.
 - After #303 passes, ask the user to verify the absent privacy line, the new identity-adjacent Play/Shuffle/Download row, secondary controls, and bold rose description in both wide and stacked layouts. Then start the separate ambience redesign cycle.
+
+ 
+## 39. Collection visual correction and playlist organization — newly approved scope (2026-12-19)
+
+### Source-of-truth visual reference
+- Reopen the actual screenshot preserved in ChatGPT Library as `image.webp` (1600×1200; the dark “Glossy” concept showing TWICE — *With YOU-th*) before changing ambience/layout. Do not work from the old prose-only interpretation. The screenshot is the primary visual reference.
+- In the reference, the release category/type, title, metadata and description form one compact upper information block. The description sits directly under the title/metadata, high in the header; artist identity and the primary Play/Shuffle controls follow beneath it.
+- The background is a wide, diffuse warm orange/terracotta wash running horizontally behind the artwork and information. It is not a blurred duplicate of the cover, not a pair of radial spotlights, and not a curved arch.
+- **Critical vertical boundary:** ambience belongs to the upper collection header only. It must fade away at the header's lower boundary / just before the track list begins. Do not extend the overlay 112 dp below the header or carry a visible warm wash far down the track list. A broad horizontal field with a short, soft lower fade is wanted; the first track rows should return to the normal dark page background.
+- Keep artwork sharp. Blend the warm colour into the background behind the square artwork/title/description, with a smooth falloff rather than an obvious circular halo or hard rectangular cutoff.
+
+### Description and header hierarchy
+- Move the playlist/album description higher and keep it close to the title and metadata, rather than allowing a vertical `SpaceBetween` arrangement to push it toward the bottom of the artwork-height column.
+- Keep the description typography substantial and heavy (at least the current 16 sp / 24 sp Bold, subject to legibility checks) and use a clearly present, saturated red/rose treatment in this fork. It must remain readable over the warm ambience. Preserve the provider's description text and read-more/read-less behaviour.
+- Keep the creator / lead-artist identity and primary Play, Shuffle and Download actions together immediately after the description. The old privacy/visibility line remains removed. Keep secondary actions separate.
+
+### Playlist sidebar organization and context actions
+- Reuse the existing typed `DesktopPlaylistPin` identities and persistence. Remote pins remain keyed by account ID + browse ID; local pins remain keyed by local playlist ID. Do not introduce a second pin store or leak pins between accounts.
+- Stop showing a pin action/icon on every unpinned playlist row. Right-clicking a playlist opens its normal playlist options/context menu; add the appropriate Pin/Unpin playlist action there. Show a persistent pin marker only on playlists that are actually pinned.
+- The pinned group should behave as the user's Favorites/“Fixadas” collection. Its order must be manually adjustable by dragging. The rest of the playlist list should also support drag organization, without affecting YouTube's actual playlist contents or server track order.
+- Preserve missing remote organization records for later recovery. Filters (All / Created by me / Subscribed) must not silently discard saved organization metadata.
+
+### Add-to-playlist destination picker
+- In the desktop `DesktopPlaylistDialog`, show a dedicated **“Fixadas”** section above the ordinary destinations only when at least one eligible pinned playlist exists for the active account / local library.
+- When there are no pinned playlists, omit the section and heading entirely. Do not show empty placeholders.
+- A pinned destination appears once in the Fixadas section, not again in the regular account/local list. Search must continue to find destinations across the grouped list.
+- When persistent folders are implemented, show folder groups in this same picker as well, but only when folders exist and contain eligible destinations. Keep the folder and playlist identity/account rules intact.
+
+### Persistent playlist folders (previously requested; scope retained)
+- Allow creating named folders, renaming them, choosing a folder colour, pinning/unpinning folders, and expanding/collapsing them in the sidebar.
+- Allow moving playlists into/out of folders by drag/drop and by a context-menu action. Clicking a folder opens a BitChord folder page; clicking a member opens that playlist via the existing collection route.
+- Keep pinned folders/playlists in a predictable pinned section, with other folders and unfiled playlists below. Do not duplicate a playlist across sections.
+- Persist folder name, colour, pin state, collapsed state, manual order and membership locally. Use stable account-safe remote identity (account ID + playlist ID) and local-playlist identity. Retain missing remote memberships/folders instead of deleting them when an item disappears or the account switches.
+- Folder membership/order/pinning are local organization only; never modify YouTube playlist contents or the server-side order of its tracks. Use a separate versioned organization model rather than overloading `DesktopPlaylist` or rewriting remote playlist metadata.
+
+### Safe implementation order
+1. Finish the already-running Windows Portable ZIP #303 for application commit `b9fd57250775eacd5751e47cdb0fe532ad9b2c91`. Do not push application code while that run is active.
+2. After #303 is green and its ZIP is recorded, make one focused header cycle: compact description placement/strong red plus a redesigned header-only ambience with no lower spill. Validate with exact-head Windows CI.
+3. Make a separate sidebar cycle for right-click Pin/Unpin and drag-reordering pinned Favorites and ordinary playlists. Hide the unpinned-row pin affordance; show a marker only on true pinned items.
+4. Implement persistent folders in their own focused model/UI cycle: create/edit/colour/pin/collapse, folder page, context-menu/drag membership and stable account-safe recovery.
+5. Integrate pinned destinations and then folders into the Add to playlist picker, with the conditional “Fixadas” heading and no duplicate rows.
+6. After every coherent application commit, run the exact-head full Windows Portable ZIP workflow before stacking the next app change. Docs-only handoff updates may use `[skip ci]`. Keep PR #11 open/draft/unmerged and never modify `custom` or upstream.
