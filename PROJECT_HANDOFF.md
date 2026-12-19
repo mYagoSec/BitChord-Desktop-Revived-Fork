@@ -2471,7 +2471,7 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 ### Next implementation order
 1. Complete and inspect exact-head Windows Portable ZIP #292 for the single compile correction in section 29.
 2. Correct the remote-vs-local advancement policy in one isolated app commit and validate with its own exact-head Windows Portable ZIP.
-3. In a separate visual cycle, in Apple Music Red mode tint only the actively current collection-row title with `#FA243C` and add a restrained three-bar equalizer marker. Animate only for an exact matching row with the corrected live advancement predicate. With Reduce animation on, or while paused/loading/buffering/not advancing, show a fixed static marker. Current accent mode keeps the original row appearance.
+3. In a separate visual cycle, only for playlist rows and only in Apple Music Red mode, tint the exact currently active entry's title `#FA243C` and replace its track number in the left number column with a restrained three-bar equalizer marker. All other rows keep their normal number; Current accent mode preserves today's appearance. Animate only for an exact matching row with the corrected live advancement predicate. With Reduce animation on, or while paused/loading/buffering/not advancing, show a fixed static marker.
 4. Keep broader relevant collection action/icon red coverage separate. Sidebar pins/folders follow after the current-track visual pass.
 - PR #11 remains open/draft/unmerged, base `custom`, development branch `test/integrated-windows-build`. Do not alter `custom`, merge the PR or touch upstream.
 
