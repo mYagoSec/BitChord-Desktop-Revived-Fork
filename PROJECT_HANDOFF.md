@@ -1931,3 +1931,39 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 - The #265 curved ambience is now superseded by the uploaded soft-glow reference. The next visual ambience work must implement the new reference, not ask the user to accept the obsolete arch.
 - Keep this handoff updated after each implementation, CI and manual-acceptance milestone. This new requirements/source-audit section is documentation only and should use [skip ci].
 
+
+
+---
+
+## 10. VISIONOS fast-start implementation — CI rerun pending (2026-12-19)
+
+### Application change delivered
+- Application commit: `c84f366ecd8115445f6808b6459530fe99035d7f`, message `fix(playback): restore VISIONOS fast start with recovery coverage`.
+- Repository/branch: `mYagoSec/BitChord-Desktop-Revived-Fork`, `test/integrated-windows-build`.
+- `StreamResolver.innerTubeXStream` now returns a VISIONOS-minted stream immediately instead of awaiting the extra 1 MiB-offset preflight request. The decision is isolated in `shouldPreflightProbe(clientName)`; IOS and all other InnerTubeX clients retain their existing blocking probe.
+- `DesktopRangeStream` now accepts an injectable refusal callback, defaulting to `StreamResolver.onPlaybackRefused`. Production behavior remains connected to the existing resolver invalidation/exclusion path; the injection exists to verify the refusal signal deterministically.
+- New shared test: VISIONOS bypasses the preflight while IOS retains it.
+- New desktop range test: a 403 at the next-megabyte offset is reported to the refusal callback and retained as an IOException, rather than becoming an ordinary EOF.
+- Files changed in the application commit: `StreamResolver.kt`, `StreamResolverProbeTest.kt`, `DesktopRangeStream.kt`, `DesktopRangeStreamTest.kt`.
+- No UI, collection, playlist or audio-quality changes were mixed into this cycle.
+
+### Windows Portable ZIP #269
+- Exact workflow: [Windows Portable ZIP #269](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50421311777), application SHA `c84f366ecd8115445f6808b6459530fe99035d7f`.
+- Attempt 1 completed with **failure** in `Windows desktop tests`: 1,114 tests completed, 1 failed, 6 skipped. The single failing test was the pre-existing `DesktopRangeStreamTest > prefetch starts the next audio range before the current window is consumed`, assertion at `DesktopRangeStreamTest.kt:311` that the prefetched response is reused without a duplicate request. The newly added VISIONOS policy and 403 propagation tests were not reported as failing.
+- All environment setup steps passed. Portable build, Automix packaging verification, ZIP packaging, in-place updater validation and artifact upload were skipped because the desktop test task failed.
+- Attempt 2 of the **same workflow and same application SHA** was started via rerun of the failed job; at the time of this checkpoint, attempt 2 is still `in_progress` at `Windows desktop tests`. No source edits were made between attempts. The earlier #266–#268 runs belong to intermediate amended commits and were cancelled as the branch head was consolidated; they are not code failures.
+- Do not label the first failure as environmental or flaky until attempt 2 completes. If the same prefetch assertion fails again, inspect/fix the prefetch reuse behavior or make the test synchronize on response completion rather than weakening the assertion.
+- No #269 artifact exists yet. Do not distribute or install a ZIP from this run until the exact-head workflow succeeds.
+
+### Recovery audit and next playback task
+- The late-refusal chain is present in source: `DesktopRangeStream` retains an HTTP failure; `DesktopAudioDecoder.pump` rethrows the stored range failure instead of converting it to EOF; `DesktopDecodeAhead` marks the worker `FAILED`; `DesktopPlaybackEngine` enters `requestDecoderRecovery` and prepares decoded PCM from the replacement before swapping.
+- Normal YouTube streams are tagged `sourceId = "youtube"` by `DesktopStreamClient.resolve`, so the recovery path calls `resolveForPlayback` again. For a VISIONOS-minted Googlevideo URL, `StreamResolver.onPlaybackRefused` clears the recent URL and `InnerTubeXResolver.onRefused` excludes the refused client profile for that video. This should allow the re-resolution to select a different client.
+- Current automated coverage proves the VISIONOS preflight policy and the range-reader refusal callback/IOException separately. It does **not yet prove the complete decoder → engine → alternate stream recovery path** or the duration of any audible gap.
+- Next application cycle after #269 is green: add a deterministic Windows desktop integration test that serves valid audio through the first 1 MiB, returns 403 for the next range, verifies a second resolution to an alternate source, preserves the heard playhead, and observes resumed PCM without a prolonged output gap. Also correct stale KDoc that still says every minted stream is probed; VISIONOS is now the deliberate exception.
+- Keep cold first play vs warm next-track measurements as a separate diagnostic task. The VISIONOS fast path addresses one confirmed extra request; it does not prove that EJS/PoToken cold initialization or FFmpeg probing no longer contributes to the user's reported 10–20 second delay.
+
+### Live repository and PR state
+- PR #11 remains open, draft, unmerged, base `custom`, head `test/integrated-windows-build`. Do not merge, retarget or modify `custom` without explicit approval.
+- Upstream `Bntagaaa/BitChord-Desktop-Revived` remains read-only and untouched.
+- This checkpoint is documentation-only; no new application commit was created while the exact-head Windows job was running.
+
