@@ -32,6 +32,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.LinkedHashMap
@@ -73,8 +75,10 @@ object InnerTubeXResolver {
     private var prefs: ConfigStore? = null
     private var poTokens: TokenProvider? = null
     private var playerDir: File? = null
+    private val warmupLock = Any()
     private var warmup: Job? = null
-    private val warmed = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val warmupPolicy = InnerTubeXWarmupPolicy()
+    private val playerCacheMutex = Mutex()
     private val playerCacheConfigured = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /**
@@ -89,27 +93,49 @@ object InnerTubeXResolver {
         playerDir = File(filesDir, "innertubex_players").apply { mkdirs() }
     }
 
-    private suspend fun ensureWarmed() {
-        if (playerCacheConfigured.compareAndSet(false, true)) {
-            cipherService.setPreprocessedPlayerCache(::readPlayer, ::writePlayer)
+    private suspend fun configurePlayerCache() {
+        if (playerCacheConfigured.get()) return
+        playerCacheMutex.withLock {
+            if (!playerCacheConfigured.get()) {
+                cipherService.setPreprocessedPlayerCache(::readPlayer, ::writePlayer)
+                playerCacheConfigured.set(true)
+            }
         }
-        if (warmed.compareAndSet(false, true)) {
-            warm(0)
+    }
+
+    private suspend fun ensureWarmed() {
+        // The first extraction and the startup task must install the persistent cache only once.
+        configurePlayerCache()
+        synchronized(warmupLock) {
+            if (warmupPolicy.ensureImmediate()) {
+                TrackLog.d(TAG, "Promoting InnerTubeX warm-up to immediate for first extraction")
+                scheduleWarmLocked(0)
+            }
         }
     }
 
     /**
-     * Pays the cold costs before a track needs them: the player config, the EJS
-     * solver (8.7s in QuickJS when zemer-cipher lacks the player's hash), and the
-     * BotGuard WebView behind WEB_REMIX's PoToken. Measured cold, those put an
-     * age-restricted track 15-20s from first audio when paid on the play path.
+     * Called by desktop after the window is interactive and account restoration is complete.
+     * Config, cipher/EJS and BotGuard preparation runs asynchronously outside the UI startup path.
      */
-    private fun warm(delayMs: Long) {
+    fun scheduleWarmupAfterStartup() {
+        synchronized(warmupLock) {
+            if (warmupPolicy.scheduleAfterStartup()) {
+                TrackLog.d(TAG, "Scheduling InnerTubeX warm-up in ${WARM_DELAY_MS}ms after desktop startup")
+                scheduleWarmLocked(WARM_DELAY_MS)
+            }
+        }
+    }
+
+    /** Must be called with [warmupLock] held. */
+    private fun scheduleWarmLocked(delayMs: Long) {
         warmup?.cancel()
         warmup = scope.launch {
             delay(delayMs)
+            synchronized(warmupLock) { warmupPolicy.markStarted() }
             val start = MonotonicClock.nowMs()
             runCatching {
+                configurePlayerCache()
                 innerTube.cookie = Innertube.cookie
                 innerTube.visitorData = Innertube.ensureVisitorData()
                 innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
@@ -368,7 +394,9 @@ object InnerTubeXResolver {
         VisionOsClient.clearCache()
         // A new cookie or visitor means a new player config and PoToken binding,
         // but only re-warm eagerly if fallback extraction was already initialized.
-        if (prefs != null && warmed.get()) warm(0)
+        if (prefs != null) synchronized(warmupLock) {
+            if (warmupPolicy.restartAfterSessionChange()) scheduleWarmLocked(0)
+        }
     }
 
     private fun excludedFor(videoId: String): Set<String> = streamRegistry.excludedFor(videoId)
@@ -376,7 +404,7 @@ object InnerTubeXResolver {
     private const val PLAYER_CONFIG_URL =
         "https://raw.githubusercontent.com/ZemerTeam/zemer-cipher/master/library/src/main/assets/player_configs.json"
     private const val LOW_KBPS = 64
-    /** Off the cold-start path; the first tap on a track is rarely sooner. */
+    /** Delay after desktop becomes interactive; first playback promotes it to immediate. */
     private const val WARM_DELAY_MS = 2_000L
     private const val KEPT_PLAYERS = 3
 }

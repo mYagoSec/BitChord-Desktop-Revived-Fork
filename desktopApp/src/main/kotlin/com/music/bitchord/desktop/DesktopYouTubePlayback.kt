@@ -18,6 +18,8 @@ internal object DesktopYouTubePlayback {
                 available = { DesktopPoTokenWebView.available },
             ).asTokenProvider(),
         )
+        // Startup is interactive at this point; warm EJS and PoToken in the background.
+        InnerTubeXResolver.scheduleWarmupAfterStartup()
     }
 
     fun configure() = configured
