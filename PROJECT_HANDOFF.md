@@ -2391,3 +2391,25 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - Docs-only handoff update follows the tested application commit; application source for the ambience cycle is unchanged after the exact-head CI run.
 - PR #11 remains open/draft/unmerged; base `custom`; development branch `test/integrated-windows-build`. Do not alter `custom` or upstream.
 - Apple Music Red is the next planned area. Before editing it, inspect and isolate one small vertical slice; keep the persistent mode, primary button color, current-playing row state and equalizer/reduced-motion behavior separable. Do not claim the whole mode complete until every slice has its own green exact-head Windows Portable ZIP cycle and manual behavior is checked.
+
+
+## 26. Apple Music Red — primary Play button and persisted mode — Windows CI #289 passed (2026-12-19)
+
+### Application change
+- Application commit: `a36b45eccc9ea8bd0c6f7f92d2887fd54363e1d3`, `feat(appearance): add Apple Music Red Play button mode`.
+- Added the independent `DesktopAccentMode` preference with `CURRENT` as the safe default and `APPLE_MUSIC_RED` as the opt-in choice. The selected value is stored as `desktop_accent_mode`; missing or unrecognized values resolve to `CURRENT`.
+- Added a two-choice control in Appearance settings. It explicitly describes that this affects the main Play action only.
+- Scoped the selected colours exclusively to `DesktopPlayPill`, used by album, playlist and artist pages. Apple Music Red is `#FA243C` with white icon and label. Current mode preserves the existing light or dark theme colours.
+- The global `DesktopTheme.palette`, other uses of `DesktopAccent`, circular secondary actions, track-row styling and the equalizer/current-track indication were not changed.
+- Added four focused tests for missing/unknown values, known stored enum names and colour resolution in both dark and light palettes.
+
+### Validation — exact-head Windows Portable ZIP #289 passed
+- Workflow: [Windows Portable ZIP #289](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50509125072), run ID `50509125072`; exact tested application SHA `a36b45eccc9ea8bd0c6f7f92d2887fd54363e1d3`.
+- All job steps passed: Windows desktop tests, portable application build, Automix native runtime/on-demand model packaging verification, ZIP packaging, real portable in-place update-helper exercise and artifact upload.
+- Logs confirm `BUILD SUCCESSFUL`, no Kotlin compiler error, and passing checks for same-path replacement, launcher-parent exit, transient Win32 file-lock retry, nested Gradle archive-root detection, ambiguous executable-root rejection, rollback after simulated swap failure, ZIP traversal rejection and installation of the actual produced portable ZIP.
+- Artifact: `BitChord-Custom-Portable-dev-test`; ID `17319035701`; size `279,926,109` bytes; SHA-256 `68ce7a1b8f15fb7c64e7909cd2245aee756b9e3536a67b6d245b4091ebfaa6b6`; expires `2026-12-26T16:21:35Z`. [Download from Actions artifacts](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50509125072/artifacts/17319035701).
+- The artifact is the Windows portable ZIP, not an installer. CI confirms compilation, automated tests, packaging and updater behavior; manually opening the app and switching the new preference remains a user-side visual/functional check.
+
+### Branch and next scope
+- PR #11 remains open/draft/unmerged; base `custom`; development branch `test/integrated-windows-build`. Do not alter `custom` or upstream.
+- The next separate feature slice is accurate now-playing row identity. Do not equate title/artist equality with a unique playlist entry or use selection state as proof that audio is playing. Inspect how playlist `setVideoId` and queue `queueEntryId` flow into the active playback snapshot before designing the matching policy. Keep the later equalizer animation and Reduce animation behavior in a separate follow-up cycle.
