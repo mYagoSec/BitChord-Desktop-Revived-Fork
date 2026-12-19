@@ -2527,12 +2527,43 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - Added only the two missing imports, `kotlinx.coroutines.flow.map` and `kotlinx.coroutines.flow.distinctUntilChanged`, to `DesktopPlaybackService.kt`. No executable code, flow behavior, helper, tests or other source files changed.
 - The exact CI #293 compiler log had no additional Kotlin diagnostics.
 
-### Validation — exact-head Windows Portable ZIP #294 queued
+### Validation — exact-head Windows Portable ZIP #294 passed
 - Workflow: [Windows Portable ZIP #294](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50525694641), run ID `50525694641`; exact tested application SHA `b710d7dd0d45548a5874d56a3110e978ce478f38`.
-- No green validation or artifact is claimed yet. Wait for this exact SHA's Windows tests, desktop build, Automix, ZIP packaging and actual updater verification.
-- Do not push application code while #294 is queued or running. If it reports another first-failure diagnostic, inspect and correct only that issue before progressing.
+- All workflow stages passed: Windows desktop tests, portable application build, Automix native runtime/on-demand model verification, ZIP packaging, real portable in-place updater checks and artifact upload. The Windows test step passed; the desktop build logged `BUILD SUCCESSFUL in 9m 41s`, followed by `BUILD SUCCESSFUL in 43s` for the distributable task. The Automix JNI DLL loaded successfully on the Windows runner.
+- The generated portable ZIP was 279,947,239 bytes. Updater checks passed for same-directory replacement, waiting for the jpackage launcher parent to exit, transient Win32 file-lock retry, nested archive-root detection, ambiguous-root rejection, rollback after simulated folder-swap failure, ZIP traversal rejection and installation/verification of the actual generated portable ZIP.
+- Artifact: `BitChord-Custom-Portable-dev-test`; ID `17325695818`; artifact wrapper size 279,947,437 bytes; SHA-256 `eee1bb2cd59d21a60e29e43e264a191f8877bb6c73331566275f08c3e54cfa96`; expires `2026-12-26T18:59:14Z`. [Download from Actions artifacts](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50525694641/artifacts/17325695818).
+- The local-to-remote-to-local clock ownership and pause/loading/underrun mapping passed their focused Windows tests. A real listening/session-switch check on the user's Windows machine remains manual acceptance; this CI result is not a claim of measured audible playback continuity.
 
 ### Next visual slice after the local clock bridge passes
 - Playlist rows only and Apple Music Red mode only: tint the exact current entry title `#FA243C` and replace its left-side track number with a small three-bar equalizer marker. All other rows keep their number; Current accent mode preserves the current appearance.
 - Animate only while the exact current playlist entry is actively advancing. Paused/loading/awaiting-audio and Reduce animation states render a static marker and create no animation transition.
 - Broader collection action/icon red coverage and sidebar playlist pins/folders are separate later cycles.
+
+
+## 32. Apple Music Red playlist now-playing equalizer — Windows Portable ZIP #295 queued (2026-12-19)
+
+### Application change
+- Application commit: `3fe225a7b5fab21cc2d2791075c2afec6a86990a`, `feat(playlist): add Apple Music Red now-playing equalizer`.
+- Reuses one shared `DESKTOP_APPLE_MUSIC_RED` token for the primary Play pill and the active playlist row.
+- In Apple Music Red mode, only the exact currently reported playlist entry gets a red `#FA243C` title. Its left-side track number is replaced by a small three-bar equalizer; every other playlist row retains its number. Album rows and other collection types retain their existing presentation.
+- Current accent mode preserves the existing row-title colors and numbers. The indicator and title tint do not depend on row selection or hover.
+- The row observes the stable `PlaybackPosition.advancing` clock only when it is the exact current playlist entry and Apple Music Red is selected. The local/remote clock bridge from #293/#294 now supplies this stable clock.
+- The equalizer uses three restrained animated bars only while the current entry is actively advancing and Reduce animation is off. Paused, loading, buffering/awaiting-audio, non-advancing and reduced-motion states draw fixed static bars; the static branch does not instantiate an infinite transition.
+- Accent and Reduce animation preferences are collected once at the app root and provided to rows through composition locals. The root never reads the changing playhead, and ordinary rows do not subscribe to the mutable advancing state.
+- Added four focused presentation-policy tests for red-mode current row styling, playlist-only/exact-row visibility, Current-mode preservation, and static behavior for paused/buffering/reduced-motion states.
+
+### Static preflight
+- Exactly four files changed: `DesktopApp.kt`, `DesktopAccentMode.kt`, new `DesktopPlaylistNowPlayingIndicator.kt` and new `DesktopPlaylistNowPlayingIndicatorTest.kt`.
+- Source checks confirm the row-number fallback remains intact, title color comes from the pure presentation policy, the root does not read playhead state, and only the exact current red-mode playlist row reads `isActivelyAdvancing`.
+- The animated composable alone owns `rememberInfiniteTransition`; the static composable has no animation state. The pure presentation helper was inspected in the exact commit.
+- The commit was created against branch head `54701c5d0e7d3ed16b42a9ff71d0589e52397ddf`, after #294 passed, and pushed with an exact expected-head ref update.
+
+### Validation — exact-head Windows Portable ZIP #295 queued
+- Workflow: [Windows Portable ZIP #295](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50527065542), run ID `50527065542`; exact tested application SHA `3fe225a7b5fab21cc2d2791075c2afec6a86990a`.
+- No CI pass or artifact is claimed yet. Wait for the exact-head Windows desktop tests, portable build, Automix verification, ZIP packaging, real in-place updater exercise and artifact upload.
+- Do not push application code while #295 is queued or running. If it fails, inspect the first actual compiler/test diagnostic and make only the smallest correction.
+
+### Next separate scope after #295 passes
+- Broader Apple Music Red collection action/icon coverage: review only semantically relevant collection controls such as Shuffle and applicable interactive details, retaining their hierarchy and keeping destructive/error states semantically distinct. Do not recolour every icon or surface.
+- Then complete the existing sidebar playlist pin support with stable account-scoped identities before adding persistent playlist folders; do not create a competing pin system.
+- PR #11 remains open/draft/unmerged, base `custom`, development branch `test/integrated-windows-build`. Do not alter `custom`, merge the PR or touch upstream.
