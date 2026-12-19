@@ -2413,3 +2413,27 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 ### Branch and next scope
 - PR #11 remains open/draft/unmerged; base `custom`; development branch `test/integrated-windows-build`. Do not alter `custom` or upstream.
 - The next separate feature slice is accurate now-playing row identity. Do not equate title/artist equality with a unique playlist entry or use selection state as proof that audio is playing. Inspect how playlist `setVideoId` and queue `queueEntryId` flow into the active playback snapshot before designing the matching policy. Keep the later equalizer animation and Reduce animation behavior in a separate follow-up cycle.
+
+
+## 27. Playlist now-playing entry identity — Windows CI #290 pending (2026-12-19)
+
+### Application change
+- Application commit: `f951374c8ae4b5bf601d09cc770c5f63b2d3e165`, `fix(playlist): preserve exact now-playing entry identity`.
+- `playSongs` now maps the clicked original index through placeholder filtering rather than searching the selected `videoId`. This matters when a playlist contains the same video more than once: choosing the second copy must start at that exact occurrence.
+- Playlist rows now prefer the stable `setVideoId` when comparing a row to the live playback song. When duplicate rows with the same `videoId` are visible but the active playback snapshot has no exact playlist-entry ID, the row policy deliberately declines to guess instead of highlighting every copy.
+- Album and other non-playlist collection rows retain their existing title/artist matching.
+- Media rendition changes and the next-track prefetch now preserve `setVideoId` together with queue identity, so the active playlist occurrence survives video/audio conversions.
+- Focused tests cover exact duplicate selection across filtered placeholders, empty/unplayable input, duplicate-entry discrimination, ambiguous legacy state, non-duplicate fallback and queue identity across media-version replacement.
+- This slice does not add the equalizer animation or change the title accent. It also does not yet gate active-row state on the playback `isPlaying` flag; that is reserved for the next playing-state/indicator slice.
+
+### Validation — exact-head Windows Portable ZIP #290 pending
+- Workflow: [Windows Portable ZIP #290](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50520896451), run ID `50520896451`; it is testing the exact application SHA `f951374c8ae4b5bf601d09cc770c5f63b2d3e165`.
+- Latest inspected state: job is in progress in `Windows desktop tests`; setup, checkout, JDK 21, Gradle cache, local.properties and version validation have passed. Portable build, Automix packaging verification, ZIP packaging, updater tests and artifact upload are pending.
+- The job-log endpoint currently returns BlobNotFound while the step is active. No artifact is available yet; do not treat this run as passed.
+- Do not push application code until this exact-head run is completed and its artifact inspected. If it fails, stop, inspect the first actual failing test/compile diagnostic and prepare the smallest correction.
+
+### Next slice after #290 is green
+- Add the live playing-state input to playlist-row presentation using the real `playback.song` and `playback.isPlaying`, not `selectedSong`, row selection or hover.
+- Then in its own cycle add the title's Apple Music Red accent and a restrained equalizer indicator. The indicator must be static when Reduce animation is enabled, and must not animate while playback is paused/loading/not actually advancing.
+- Keep broader red accent coverage for relevant collection actions/icons as another scoped pass; never recolour destructive/error states or unrelated surfaces.
+- PR #11 remains open/draft/unmerged, base `custom`, head branch `test/integrated-windows-build`. Do not alter `custom`, merge the PR or touch upstream.
