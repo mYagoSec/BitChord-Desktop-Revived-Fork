@@ -2132,7 +2132,7 @@ For every cycle: inspect the exact current code and focused tests; make one cohe
 
 ### Windows CI #277
 - Workflow: [Windows Portable ZIP #277](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50452304789), exact application SHA `0ddd7ea0454793469c964dfd53b8b0b4d18e58c8`.
-- Setup, checkout, JDK 21, Gradle cache, properties and version validation passed. The Windows desktop test step completed **successfully in 10m 24s** on exact SHA `0ddd7ea`; portable app build is now running, followed by Automix verification, ZIP packaging, real updater validation and artifact upload.
+- Setup, checkout, JDK 21, Gradle cache, properties and version validation passed. Windows desktop tests completed successfully in **10m 24s**, portable app build in **1m 5s**, Automix runtime/model verification and ZIP packaging also passed. The real in-place updater validation is now running; artifact upload remains pending.
 - Do not push another application code commit until #277 completes its exact-head Windows Portable ZIP validation.
 
 ### Next startup optimization after #277
