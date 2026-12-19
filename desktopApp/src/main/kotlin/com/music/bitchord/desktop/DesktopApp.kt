@@ -3150,6 +3150,9 @@ internal fun BitChordDesktopApp(
     // The shared player reads the playhead off this one object, and only where it
     // draws it — see PlaybackPosition — so a tick never recomposes the player.
     val playerPosition = playbackService.position
+    // Preferences change infrequently; the live playhead remains isolated in PlaybackPosition.
+    val desktopAccentMode by DesktopAppearanceSettings.accentMode.collectAsState()
+    val desktopReduceAnimation by DesktopAppearanceSettings.reduceAnimation.collectAsState()
 
     LaunchedEffect(phoneRemote.active, phoneRemote.track?.videoId, phoneRemote.queue, phoneRemote.queueIndex) {
         if (!phoneRemote.active) return@LaunchedEffect
@@ -5416,6 +5419,8 @@ internal fun BitChordDesktopApp(
                 isBuffering = playbackBuffering,
                 position = playerPosition,
             ),
+            LocalDesktopAccentMode provides desktopAccentMode,
+            LocalDesktopReduceAnimation provides desktopReduceAnimation,
             LocalDesktopAmbientArtworkUrl provides selectedSong?.thumbnailUrl,
             LocalDesktopCompactHeadings provides true,
             LocalDesktopShortcutTextFocus provides { shortcutEditorFocused = it },
@@ -13533,6 +13538,19 @@ private fun DesktopCollectionSongRow(
         } else {
             song.isNowPlaying(nowPlayingState.song)
         }
+        val accentMode = LocalDesktopAccentMode.current
+        val rowVisual = desktopPlaylistNowPlayingVisual(
+            isPlaylist = collectionType == BrowseType.PLAYLIST,
+            isCurrentEntry = nowPlaying,
+            accentMode = accentMode,
+            reduceAnimation = LocalDesktopReduceAnimation.current,
+            // Only the exact current red-mode playlist entry observes the mutable sink clock.
+            isActivelyAdvancing = collectionType == BrowseType.PLAYLIST &&
+                nowPlaying && accentMode == DesktopAccentMode.APPLE_MUSIC_RED &&
+                nowPlayingState.isActivelyAdvancing,
+            currentTitleColor = DesktopForeground,
+            inactiveTitleColor = DesktopForeground.copy(alpha = 0.75f),
+        )
         if (!reorderable && onToggleSelection != null) {
             IconButton(
                 onClick = onToggleSelection,
@@ -13563,13 +13581,20 @@ private fun DesktopCollectionSongRow(
             }
             Spacer(Modifier.width(if (collectionType == BrowseType.PLAYLIST) 8.dp else 6.dp))
         }
-        Text(
-            number.toString(),
-            Modifier.width(28.dp),
-            color = DesktopSecondary,
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.labelSmall,
-        )
+        if (rowVisual.showEqualizer) {
+            DesktopPlaylistNowPlayingEqualizer(
+                color = rowVisual.indicatorColor,
+                animated = rowVisual.animateIndicator,
+            )
+        } else {
+            Text(
+                number.toString(),
+                Modifier.width(28.dp),
+                color = DesktopSecondary,
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.labelSmall,
+            )
+        }
         Spacer(Modifier.width(if (reorderable) 6.dp else 12.dp))
         // No sleeve on an album's rows.
         if (collectionType != BrowseType.ALBUM) {
@@ -13588,7 +13613,7 @@ private fun DesktopCollectionSongRow(
         ) {
             Text(
                 song.title,
-                color = if (nowPlaying) DesktopForeground else DesktopForeground.copy(alpha = 0.75f),
+                color = rowVisual.titleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 fontWeight = FontWeight.Medium,
@@ -13705,6 +13730,8 @@ private fun DesktopCollectionSongRow(
 
 /** The track playing, for rows that want to say so. */
 private val LocalNowPlaying = compositionLocalOf { DesktopNowPlayingState() }
+private val LocalDesktopAccentMode = compositionLocalOf { DesktopAccentMode.CURRENT }
+private val LocalDesktopReduceAnimation = compositionLocalOf { false }
 
 /** Whether this row is the track currently reported by the playback engine. */
 private fun Song.isNowPlaying(currentSong: Song?): Boolean = isSameTrackAs(currentSong)

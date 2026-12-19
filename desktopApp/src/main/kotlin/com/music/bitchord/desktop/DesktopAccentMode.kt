@@ -2,6 +2,9 @@ package com.music.bitchord.desktop
 
 import androidx.compose.ui.graphics.Color
 
+/** Shared red token for the primary Play control and Apple Music Red collection highlights. */
+internal val DESKTOP_APPLE_MUSIC_RED = Color(0xFFFA243C)
+
 /** Accent choice for the primary Play control; the app-wide theme palette remains independent. */
 internal enum class DesktopAccentMode(val label: String) {
     CURRENT("Current"),
@@ -26,7 +29,7 @@ internal fun desktopPlayPillColors(
 ): DesktopPlayPillColors = when (mode) {
     DesktopAccentMode.CURRENT -> DesktopPlayPillColors(currentBackground, currentContent)
     DesktopAccentMode.APPLE_MUSIC_RED -> DesktopPlayPillColors(
-        background = Color(0xFFFA243C),
+        background = DESKTOP_APPLE_MUSIC_RED,
         content = Color.White,
     )
 }
