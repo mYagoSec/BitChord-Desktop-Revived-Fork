@@ -3374,7 +3374,6 @@ internal fun BitChordDesktopApp(
         openedArtist = target
         artistState = UiState.Loading
         artistReloads++
-        DesktopImageLoader.trimMemory()
     }
 
     /** Opens a public YouTube channel page from a playlist's verified creator identity. */
@@ -3396,7 +3395,6 @@ internal fun BitChordDesktopApp(
         )
         browseState = UiState.Loading
         browseReloads++
-        DesktopImageLoader.trimMemory()
     }
 
     /**
@@ -3828,9 +3826,8 @@ internal fun BitChordDesktopApp(
             }
             searchFocusRequested = true
         }
-        if (page != destination) {
-            DesktopImageLoader.trimMemory()
-        }
+        // Coil's 32 MiB LRU is already bounded. Keep warm artwork across page switches;
+        // full cache eviction belongs to explicit memory-pressure / hidden-window cleanup.
         destination = page
     }
 
@@ -4190,7 +4187,6 @@ internal fun BitChordDesktopApp(
         if (!homeVisible) {
             if (!homeEvicted) {
                 discardHome()
-                DesktopImageLoader.trimMemory()
                 DesktopTrackLog.log("memory: discarded Home feed after leaving the page")
             }
         } else {
