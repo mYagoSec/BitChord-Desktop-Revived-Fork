@@ -564,6 +564,14 @@ internal fun DesktopSettingsScreen(
             DesktopArtworkAmbienceSettings::setPlaylistHeaderEnabled,
             icon = DesktopIcons.Settings.Brightness,
         )
+        val releaseCoverDepth by DesktopArtworkAmbienceSettings.releaseCoverDepthEnabled.collectAsState()
+        toggle(
+            "Album and playlist cover depth",
+            "Adds a subtle shadow around album and playlist artwork. This is independent of the header colour wash and can be disabled for flat covers.",
+            releaseCoverDepth,
+            DesktopArtworkAmbienceSettings::setReleaseCoverDepthEnabled,
+            icon = DesktopIcons.Settings.Appearance,
+        )
         val playerLayout by DesktopPlayerLayoutSettings.layout.collectAsState()
         row("Player layout", "Classic Centered split fullscreen expanded player", icon = true) {
             val description = when (playerLayout) {

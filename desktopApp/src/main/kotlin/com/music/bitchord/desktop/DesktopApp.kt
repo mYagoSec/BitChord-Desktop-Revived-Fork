@@ -12098,6 +12098,11 @@ private fun DesktopCollectionPage(
     val totalSeconds = remember(songs) { songs.sumOf { it.durationText.durationMillis() / 1_000L } }
     val coverUrl = collection.thumbnailUrl ?: songs.firstOrNull()?.thumbnailUrl
     val playlistHeaderAmbience by DesktopArtworkAmbienceSettings.playlistHeaderEnabled.collectAsState()
+    val releaseCoverDepthEnabled by DesktopArtworkAmbienceSettings.releaseCoverDepthEnabled.collectAsState()
+    val releaseCoverDepthStyle = desktopReleaseCoverDepthStyle(
+        enabled = releaseCoverDepthEnabled,
+        isDark = DesktopTheme.isDark,
+    )
     val isReleaseCollection = collection.type == BrowseType.PLAYLIST || collection.type == BrowseType.ALBUM
     val showHeaderAmbience = !isReleaseCollection || playlistHeaderAmbience
     val coverPalette = if (showHeaderAmbience) rememberArtworkColors(coverUrl) else null
@@ -12358,6 +12363,7 @@ private fun DesktopCollectionPage(
                             val showCoverAura = showHeaderAmbience &&
                                 collection.type != BrowseType.PLAYLIST &&
                                 collection.type != BrowseType.ALBUM
+                            val showReleaseCoverDepth = compactCollectionHeader && releaseCoverDepthStyle.enabled
                             if (showCoverAura) {
                                 // Albums and playlists share the broader scroll-following wash behind
                                 // the complete release header; other collection types keep their local aura.
@@ -12394,19 +12400,19 @@ private fun DesktopCollectionPage(
                                     .shadow(
                                         elevation = when {
                                             showCoverAura -> 20.dp
-                                            compactCollectionHeader -> 12.dp
+                                            showReleaseCoverDepth -> releaseCoverDepthStyle.elevationDp.dp
                                             else -> 0.dp
                                         },
                                         shape = artworkShape,
                                         clip = false,
                                         ambientColor = when {
                                             showCoverAura -> animatedGlowColor.copy(alpha = 0.45f)
-                                            compactCollectionHeader -> Color.Black.copy(alpha = 0.18f)
+                                            showReleaseCoverDepth -> Color.Black.copy(alpha = releaseCoverDepthStyle.ambientAlpha)
                                             else -> Color.Transparent
                                         },
                                         spotColor = when {
                                             showCoverAura -> animatedGlowColor.copy(alpha = 0.45f)
-                                            compactCollectionHeader -> Color.Black.copy(alpha = 0.18f)
+                                            showReleaseCoverDepth -> Color.Black.copy(alpha = releaseCoverDepthStyle.spotAlpha)
                                             else -> Color.Transparent
                                         },
                                     )
