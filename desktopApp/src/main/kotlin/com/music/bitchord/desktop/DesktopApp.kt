@@ -12088,6 +12088,13 @@ private fun DesktopCollectionPage(
         BrowseType.ARTIST -> "Artist"
         BrowseType.OTHER -> "Collection"
     }
+    val playlistPrivacyLabel = rememberDesktopPlaylistPrivacyLabel(
+        playlistId = collection.playlistId,
+        isYouTubePlaylist = collection.type == BrowseType.PLAYLIST &&
+            collection.browseId.startsWith("VL") &&
+            !collection.browseId.startsWith(SPOTIFY_PAGE_PREFIX),
+        activeAccount = activeAccount,
+    )
     val totalSeconds = remember(songs) { songs.sumOf { it.durationText.durationMillis() / 1_000L } }
     val coverUrl = collection.thumbnailUrl ?: songs.firstOrNull()?.thumbnailUrl
     val playlistHeaderAmbience by DesktopArtworkAmbienceSettings.playlistHeaderEnabled.collectAsState()
@@ -12119,6 +12126,7 @@ private fun DesktopCollectionPage(
         releaseYear = subtitleParts.firstOrNull { it.matches(Regex("\\d{4}")) },
         songCount = songs.size,
         duration = totalSeconds.takeIf { it > 0 }?.let(::formatCollectionDuration),
+        privacy = playlistPrivacyLabel,
     )
     val collectionListState = remember(collection.browseId) { LazyListState() }
     val ambienceDensity = LocalDensity.current
@@ -12325,7 +12333,7 @@ private fun DesktopCollectionPage(
                     val artworkSize = when {
                         !compactCollectionHeader -> 286.dp
                         stacked -> 132.dp
-                        else -> 232.dp
+                        else -> 246.dp
                     }
                     // The services hang motion artwork off the release, so a page for one asks for
                     // it directly rather than picking a track and hoping it sits on the right
@@ -12592,9 +12600,13 @@ private fun DesktopCollectionPage(
                                     style = if (compactCollectionHeader) {
                                         MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp)
                                     } else MaterialTheme.typography.bodySmall,
-                                    maxLines = 2,
+                                    maxLines = if (stacked) 2 else 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                            }
+                            if (compactCollectionHeader && hasHeaderIdentity) {
+                                Spacer(Modifier.height(6.dp))
+                                identity()
                             }
                         }
                     }
@@ -12953,18 +12965,9 @@ private fun DesktopCollectionPage(
                         }
                         }
                     }
-                    val identityAndPrimaryActions: @Composable (Modifier) -> Unit = { rowModifier ->
-                        Row(
-                            modifier = rowModifier,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (hasHeaderIdentity) {
-                                Box(Modifier.widthIn(max = if (stacked) 220.dp else 300.dp)) { identity() }
-                            }
-                            primaryActions(Modifier.wrapContentWidth())
-                        }
-                    }
+                    // Keep a fixed description viewport: expanding long provider copy scrolls
+                    // inside it instead of moving the collection controls.
+                    val headerDescriptionScrollState = rememberScrollState()
                     if (stacked) {
                         Column(Modifier.fillMaxWidth()) {
                             Row(
@@ -12973,17 +12976,25 @@ private fun DesktopCollectionPage(
                                 verticalAlignment = Alignment.Top,
                             ) {
                                 artwork()
-                                Column(Modifier.weight(1f).padding(top = 6.dp)) { headline() }
+                                Column(
+                                    modifier = Modifier.weight(1f).height(artworkSize),
+                                    verticalArrangement = Arrangement.Top,
+                                ) {
+                                    headline()
+                                }
                             }
-                            if (description != null) {
-                                Spacer(Modifier.height(8.dp))
-                                blurb()
+                            Spacer(Modifier.height(6.dp))
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(72.dp)
+                                    .verticalScroll(headerDescriptionScrollState),
+                            ) {
+                                if (description != null) blurb()
                             }
-                            if (hasHeaderIdentity || !reorderMode) {
-                                Spacer(Modifier.height(if (description != null) 12.dp else 8.dp))
-                                identityAndPrimaryActions(Modifier.fillMaxWidth())
-                                Spacer(Modifier.height(8.dp))
-                            }
+                            Spacer(Modifier.height(6.dp))
+                            primaryActions(Modifier.fillMaxWidth())
+                            Spacer(Modifier.height(4.dp))
                             actions(Modifier.fillMaxWidth(), true, false)
                         }
                     } else {
@@ -12993,35 +13004,31 @@ private fun DesktopCollectionPage(
                         ) {
                             artwork()
                             Spacer(Modifier.width(if (compactCollectionHeader) 26.dp else 30.dp))
-                            Column(
-                                modifier = Modifier.weight(1f).then(
-                                    if (compactCollectionHeader) Modifier.heightIn(min = artworkSize) else Modifier
-                                ),
-                                verticalArrangement = Arrangement.Top,
-                            ) {
-                                Column(Modifier.padding(top = if (compactCollectionHeader) 12.dp else 0.dp)) {
+                            if (compactCollectionHeader) {
+                                Column(
+                                    modifier = Modifier.weight(1f).height(artworkSize),
+                                    verticalArrangement = Arrangement.Top,
+                                ) {
                                     headline()
-                                }
-                                if (compactCollectionHeader && description != null) {
-                                    Spacer(Modifier.height(10.dp))
-                                }
-                                Column {
-                                    if (description != null) {
-                                        blurb()
-                                        Spacer(Modifier.height(if (compactCollectionHeader) 10.dp else 14.dp))
-                                    } else if (!compactCollectionHeader) {
-                                        Spacer(Modifier.height(24.dp))
+                                    Spacer(Modifier.height(6.dp))
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .height(72.dp)
+                                            .verticalScroll(headerDescriptionScrollState),
+                                    ) {
+                                        if (description != null) blurb()
                                     }
-                                    if (compactCollectionHeader) {
-                                        if (hasHeaderIdentity || !reorderMode) {
-                                            if (description == null) Spacer(Modifier.height(8.dp))
-                                            identityAndPrimaryActions(Modifier.fillMaxWidth())
-                                            Spacer(Modifier.height(8.dp))
-                                        }
-                                        actions(Modifier.fillMaxWidth(), true, false)
-                                    } else {
-                                        actions(Modifier.fillMaxWidth(), false, true)
-                                    }
+                                    Spacer(Modifier.weight(1f))
+                                    // Primary actions stay at the bottom of the same fixed-height
+                                    // column for playlists with/without descriptions or creator names.
+                                    actions(Modifier.fillMaxWidth(), false, true)
+                                }
+                            } else {
+                                Column(Modifier.weight(1f)) {
+                                    headline()
+                                    Spacer(Modifier.height(24.dp))
+                                    actions(Modifier.fillMaxWidth(), false, true)
                                 }
                             }
                         }
