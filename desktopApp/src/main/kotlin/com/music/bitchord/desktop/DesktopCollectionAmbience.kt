@@ -40,10 +40,16 @@ internal fun collectionReleaseAmbienceColor(
         colorChroma(color) >= MIN_AMBIENCE_CHROMA &&
             collectionAmbienceContrastRatio(color, background) >= MIN_RELEASE_AMBIENCE_CONTRAST
     }
-    return candidates.maxByOrNull { color ->
+    val warmCandidates = candidates.filter { color ->
+        warmOrangeAffinity(color) >= MIN_WARM_ORANGE_AFFINITY
+    }
+    // Keep the familiar warm release treatment when the artwork actually contains it.
+    // Cool/non-orange covers still select from their own visible palette instead of falling back.
+    val preferredCandidates = warmCandidates.ifEmpty { candidates }
+    return preferredCandidates.maxByOrNull { color ->
         collectionAmbienceContrastRatio(color, background) *
             (0.8f + colorChroma(color)) *
-            (1f + WARM_ORANGE_PREFERENCE * warmOrangeAffinity(color))
+            if (warmCandidates.isNotEmpty()) warmOrangeAffinity(color) else 1f
     } ?: fallback
 }
 
@@ -87,5 +93,5 @@ private const val MIN_AMBIENCE_CHROMA = 0.12f
 private const val MIN_AMBIENCE_CONTRAST = 1.30f
 private const val MIN_RELEASE_AMBIENCE_CONTRAST = 1.18f
 private const val FALLBACK_LIFT_FRACTION = 0.28f
-private const val WARM_ORANGE_PREFERENCE = 0.30f
+private const val MIN_WARM_ORANGE_AFFINITY = 0.46f
 private const val ORANGE_GREEN_RATIO = 0.42f
