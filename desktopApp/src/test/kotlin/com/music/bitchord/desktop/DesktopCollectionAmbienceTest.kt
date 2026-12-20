@@ -59,12 +59,25 @@ class DesktopCollectionAmbienceTest {
     }
 
     @Test
-    fun coolSaturatedReleaseArtworkFallsBackToWarmTerracottaAccent() {
+    fun coolSaturatedReleaseArtworkUsesItsOwnPaletteWhenNoWarmSwatchExists() {
+        val blue = Color(0xFF00B8F0)
+        assertEquals(
+            blue,
+            collectionReleaseAmbienceColor(
+                artworkColors = listOf(blue, Color(0xFF5636B9), Color(0xFF28A8C8)),
+                fallback = Color(0xFFC45F3F),
+                background = Color(0xFF101014),
+            ),
+        )
+    }
+
+    @Test
+    fun neutralReleaseArtworkKeepsTheWarmTerracottaFallback() {
         val fallback = Color(0xFFC45F3F)
         assertEquals(
             fallback,
             collectionReleaseAmbienceColor(
-                artworkColors = listOf(Color(0xFF00B8F0), Color(0xFF5636B9), Color(0xFF28A8C8)),
+                artworkColors = listOf(Color(0xFF444450), Color(0xFF77777C), Color(0xFF202028)),
                 fallback = fallback,
                 background = Color(0xFF101014),
             ),
@@ -72,13 +85,14 @@ class DesktopCollectionAmbienceTest {
     }
 
     @Test
-    fun releaseAmbienceEndsAtHeaderBoundaryAndFollowsScrollingWithoutTrackSpill() {
+    fun releaseAmbienceEndsSlightlyBeforeHeaderBoundaryAndFollowsScrolling() {
         assertEquals(
-            530f,
+            516f,
             collectionAmbienceExtentPx(
                 headerBottomInPagePx = 430f,
                 scrollOffsetPx = 100,
                 fallbackHeightPx = 280f,
+                bottomInsetPx = 14f,
             ),
             0.001f,
         )
@@ -87,20 +101,22 @@ class DesktopCollectionAmbienceTest {
     @Test
     fun releaseAmbienceUsesCompactSafeFallbackBeforeLayoutMeasurement() {
         assertEquals(
-            280f,
+            266f,
             collectionAmbienceExtentPx(
                 headerBottomInPagePx = null,
                 scrollOffsetPx = 0,
                 fallbackHeightPx = 280f,
+                bottomInsetPx = 14f,
             ),
             0.001f,
         )
         assertEquals(
-            280f,
+            266f,
             collectionAmbienceExtentPx(
                 headerBottomInPagePx = Float.NaN,
                 scrollOffsetPx = 0,
                 fallbackHeightPx = 280f,
+                bottomInsetPx = 14f,
             ),
             0.001f,
         )

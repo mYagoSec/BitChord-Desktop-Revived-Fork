@@ -28,8 +28,8 @@ internal fun collectionAmbienceColor(
 }
 
 /**
- * A release-only colour picker. Prefer the artwork's warm orange/terracotta swatches;
- * cool, neutral or low-contrast covers use the supplied warm fallback.
+ * Selects a visible swatch from the release artwork. Warm orange/terracotta gets a small
+ * preference when it is present, but cool artwork colours remain eligible and can win.
  */
 internal fun collectionReleaseAmbienceColor(
     artworkColors: List<Color>,
@@ -38,13 +38,12 @@ internal fun collectionReleaseAmbienceColor(
 ): Color {
     val candidates = artworkColors.filter { color ->
         colorChroma(color) >= MIN_AMBIENCE_CHROMA &&
-            warmOrangeAffinity(color) >= MIN_WARM_ORANGE_AFFINITY &&
             collectionAmbienceContrastRatio(color, background) >= MIN_RELEASE_AMBIENCE_CONTRAST
     }
     return candidates.maxByOrNull { color ->
         collectionAmbienceContrastRatio(color, background) *
-            warmOrangeAffinity(color) *
-            (0.8f + colorChroma(color))
+            (0.8f + colorChroma(color)) *
+            (1f + WARM_ORANGE_PREFERENCE * warmOrangeAffinity(color))
     } ?: fallback
 }
 
@@ -55,18 +54,23 @@ internal fun collectionAmbienceContrastRatio(foreground: Color, background: Colo
 }
 
 /**
- * Keeps the overlay exactly inside the measured collection header. The overlay follows the
- * LazyColumn while scrolling, so restore only the current scroll offset — never add track spill.
+ * Keeps the overlay slightly inside the measured collection-header boundary. The overlay follows
+ * the LazyColumn while scrolling, so restore only the current scroll offset — never add track spill.
  */
 internal fun collectionAmbienceExtentPx(
     headerBottomInPagePx: Float?,
     scrollOffsetPx: Int,
     fallbackHeightPx: Float,
+    bottomInsetPx: Float = 0f,
 ): Float {
+    val safeInset = bottomInsetPx.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f
+    val safeFallback = (fallbackHeightPx.takeIf { it.isFinite() } ?: 1f).coerceAtLeast(1f)
     if (headerBottomInPagePx == null || !headerBottomInPagePx.isFinite()) {
-        return fallbackHeightPx.coerceAtLeast(1f)
+        return (safeFallback - safeInset).coerceAtLeast(1f)
     }
-    return (headerBottomInPagePx + scrollOffsetPx).coerceAtLeast(1f)
+    val measuredExtent = headerBottomInPagePx + scrollOffsetPx - safeInset
+    return measuredExtent.takeIf { it.isFinite() }?.coerceAtLeast(1f)
+        ?: (safeFallback - safeInset).coerceAtLeast(1f)
 }
 
 private fun warmOrangeAffinity(color: Color): Float {
@@ -83,5 +87,5 @@ private const val MIN_AMBIENCE_CHROMA = 0.12f
 private const val MIN_AMBIENCE_CONTRAST = 1.30f
 private const val MIN_RELEASE_AMBIENCE_CONTRAST = 1.18f
 private const val FALLBACK_LIFT_FRACTION = 0.28f
-private const val MIN_WARM_ORANGE_AFFINITY = 0.46f
+private const val WARM_ORANGE_PREFERENCE = 0.30f
 private const val ORANGE_GREEN_RATIO = 0.42f

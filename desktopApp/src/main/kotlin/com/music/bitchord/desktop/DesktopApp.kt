@@ -12132,10 +12132,11 @@ private fun DesktopCollectionPage(
     val ambienceDensity = LocalDensity.current
     var collectionPageTopPx by remember(collection.browseId) { mutableStateOf(0f) }
     var collectionAmbienceEndPx by remember(collection.browseId) { mutableStateOf(0f) }
-    // Keep the wash inside the measured release header; it must not spill into the track list.
+    // End the wash a little before the release header boundary so it does not wash the track list.
     val collectionAmbienceFallbackHeightPx = with(ambienceDensity) { 280.dp.toPx() }
+    val collectionAmbienceBottomInsetPx = with(ambienceDensity) { 14.dp.toPx() }
     val collectionAmbienceHeightPx = collectionAmbienceEndPx.takeIf { it > 0f }
-        ?: collectionAmbienceFallbackHeightPx
+        ?: (collectionAmbienceFallbackHeightPx - collectionAmbienceBottomInsetPx).coerceAtLeast(1f)
     val collectionHeaderFadeColor = MaterialTheme.colorScheme.background
     val scrollbarTrackWidthPx = with(LocalDensity.current) { 18.dp.toPx() }
     val scrollbarVerticalInsetPx = with(LocalDensity.current) { 8.dp.toPx() }
@@ -12207,8 +12208,8 @@ private fun DesktopCollectionPage(
                             ) 1f else 0f
                         }
                         .drawWithContent {
-                            // One broad horizontal terracotta field, like the reference: it spans
-                            // artwork and copy without creating isolated circular spotlights.
+                            // One broad horizontal artwork-colour field, like the reference: it
+                            // spans artwork and copy without creating isolated circular spotlights.
                             drawRect(
                                 Brush.horizontalGradient(
                                     colorStops = arrayOf(
@@ -12314,6 +12315,7 @@ private fun DesktopCollectionPage(
                                     headerBottomInPagePx = headerBottomInPagePx,
                                     scrollOffsetPx = collectionListState.firstVisibleItemScrollOffset,
                                     fallbackHeightPx = collectionAmbienceFallbackHeightPx,
+                                    bottomInsetPx = collectionAmbienceBottomInsetPx,
                                 )
                             }
                         }
