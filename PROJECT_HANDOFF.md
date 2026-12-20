@@ -2894,3 +2894,25 @@ The user explicitly requested that we prioritize careful, well-finished changes 
 - #307 includes only the focused deterministic test setup and the shutdown queue cleanup described in section 45. Do not stack another application change while this exact-head run is active.
 - After completion, inspect the full job log and every step, then artifact metadata. If tests fail, diagnose the exact test/assertion before editing; if all stages pass, record the ZIP artifact and its digest.
 - Branch remains `test/integrated-windows-build`; PR #11 remains open/draft/unmerged and targets `custom`. Do not modify `custom` or upstream.
+
+
+## 47. Windows Portable ZIP #307 — successful exact-head validation (2026-12-19)
+
+### Application and regression test
+- Exact application commit tested: `0a34e54d23f0d1c5b3c2aace44a1c8285e52e817` (`fix(playback): stabilize proactive recovery regression test`).
+- Windows Portable ZIP [#307](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50552666638), run ID `50552666638`, completed with **success**. All workflow steps succeeded: Windows desktop tests, portable application build, Automix native/on-demand model validation, ZIP packaging, actual portable in-place updater tests, artifact upload and cleanup.
+- The desktop test task completed successfully, including the late-CDN-refusal / proactive alternate-decoder test that had failed nondeterministically in #306. No test failure is reported in the #307 job log. The exact suite total is not copied from #306 because the #307 log does not print a test count.
+- The updater step intentionally exercises negative cases (ambiguous executable roots, missing marker/config, simulated folder swap failure, ZIP path traversal) and logs PASS after confirming they are safely rejected and the old installation is preserved/restored. The final actual build ZIP also installed in place and was verified.
+- The focused correction gates the test server's simulated 403 until the sink's actual played-frame clock reaches at least 1 second, then verifies preparation while the original deck keeps advancing, correct handoff without rewind, and the existing <3s PCM write-gap limit. The engine shutdown queue now closes/cancels a queued `ProactiveRecoveryReady` payload.
+
+### Artifact
+- Artifact: `BitChord-Custom-Portable-dev-test`, ID `17336420932`, [download from workflow #307](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50552666638).
+- GitHub artifact wrapper: 280,023,227 bytes; SHA-256 `3a64600cc8694a72584dae06fe09e85da4a35a3c9e9f50377a8daf969a65fbcb`. Expires `2026-12-26T23:27:48Z`.
+- Downloaded and inspected the wrapper: it contains exactly one inner archive, `BitChord-dev-test-windows-x64-portable.zip` (280,023,029 bytes). Inner portable ZIP SHA-256: `4ac15cc085786530a3c9cb3dd35f57de9e6eac79cd32b43a1f9b1528d440373b`. Its listing contains 384 entries including `BitChord/BitChord.exe`.
+- The GitHub upload's recorded wrapper digest was independently checked against the downloaded wrapper bytes. Keep outer artifact transport SHA and inner portable ZIP SHA distinct.
+
+### Acceptance / remaining
+- This proves the Windows CI regression, build, packaging and updater scenarios pass for application commit `0a34e54d`; it does **not** prove zero audible stalls on the user's actual Windows audio endpoint and network.
+- The current artifact is ready for the user's extended listening check. Ask specifically whether a pause occurs during long YouTube playback and whether any recovery sounds like a rewind or silence gap.
+- The low-priority owner-aware cancellation note in section 44 remains review-only; do not add further application changes merely for cleanup without a justified scoped test. The next meaningful acceptance criterion is real playback feedback.
+- PR #11 remains open/draft/unmerged with base `custom`. Development remains on `test/integrated-windows-build`; do not merge or change `custom`/upstream.
