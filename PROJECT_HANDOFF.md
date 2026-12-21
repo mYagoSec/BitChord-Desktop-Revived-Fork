@@ -3313,3 +3313,12 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - No change was made to the upstream repository or to `custom`. Do not merge without explicit user approval.
 - Next: inspect the exact-head Windows Portable ZIP run triggered by the import correction. If compilation now succeeds, inspect every desktop-test result and all remaining workflow stages, then download and inspect the generated portable artifact. If a real test fails, diagnose that specific assertion before making another focused change.
 - The user's real-network acceptance remains outstanding: test playback beyond multiple ~30-second range boundaries and perform several large forward seeks. CI success alone does not establish that the reported real-world symptom is resolved.
+
+
+## 63. Windows Portable ZIP #324 — exact-head rerun after missing-import correction (2026-12-21)
+
+- Workflow [#324](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50752325118), run ID `50752325118`, was created for exact application/test commit `f899fe92b4bb26129e753a27f3c5c2bf0156806c`. It reruns the Section 61 playback changes with the Section 62 `TimeUnit` import correction.
+- At this status check, the run is `in_progress`. Runner setup, checkout, JDK 21, Gradle cache, local.properties and version validation have passed. **Windows desktop tests are still running**; portable build, Automix verification, ZIP packaging, real in-place updater validation and artifact upload are pending. No artifact is available yet.
+- The PR branch now has a later documentation-only handoff commit after the tested source commit; that docs commit uses `[skip ci]` and does not change the source SHA under test.
+- Do not stack application code while #324 is active. Recheck its terminal conclusion and job logs next. On success, capture all stages and artifact metadata and inspect the ZIP; on a test failure, isolate the exact failing assertion before any new implementation change.
+- PR #11 remains open/draft/unmerged, base `custom` remains `f297fab84d813a006634b9c2001931a5133c8900`, and upstream is untouched.
