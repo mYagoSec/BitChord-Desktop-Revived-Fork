@@ -56,8 +56,8 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 ## 3. Current build / CI state — highest priority
 
 ### Immediate status (2026-12-21; supersedes older run numbers below)
-- **Latest application/test head:** `5a6baef4ebd066c9a1d6a4aa093006bcaf24366d` on `test/integrated-windows-build`. PR #11 remains open/draft/unmerged against `custom` SHA `f297fab84d813a006634b9c2001931a5133c8900`.
-- **Latest completed exact-head CI:** Windows Portable ZIP [#341](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50774165460), run ID `50774165460`, passed all workflow stages for `9fea7d38790fb47bde8cbef8a5a14e1adb8c6583`, including Windows desktop tests, portable build, Automix/model checks, ZIP packaging, the real portable in-place updater test and artifact upload. **Current validation:** Windows Portable ZIP [#342](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50781906224), run ID `50781906224`, is in progress for application/test commit `5a6baef4ebd066c9a1d6a4aa093006bcaf24366d`; setup/version steps passed and Windows desktop tests are running. Do not push another application commit until #342 completes.
+- **Latest application/test head:** `a8611d85f93946abd953b1067221ca054a6839c8` on `test/integrated-windows-build`. PR #11 remains open/draft/unmerged against `custom` SHA `f297fab84d813a006634b9c2001931a5133c8900`.
+- **Latest completed exact-head CI:** Windows Portable ZIP [#341](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50774165460), run ID `50774165460`, passed all workflow stages for `9fea7d38790fb47bde8cbef8a5a14e1adb8c6583`, including Windows desktop tests, portable build, Automix/model checks, ZIP packaging, the real portable in-place updater test and artifact upload. Windows Portable ZIP [#342](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50781906224), run ID `50781906224`, passed every workflow stage for `5a6baef4ebd066c9a1d6a4aa093006bcaf24366d`, including Windows desktop tests, portable build, Automix/model checks, ZIP packaging, real portable in-place updater test and artifact upload. Artifact `BitChord-Custom-Portable-dev-test`: wrapper size 280,210,065 bytes; ID `17429203173`; digest `sha256:b57b7a87f55ee609e213b260e056ec58bedf30e1f4ed730c7e298fbe4651abac`; expires `2026-12-28T10:45:43Z`. [Workflow artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50781906224/artifacts/17429203173). Intermediate only; do not send before the accepted UI backlog is complete. Current app validation is commit `a8611d85f93946abd953b1067221ca054a6839c8` (artist/album text-only hitboxes) in Windows Portable ZIP [#343](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50783466279), run ID `50783466279`; it is in progress. Do not push another application commit until #343 completes.
 - **Previous attempt:** Windows Portable ZIP [#340](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50773137641), exact head `def4dd9bb983c272b6d24071728ce69552279d02`, failed only at `:desktopApp:compileKotlin`: `DesktopPlaylistOrganizationUi.kt` could not access `DesktopMenuRow` and `DesktopMenuDivider` because they were declared `private` in `DesktopSongMenuUi.kt`. Shared/UI tests and compilation before the desktopApp module passed; portable build/package steps were skipped.
 - **Compile fix:** commit `9fea7d38790fb47bde8cbef8a5a14e1adb8c6583` changes only the visibility of `DesktopMenuRow` and `DesktopMenuDivider` from private to internal so the sidebar can reuse the same menu surface components. No behavior or layout was changed in this correction. #341 is the exact validation of this fix.
 - **Sidebar organization/drag:** Windows Portable ZIP [#336](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50769788762), exact head `afc74dc1ce88c498d90caa66ec05fd0d766b87fa`, passed the full workflow. This validates whole-row playlist drag source, removal of the grip icon, row-sized drag decoration, pointer-relative offset, hover target state and visible insertion marker. The visual still needs manual acceptance in the final consolidated build.
@@ -66,7 +66,7 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 - **Auto-generated playlist label audit:** no visible "Automatic playlist"/"Auto-generated" label was found in `DesktopApp.kt`, `DesktopPlaylistUi.kt`, `DesktopSearchClient.kt`, the collection metadata formatter or relevant parser paths. The internal `RD` playlist prefix represents YouTube-generated radio mixes, and `QueueTier.AUTOPLAY` represents playback recommendations. These are not confirmed UI badges; preserve both behaviors while continuing to trace the exact visible label. Do not remove AutoPlay/radio playback or the Liked Music collection.
 - **Seek acceptance:** run #333 passed the healthy-range WAV PCM fixture (220Hz before the boundary, 880Hz after the requested seek) and the HTTP 500 fallback fixture. The real YouTube/live streaming far-seek symptom remains manually unverified; keep it open until the consolidated build is tested on the user's PC. A brief audio stall was reported and is explicitly deferred until the rest of the feature backlog is complete.
 - **Artifact gate:** #333 artifact ID `17423746705` and #336's artifact are intermediate only. Do not send either ZIP. The next user-facing build must contain the consolidated remaining UI changes, and the user-facing file must be the inner direct ZIP (one extraction only), not the Actions wrapper.
-- **Next app implementation after #342:** constrain artist/album clickable regions to their visible text while preserving the weighted outer columns; then add visible insertion-gap feedback while reordering playlist songs. The song drag-preview normalization is already in commit `5a6baef` and is being validated by #342. Continue one focused app commit per CI run.
+- **Latest song-row interaction change:** commit `a8611d85f93946abd953b1067221ca054a6839c8` keeps weighted artist/album columns for alignment while applying `.clickable` only to the wrap-content text. Windows CI #343 is currently validating it. After it passes, add visible insertion-gap feedback while manually reordering playlist songs. Continue one focused app commit per CI run.
 - **Release gate:** PR #11 remains open/draft/unmerged on `test/integrated-windows-build`; base `custom` remains `f297fab84d813a006634b9c2001931a5133c8900`. No upstream or `custom` changes; no merge without explicit approval.
 
 ### Approved Apple Music-inspired collection/profile/add-to-playlist work (2026-12-16)
@@ -3476,20 +3476,34 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Do not merge, retarget or modify `custom`, and do not push to upstream.
 
 
-## 69. Song drag-preview pointer alignment — Windows CI #342 pending (2026-12-21)
+## 69. Song drag-preview pointer alignment — Windows CI #342 passed (2026-12-21)
 
 ### Implementation
 - Application/test commit: `5a6baef4ebd066c9a1d6a4aa093006bcaf24366d` (`fix(desktop): align song drag preview with pointer position`).
-- `DesktopSongDragSourceNode` now retains its measured source-row `IntSize`. When a drag starts, the cursor's x/y offset is normalized against that actual row and scaled into the compact `252×68dp` preview; a drag beginning near the far right of a long row therefore keeps the same relative pointer position inside the preview.
-- The pure helper safely returns `Offset.Zero` for invalid source/decoration dimensions or non-finite pointer coordinates, and clamps offsets outside the source bounds.
-- Added four unit tests covering proportional center mapping, both preview edges/out-of-range clamping, invalid dimensions, and non-finite coordinates. No playback, bitrate, sample-rate, codec or artwork-resolution settings changed.
+- `DesktopSongDragSourceNode` retains its measured source-row `IntSize`. On drag start, pointer x/y offsets are normalized against the actual source row and scaled into the compact `252×68dp` preview. This keeps the preview aligned even when the drag begins near the far right of a long row.
+- The helper returns `Offset.Zero` for invalid dimensions/non-finite coordinates and clamps out-of-range offsets. Four unit tests cover proportional mapping, clamping, invalid dimensions and non-finite values.
 
 ### Windows validation
-- Windows Portable ZIP [#342](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50781906224), run ID `50781906224`, validates exact application/test commit `5a6baef4ebd066c9a1d6a4aa093006bcaf24366d`.
-- At this handoff refresh, setup/JDK/cache/version steps passed and `Windows desktop tests` were still running. Portable build, Automix/model verification, ZIP packaging, updater validation and artifact upload were pending.
-- Do not send artifact #341 or any intermediate ZIP as the consolidated user build. Do not push another application commit until #342 has completed.
+- Windows Portable ZIP #342 passed all workflow steps for exact app/test SHA `5a6baef4ebd066c9a1d6a4aa093006bcaf24366d`: Windows desktop tests, portable build, Automix/runtime/model check, ZIP packaging, real in-place updater validation and artifact upload.
+- Artifact ID `17429203173`, wrapper size `280,210,065` bytes, digest `sha256:b57b7a87f55ee609e213b260e056ec58bedf30e1f4ed730c7e298fbe4651abac`, expires `2026-12-28T10:45:43Z`. This is the Actions wrapper, not the direct portable ZIP; keep it for traceability, not user delivery.
 
 ### Next
-- After #342 passes, constrain artist/album click targets to their visible text while keeping their weighted columns for alignment.
-- Then add a visible insertion gap/marker during manual song reordering, and continue the remaining artwork/ambience/action-icon polish.
-- Keep live YouTube far-seek manual acceptance open and leave the brief audio-stall investigation deferred until the approved UI backlog is complete.
+- Check Windows CI #343 for the artist/album text-only hitbox change.
+- Then add a visible insertion gap/marker during manual playlist-song reorder and continue cover/ambience/action-icon polish.
+- Keep real YouTube far-seek manual acceptance open and the brief audio-stall investigation deferred until the approved UI backlog is complete.
+
+## 70. Artist and album text-only click targets — Windows CI #343 pending (2026-12-21)
+
+### Implementation
+- Application commit: `a8611d85f93946abd953b1067221ca054a6839c8` (`fix(ui): constrain artist and album click targets to text`).
+- In `DesktopCollectionSongRow`, artist and album retain weighted outer `Box` columns and horizontal padding for stable table alignment. `.clickable` now applies only to the inner wrap-content `Text`, not to the full weighted area. Existing enablement checks and navigation callbacks are unchanged.
+- This narrows only the clickable target; row selection, playback, drag and context-menu handling are not changed.
+
+### Windows validation
+- Windows Portable ZIP [#343](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50783466279), run ID `50783466279`, is in progress for exact app/test commit `a8611d85f93946abd953b1067221ca054a6839c8`.
+- Do not push another application change until this validation is complete.
+
+### Next
+- Add a live insertion gap/marker during manual playlist-song reorder, following the active dragged index and clearing on drag end/cancel.
+- Continue custom-cover, ambience and Play/Shuffle/Download icon polish.
+- Then revisit live YouTube large-seek manual acceptance and the deferred brief-stall investigation.
