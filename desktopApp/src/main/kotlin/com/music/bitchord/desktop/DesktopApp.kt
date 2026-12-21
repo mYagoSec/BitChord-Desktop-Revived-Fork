@@ -11800,6 +11800,10 @@ private fun DesktopCollectionPage(
     var reorderSongs by remember(collection.browseId) { mutableStateOf<List<Song>?>(null) }
     var originalReorderIds by remember(collection.browseId) { mutableStateOf<List<String>?>(null) }
     var reorderError by remember(collection.browseId) { mutableStateOf<String?>(null) }
+    var reorderInsertionIndex by remember(collection.browseId) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(reorderMode) {
+        if (!reorderMode) reorderInsertionIndex = null
+    }
     val songs = reorderSongs ?: collection.songs
     var playlistArtworkDialogOpen by remember(collection.browseId) { mutableStateOf(false) }
     var resolvingPlaylistAuthor by remember(collection.browseId) { mutableStateOf(false) }
@@ -13746,67 +13750,84 @@ private fun DesktopCollectionPage(
                 } else {
                     LocalDesktopSongDragModifier.current(song)
                 }
-                DesktopCollectionSongRow(
-                    // Striped by place on screen, not track number, so a filtered list still
-                    // alternates.
-                    striped = position % 2 == 1,
-                    song = song,
-                    dragModifier = dragModifier,
-                    collectionType = collection.type,
-                    ambiguousPlaylistTrack = song.videoId in duplicateVisiblePlaylistVideoIds,
-                    liked = song.videoId in likedIds,
-                    onClick = { _ ->
-                        val availableRows = shownSongs.map { it.value }.filter(Song::isAvailable)
-                        val startAt = availableRows.indexOf(song)
-                        if (startAt >= 0) {
-                            onPlaySongs(availableRows, startAt)
-                        } else {
-                            DesktopPlayerHost.showMessage(
-                                DesktopStrings["playlist_track_unavailable", "This track is unavailable"],
+                Column(Modifier.fillMaxWidth()) {
+                    if (reorderMode && reorderInsertionIndex == position) {
+                        Box(
+                            Modifier.fillMaxWidth().height(7.dp).padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(2.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(DesktopTheme.palette.navAccent),
                             )
                         }
-                    },
-                    // Unavailable rows keep their playlist-removal action, but cannot be
-                    // liked, downloaded, or added to another playlist.
-                    onToggleLike = onToggleLike.takeUnless {
-                        reorderMode || !song.isAvailable || song.unresolvedSpotifyTrack() != null
-                    },
-                    onDownload = onDownload.takeUnless {
-                        reorderMode || !song.isAvailable || song.unresolvedSpotifyTrack() != null
-                    },
-                    onAddToPlaylist = onAddToPlaylist.takeUnless {
-                        reorderMode || !song.isAvailable || song.unresolvedSpotifyTrack() != null
-                    },
-                    downloaded = song.videoId in downloadedIds,
-                    downloadInProgress = song.videoId in downloadInProgress,
-                    number = if (sortMode == "default") index + 1 else position + 1,
-                    reorderable = reorderMode,
-                    reorderIndex = position,
-                    reorderItemCount = songs.size,
-                    onMove = ::movePlaylistSong,
-                    onOpenArtist = onOpenArtist,
-                    onOpenAlbum = onOpenAlbum,
-                    onRemove = onRemoveFromPlaylist?.takeIf { !reorderMode && song.setVideoId != null },
-                    onFindReplacement = if (
-                        !reorderMode &&
-                        !song.isAvailable &&
-                        collection.type == BrowseType.PLAYLIST &&
-                        collection.owned == true &&
-                        collection.browseId.startsWith("VL")
-                    ) {
-                        { replacementTarget = song }
-                    } else null,
-                    selected = !reorderMode && DesktopSongSelection.isSelected(song),
-                    onSelectionClick = if (reorderMode) null else { control, shift ->
-                        DesktopSongSelection.select(song, shownSongs.map { it.value }, control, shift)
-                    },
-                    onToggleSelection = if (reorderMode) null else {
-                        { DesktopSongSelection.select(song, shownSongs.map { it.value }, control = true, shift = false) }
-                    },
-                    onContextMenu = onContextMenu.takeIf { song.isAvailable && !reorderMode },
-                    // The direct remove control stays available on greyed-out playlist entries.
-                    menu = if (reorderMode || !song.isAvailable) null else ({ songMenu(song, index) }),
-                )
+                    }
+                    DesktopCollectionSongRow(
+                        // Striped by place on screen, not track number, so a filtered list still
+                        // alternates.
+                        striped = position % 2 == 1,
+                        song = song,
+                        dragModifier = dragModifier,
+                        collectionType = collection.type,
+                        ambiguousPlaylistTrack = song.videoId in duplicateVisiblePlaylistVideoIds,
+                        liked = song.videoId in likedIds,
+                        onClick = { _ ->
+                            val availableRows = shownSongs.map { it.value }.filter(Song::isAvailable)
+                            val startAt = availableRows.indexOf(song)
+                            if (startAt >= 0) {
+                                onPlaySongs(availableRows, startAt)
+                            } else {
+                                DesktopPlayerHost.showMessage(
+                                    DesktopStrings["playlist_track_unavailable", "This track is unavailable"],
+                                )
+                            }
+                        },
+                        // Unavailable rows keep their playlist-removal action, but cannot be
+                        // liked, downloaded, or added to another playlist.
+                        onToggleLike = onToggleLike.takeUnless {
+                            reorderMode || !song.isAvailable || song.unresolvedSpotifyTrack() != null
+                        },
+                        onDownload = onDownload.takeUnless {
+                            reorderMode || !song.isAvailable || song.unresolvedSpotifyTrack() != null
+                        },
+                        onAddToPlaylist = onAddToPlaylist.takeUnless {
+                            reorderMode || !song.isAvailable || song.unresolvedSpotifyTrack() != null
+                        },
+                        downloaded = song.videoId in downloadedIds,
+                        downloadInProgress = song.videoId in downloadInProgress,
+                        number = if (sortMode == "default") index + 1 else position + 1,
+                        reorderable = reorderMode,
+                        reorderIndex = position,
+                        reorderItemCount = songs.size,
+                        onMove = ::movePlaylistSong,
+                        onReorderInsertionIndexChanged = { reorderInsertionIndex = it },
+                        onOpenArtist = onOpenArtist,
+                        onOpenAlbum = onOpenAlbum,
+                        onRemove = onRemoveFromPlaylist?.takeIf { !reorderMode && song.setVideoId != null },
+                        onFindReplacement = if (
+                            !reorderMode &&
+                            !song.isAvailable &&
+                            collection.type == BrowseType.PLAYLIST &&
+                            collection.owned == true &&
+                            collection.browseId.startsWith("VL")
+                        ) {
+                            { replacementTarget = song }
+                        } else null,
+                        selected = !reorderMode && DesktopSongSelection.isSelected(song),
+                        onSelectionClick = if (reorderMode) null else { control, shift ->
+                            DesktopSongSelection.select(song, shownSongs.map { it.value }, control, shift)
+                        },
+                        onToggleSelection = if (reorderMode) null else {
+                            { DesktopSongSelection.select(song, shownSongs.map { it.value }, control = true, shift = false) }
+                        },
+                        onContextMenu = onContextMenu.takeIf { song.isAvailable && !reorderMode },
+                        // The direct remove control stays available on greyed-out playlist entries.
+                        menu = if (reorderMode || !song.isAvailable) null else ({ songMenu(song, index) }),
+                    )
+                }
             }
             if (showPlaylistSuggestions) {
                 item(key = "playlist-suggestions-heading") {
@@ -14165,6 +14186,7 @@ private fun DesktopCollectionSongRow(
     reorderIndex: Int = number - 1,
     reorderItemCount: Int = 0,
     onMove: (Int, Int) -> Unit = { _, _ -> },
+    onReorderInsertionIndexChanged: (Int?) -> Unit = {},
     onOpenArtist: (String, String) -> Unit = { _, _ -> },
     onOpenAlbum: (String) -> Unit = {},
     /** Every other row is shaded, so a wide row can be followed across to its buttons. */
@@ -14186,6 +14208,7 @@ private fun DesktopCollectionSongRow(
     val currentReorderIndex by rememberUpdatedState(reorderIndex)
     val currentReorderCount by rememberUpdatedState(reorderItemCount)
     val currentReorderRowHeight by rememberUpdatedState(measuredRowHeightPx)
+    val currentReorderInsertionIndexChanged by rememberUpdatedState(onReorderInsertionIndexChanged)
     val reorderGestureModifier = if (reorderable) {
         Modifier.pointerInput(song.setVideoId ?: song.videoId) {
             var activeIndex = currentReorderIndex
@@ -14194,7 +14217,10 @@ private fun DesktopCollectionSongRow(
                 onDragStart = {
                     activeIndex = currentReorderIndex
                     accumulatedOffsetPx = 0f
+                    currentReorderInsertionIndexChanged(activeIndex)
                 },
+                onDragEnd = { currentReorderInsertionIndexChanged(null) },
+                onDragCancel = { currentReorderInsertionIndexChanged(null) },
                 onDrag = { change, dragAmount ->
                     change.consume()
                     val rowStepPx = currentReorderRowHeight.takeIf { it > 0f } ?: 56.dp.toPx()
@@ -14206,6 +14232,7 @@ private fun DesktopCollectionSongRow(
                     )
                     next.moves.forEach { (from, to) -> currentReorderMove(from, to) }
                     activeIndex = next.index
+                    currentReorderInsertionIndexChanged(activeIndex)
                     accumulatedOffsetPx = next.remainingOffsetPx
                 },
             )
