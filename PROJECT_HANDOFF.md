@@ -3573,8 +3573,16 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Windows Portable ZIP [#347](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50799720857), run ID `50799720857`, validates exact application/test SHA `1d540e547f6c683c32d4044af15aeb6a7f7ff0fd`; workflow has started and is currently in the Gradle cache setup step. Continue checking its exact-head status.
 - Do not send the #346 wrapper or any intermediate package. Wait for the consolidated, directly extractable ZIP after the remaining UI backlog.
 
+### Prepared next increment (not pushed)
+- Candidate commit on the previous handoff parent: `e3990efe3da22c6dec91bfce89c1dd6f0548cb9c`; re-create it on the updated branch head after #347 passes, without changing its intended diff.
+- `DesktopAccentMode.kt` introduces pure glyph-size helpers: circular collection action glyphs scale from 44% to 52%; the compact labelled Play glyph changes 14→17dp; regular labelled Play changes 18→20dp; icon-only Play scales to 52%.
+- `DesktopSharedPages.kt` applies those sizes only inside the existing `DesktopCircleButton` and `DesktopPlayPill`; button dimensions, click targets, colours, spacing and centered layout remain unchanged.
+- `DesktopAccentModeTest.kt` tests 32/36/50dp circle sizes and compact/regular/icon-only Play sizes. The test file includes the required `androidx.compose.ui.unit.dp` import.
+- Diff is limited to `DesktopAccentMode.kt`, `DesktopSharedPages.kt` and `DesktopAccentModeTest.kt`. Keep it separate from the crop commit and validate as its own Windows workflow.
+
 ### Next
 - Confirm #347 passes before pushing another application commit.
 - Then apply the already prepared Play/Shuffle/Download glyph enlargement/centering change as its own increment; its tests must include the missing `androidx.compose.ui.unit.dp` import.
 - Preserve the context-menu parity and exact automatic-playlist wording audit; do not alter AutoPlay/radio or Liked Music semantics.
 - Revisit real YouTube far-seek manual acceptance and the explicitly deferred brief playback stall only after the approved UI backlog is complete.
+
