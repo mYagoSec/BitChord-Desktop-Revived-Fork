@@ -56,8 +56,8 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 ## 3. Current build / CI state — highest priority
 
 ### Immediate status (2026-12-21; supersedes older run numbers below)
-- **Latest application/test head:** `118d5a4ecde5f2c1e64025a6c3b952c99d794b9e` on `test/integrated-windows-build`.
-- **Latest exact-head Windows CI:** #341–#344 passed their complete Windows portable workflows. #345 initially failed only in two ambience assertions (1,195 tests completed, 2 failed, 6 skipped); correction `118d5a4ecde5f2c1e64025a6c3b952c99d794b9e` fixed both. Windows Portable ZIP [#346](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50789684594), run ID `50789684594`, then passed every stage for exact head `118d5a4ecde5f2c1e64025a6c3b952c99d794b9e`: desktop tests, portable build, Automix/runtime/model check, ZIP packaging, real portable in-place updater test and artifact upload. Artifact `17434010666`: wrapper size 280,221,068 bytes, SHA-256 `1c8d833b2f3c13240b808131d15ceb103493a186193358be3800c09a94cff54f`, expires `2026-12-28T11:35:50Z`. This is the Actions wrapper, not the direct user-facing ZIP. Next queued app change: crop-editor preview guides and Reset crop; do not stack more app changes until its own exact-head CI completes.
+- **Latest application/test head:** `1d540e547f6c683c32d4044af15aeb6a7f7ff0fd` on `test/integrated-windows-build`.
+- **Latest exact-head Windows CI:** #341–#344 passed their complete Windows portable workflows. #345 failed on two ambience test assertions; correction `118d5a4ecde5f2c1e64025a6c3b952c99d794b9e` fixed both. Windows Portable ZIP [#346](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50789684594), run ID `50789684594`, passed every stage for exact head `118d5a4ecde5f2c1e64025a6c3b952c99d794b9e`, including tests, portable build, Automix/runtime/model check, ZIP packaging, real in-place updater and artifact upload. Artifact `17434010666`: wrapper size 280,221,068 bytes; SHA-256 `1c8d833b2f3c13240b808131d15ceb103493a186193358be3800c09a94cff54f`; expires `2026-12-28T11:35:50Z`. It is the Actions wrapper, not direct user delivery. Current app/test head is crop-editor polish `1d540e547f6c683c32d4044af15aeb6a7f7ff0fd`; exact-head Windows Portable ZIP [#347](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50799720857), run ID `50799720857`, is in progress. Do not push another app commit until #347 completes.
 - **Previous attempt:** Windows Portable ZIP [#340](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50773137641), exact head `def4dd9bb983c272b6d24071728ce69552279d02`, failed only at `:desktopApp:compileKotlin`: `DesktopPlaylistOrganizationUi.kt` could not access `DesktopMenuRow` and `DesktopMenuDivider` because they were declared `private` in `DesktopSongMenuUi.kt`. Shared/UI tests and compilation before the desktopApp module passed; portable build/package steps were skipped.
 - **Compile fix:** commit `9fea7d38790fb47bde8cbef8a5a14e1adb8c6583` changes only the visibility of `DesktopMenuRow` and `DesktopMenuDivider` from private to internal so the sidebar can reuse the same menu surface components. No behavior or layout was changed in this correction. #341 is the exact validation of this fix.
 - **Sidebar organization/drag:** Windows Portable ZIP [#336](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50769788762), exact head `afc74dc1ce88c498d90caa66ec05fd0d766b87fa`, passed the full workflow. This validates whole-row playlist drag source, removal of the grip icon, row-sized drag decoration, pointer-relative offset, hover target state and visible insertion marker. The visual still needs manual acceptance in the final consolidated build.
@@ -3557,3 +3557,24 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ### Validation
 - Windows Portable ZIP [#346](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50789684594), run ID `50789684594`, passed all 16 job steps for exact correction SHA `118d5a4ecde5f2c1e64025a6c3b952c99d794b9e`, including the complete Windows desktop test suite and portable updater validation.
 - Artifact ID `17434010666` is an Actions wrapper only; the consolidated, directly extractable user ZIP remains gated on remaining UI work.
+
+
+
+## 74. Crop editor guide and reset control — Windows CI #347 pending (2026-12-21)
+
+### Implementation
+- Application commit: `1d540e547f6c683c32d4044af15aeb6a7f7ff0fd` (`polish(playlists): add crop guides and reset control`).
+- `DesktopPlaylistArtworkDialog.kt` draws a subtle rule-of-thirds guide over the existing square preview canvas only. The guide is a UI overlay and is not part of the crop bitmap or uploaded output.
+- A conditional `Reset crop` action appears beside Zoom only after zoom or crop position differs from defaults; it restores zoom to 1f and horizontal/vertical centres to 0.5f.
+- The existing crop path still processes `originalBytes`; the preview remains a downscaled display aid. Upload format/quality, ownership guard and backend request are unchanged.
+- Exact diff sanity check: only `DesktopPlaylistArtworkDialog.kt`, +36/−1 lines.
+
+### Windows validation
+- Windows Portable ZIP [#347](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50799720857), run ID `50799720857`, validates exact application/test SHA `1d540e547f6c683c32d4044af15aeb6a7f7ff0fd`; workflow has started and is currently in the Gradle cache setup step. Continue checking its exact-head status.
+- Do not send the #346 wrapper or any intermediate package. Wait for the consolidated, directly extractable ZIP after the remaining UI backlog.
+
+### Next
+- Confirm #347 passes before pushing another application commit.
+- Then apply the already prepared Play/Shuffle/Download glyph enlargement/centering change as its own increment; its tests must include the missing `androidx.compose.ui.unit.dp` import.
+- Preserve the context-menu parity and exact automatic-playlist wording audit; do not alter AutoPlay/radio or Liked Music semantics.
+- Revisit real YouTube far-seek manual acceptance and the explicitly deferred brief playback stall only after the approved UI backlog is complete.
