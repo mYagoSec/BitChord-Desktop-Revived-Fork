@@ -9117,6 +9117,7 @@ private fun DesktopSidebarPlaylistRow(
         folders = organization.folders,
         currentFolderId = currentFolderId,
         onDismiss = { menuOpen = false },
+        onOpenPlaylist = onClick,
         onTogglePin = onTogglePin,
         onMoveToFolder = onMoveToFolder,
         onCreateFolder = onCreateFolder,
