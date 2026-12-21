@@ -256,7 +256,7 @@ internal fun DesktopPlaylistFolderPage(
                 Modifier.size(56.dp).clip(RoundedCornerShape(15.dp)).background(Color(folder.colorArgb.toInt())),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(DesktopIcons.Actions.Folder, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+                Icon(DesktopIcons.Settings.Folder, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
             }
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
