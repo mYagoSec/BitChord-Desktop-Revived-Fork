@@ -3104,3 +3104,42 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Do not stack another application-code change until #322 completes all stages: Windows desktop tests, portable build, Automix runtime/model verification, ZIP packaging, in-place updater validation and artifact upload. Record the exact checkout merge ref, step results, artifact ID/digest/expiry, and inspect the downloaded ZIP before marking this cycle complete.
 - PR #11 remains open/draft/unmerged on `test/integrated-windows-build`, targeting `custom` at `f297fab84d813a006634b9c2001931a5133c8900`. No changes to `custom` or upstream; do not merge without the user's approval.
 - Visual confirmation in the Windows app that the status sits beside `Playlist` remains pending until the user tests the portable build. CI tests and packaging do not count as manual visual acceptance.
+
+
+## 55. Section 39 playlist organization — source-level implementation audit (2026-12-21)
+
+### Audit scope and exact source snapshot
+- Audited the actual current application source at application commit `484c86b4a84701d522bec86e3e82a9818418ec44` (privacy UI commit; no playlist-organization source is changed by this commit). The docs-only head after this audit is separate from application code.
+- Files inspected: `DesktopPlaylistOrganization.kt`, `DesktopPlaylistOrganizationUi.kt`, `DesktopPlaylistPins.kt`, `DesktopPlaylistUi.kt`, `DesktopApp.kt`, `DesktopPlaylistOrganizationTest.kt`, and `DesktopPlaylistPinsTest.kt`.
+- The Section 39 scope is **implemented in source at the component/model level**. It should not be treated as manually accepted until the remaining Windows interaction checklist below is completed.
+
+### Sidebar Pin/Unpin and reorder — source implementation confirmed
+- `DesktopSidebarPlaylistRow` routes right-click to `DesktopPlaylistOrganizationContextMenu`, which exposes Pin/Unpin, folder destinations, Move out of folder and New folder. No dedicated pin button is shown on every unpinned row.
+- `DesktopSidebarItem` displays the persistent pin marker only when its `pinned` argument is true. The small 19dp drag handle is a separate drag source; the main row keeps its ordinary click action intact.
+- Playlist rows and folder rows are drop targets. The drop handlers distinguish pinned order, unfiled playlist order, folder-member order, and folder order. The pure pin store reorders only the active account's pins while preserving the other accounts' and legacy entries in their original slots.
+- Remote identities remain account-scoped (`accountId + browseId`); local identities use local playlist IDs. Legacy pin migration and unknown remote IDs are retained rather than silently assigned to another account or deleted.
+
+### Persistent folders — source implementation confirmed
+- The model persists folder name, colour, collapsed state, membership, unpinned folder order and per-folder member order under a versioned local preference key. Folder membership is unique across folders; deleted folders move members back to the unfiled order rather than deleting the playlist identities.
+- UI exposes create, rename/change colour, pin/unpin, collapse/expand, delete, context-menu movement into/out of folders, and drag/drop organization. Clicking a folder opens its folder page; clicking a member uses the existing local or remote collection route.
+- Missing remote memberships remain in serialized state and are omitted only from the current visible projection when that account/playlist is unavailable. Switching filters/accounts does not mutate the saved organization data.
+
+### Add-to-playlist destination grouping — source implementation confirmed
+- `DesktopPlaylistDialog` derives the available destinations after applying its search query, then projects them into pinned playlists, pinned folders, ordinary folder groups and unfiled account/local destinations.
+- The `Fixadas` heading is created only when at least one eligible pinned destination/folder has content. A destination already represented by a pinned folder or its individual pin is filtered out of the other sections, preventing duplicate rows. Search continues to apply across account/local destination lists before grouping.
+- Empty pinned folders and folders with no currently eligible destinations are omitted from the picker; no empty section placeholder is created.
+
+### Existing automated coverage and remaining acceptance
+- `DesktopPlaylistOrganizationTest` covers round-trip persistence, account isolation, folder reordering, folder membership uniqueness, deletion/unfiled recovery, unavailable remote membership retention, member/unfiled ordering and normalization.
+- `DesktopPlaylistPinsTest` covers typed pin migration, account isolation, local pins, folder pins, malformed/duplicate entries, unknown remote IDs and mixed-order reordering that preserves other accounts' slots.
+- These are model/store tests, not Compose UI tests. The static source audit does not prove pointer routing, menu hit targets, drag/drop behavior or visual grouping in a real Windows session.
+- Remaining manual Windows acceptance for Section 39: mixed remote/local pinned ordering by drag; ordinary playlist reorder; moving playlists into/out of folders by both menu and drag/drop; folder create/rename/colour/pin/collapse/delete and folder-page navigation; filtering/account switching without lost memberships; and Add to playlist search/grouping with no duplicate destinations.
+- No duplicate pin store, folder model, or picker implementation should be introduced. The next work should close only a demonstrated gap found during Windows interaction, not re-implement code that is already present.
+
+### Additional process-lifetime audit from approved performance scope
+- `DesktopPlayerHost` and `DesktopListenTogether` both obtain their long-lived coroutine scope from `DesktopApplicationResources.owner.scope`; the listen-together HTTP client is registered with the same resource owner.
+- `DesktopResourceOwner` uses a process/application `SupervisorJob`, cancels its scope on close, and closes registered resources in reverse registration order. `Main.kt` closes the application owner on window disposal and in the application shutdown `finally` path; the owner close operation is idempotent.
+- No independent window-lifetime scope leak was established by this static review. This does not replace runtime validation of a live Listen Together session during window hide/minimize/shutdown.
+
+### Current gate
+- Windows Portable ZIP #322 remains the active exact-head validation for application commit `484c86b4a84701d522bec86e3e82a9818418ec44`; see Section 54. No application-code change is being stacked during this run.
