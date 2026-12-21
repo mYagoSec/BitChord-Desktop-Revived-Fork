@@ -3009,3 +3009,29 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 5. Continue Section 39 in its documented order: sidebar right-click Pin/Unpin and manual reorder, persistent folders, then conditional pinned/folder grouping in Add to playlist. Audit the current organization files first and do not duplicate the typed pin store.
 6. Continue the visual-fluidity investigation using the new resource/artwork diagnostics. Separate UI frame drops, transition cost, and network/decode latency; do not reduce artwork/audio quality or add arbitrary resource caps.
 - PR #11 remains open/draft/unmerged on `test/integrated-windows-build`, targeting `custom`. Do not merge or change `custom`, and do not push to upstream.
+
+## 51. Windows Portable ZIP #320 — exact application head passed all stages (2026-12-21)
+
+### Exact source and workflow result
+- Application source commit validated: `185d80fea7c5a6f03e3ba4b2f2fb6b23914c01cb` (`perf(desktop): streamline artwork memory and decode pipeline`).
+- Windows workflow: [Portable ZIP #320](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50732360759), run ID `50732360759`; result **success**. The pull-request workflow checked out merge ref commit `bbe3a0fa89e5a89443ab4772c1971046277d893e`, which includes application head `185d80f` against the unchanged `custom` base.
+- All substantive steps passed: Windows desktop tests, portable app build, Automix native-runtime/on-demand-model verification, ZIP packaging, actual portable in-place updater validation and artifact upload. The desktop build logged `BUILD SUCCESSFUL in 11m 19s`; the distributable task logged `BUILD SUCCESSFUL in 46s`.
+- Automix verification loaded the Windows JNI DLL and confirmed static runtime imports, target ONNX Runtime and on-demand models.
+- The actual portable ZIP updater test passed replacement in the same directory, waiting for the jpackage launcher parent, retrying transient Win32 file locks, nested Gradle archive-root detection, ambiguous-root rejection without touching the original, rollback after simulated folder-swap failure, ZIP traversal rejection, and installation/verification of the actual generated ZIP.
+- The Windows test task completed successfully. The workflow log does not expose a reliable aggregate test count in its downloaded log; do not invent one.
+
+### Artifact inspected
+- Artifact: `BitChord-Custom-Portable-dev-test`; ID `17409452570`; outer artifact size `280,187,562` bytes; SHA-256 `d3a6006c7a799c62a5d3e154ed829f387c0e2de4141e100a28b53044516ea524`; expires `2026-12-28T05:16:54Z`.
+- [Download artifact from workflow #320](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50732360759/artifacts/17409452570).
+- Downloaded and inspected the artifact wrapper. It contains exactly one file: `BitChord-dev-test-windows-x64-portable.zip` (inner ZIP size `280,187,364` bytes; SHA-256 `b70c31b3ac166886810383256a65147b930dc205ed57d1c74d63f7c9b2dac7b6`). Its archive contains 384 entries, `BitChord/BitChord.exe`, and `BitChord/.bitchord-portable`; it contains no MSI installer.
+- The artifact is a valid CI-produced Windows portable build for the exact application source head. It has **not** been manually tested by the user; no visual acceptance is inferred from CI.
+
+### Branch state after CI
+- The docs-only Section 50 update moved the PR head from application commit `185d80f` to `4b737495dc68743876e55eaa3915947ec2943d46`; it did not change application files. This documentation commit was not part of the completed #320 checkout and does not invalidate the source result for `185d80f`.
+- PR #11 remains open/draft/unmerged, head `test/integrated-windows-build`, base `custom` at `f297fab84d813a006634b9c2001931a5133c8900`. Do not merge or modify `custom`; do not push to upstream.
+
+### Next isolated application change
+- Correct the release-ambience weighted selection and its tests as described in Section 50. Retain all viable warm and cool artwork candidates; use the documented modest warm weighting rather than hard-excluding cool swatches.
+- Split the current misleading test into (a) a comparable-swatch fixture in which warm preference can reasonably win and (b) a stronger cool-swatch fixture where the artwork's materially stronger blue must still win even though a warm candidate exists. Retain neutral fallback and 14dp-bounded header extent tests. The current #320 test suite passed the hard-filter variant; the revised expectations are part of the next change and require a new exact-head Windows Portable ZIP run.
+- Keep playlist privacy restoration as a separate subsequent commit (Section 50). Do not combine it with ambience tuning. After each application commit, wait for all exact-head Windows ZIP, Automix, updater and artifact-upload steps before stacking another app change.
+- PR #11 remains draft/unmerged. No changes to `custom` or upstream.
