@@ -3347,7 +3347,7 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - GitHub artifact ID: `17418260407`; outer wrapper size: `280,205,604` bytes; GitHub SHA-256: `9d312abf81339884bbda2fad2631b759a075fc8c93bf5157ce6d0456aad980e9`; expiry: `2026-12-28T07:48:34Z`.
 - [Download artifact from workflow #324](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50752325118/artifacts/17418260407).
 - Downloaded wrapper contains exactly one inner file: `BitChord-dev-test-windows-x64-portable.zip`, size `280,205,406` bytes; SHA-256 `8afeb5b769565a4efa9ff57e30fae76377e500ec29435137ce6aba43da6da773`.
-- Inner ZIP contains 384 entries and a single archive root `BitChord/`; exactly one executable, `BitChord/BitChord.exe`; portable marker `BitChord/.bitchord-portable`; app configuration `BitChord/app/BitChord.cfg`; no absolute or parent-traversal entry paths were found.
+- Inner ZIP contains 384 entries and a single archive root `BitChord/`; exactly one executable, `BitChord/BitChord.exe`; portable marker `BitChord/.bitchord-portable`; app configuration `BitChord/app/BitChord.cfg`; no absolute or parent-traversal entry paths were found. A full ZIP CRC scan using Python `ZipFile.testzip()` also passed.
 - This confirms a structurally valid Windows portable package. It has not been launched or playback-tested by the user yet.
 
 ### Acceptance boundary and next task
