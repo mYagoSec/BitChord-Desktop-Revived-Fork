@@ -47,15 +47,31 @@ class DesktopCollectionAmbienceTest {
     }
 
     @Test
-    fun warmArtworkSwatchesArePreferredForReleaseHeaders() {
-        val background = Color(0xFF101014)
-        val terracotta = Color(0xFFFF8055)
-        val selected = collectionReleaseAmbienceColor(
-            artworkColors = listOf(Color(0xFF00B8F0), terracotta, Color(0xFF7141A5)),
-            fallback = Color(0xFFC45F3F),
-            background = background,
+    fun warmArtworkGetsAModestPreferenceAmongComparableSwatches() {
+        val warmTerracotta = Color(0xFFC45F3F)
+        val comparableCoolBlue = Color(0xFF4C93B5)
+        assertEquals(
+            warmTerracotta,
+            collectionReleaseAmbienceColor(
+                artworkColors = listOf(comparableCoolBlue, warmTerracotta),
+                fallback = Color(0xFFC45F3F),
+                background = Color(0xFF101014),
+            ),
         )
-        assertEquals(terracotta, selected)
+    }
+
+    @Test
+    fun materiallyStrongerCoolArtworkWinsEvenWhenWarmSwatchExists() {
+        val blue = Color(0xFF00B8F0)
+        val warmTerracotta = Color(0xFFFF8055)
+        assertEquals(
+            blue,
+            collectionReleaseAmbienceColor(
+                artworkColors = listOf(blue, warmTerracotta, Color(0xFF7141A5)),
+                fallback = Color(0xFFC45F3F),
+                background = Color(0xFF101014),
+            ),
+        )
     }
 
     @Test
