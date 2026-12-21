@@ -119,22 +119,71 @@ class DesktopPlaylistOrganizationTest {
     }
 
     @Test
-    fun `unfiled ordering keeps saved entries first and appends new items alphabetically`() {
-        val state = DesktopPlaylistOrganization(
-            unfiledOrder = listOf(remoteB, local),
-        )
-        val ordered = DesktopPlaylistOrganizationStore.orderedUnfiled(
-            state,
-            mapOf(remoteA to "Alpha", remoteB to "Zulu", local to "Bravo"),
+    fun `provider order is the default and title sorting is explicit`() {
+        val available = linkedMapOf(
+            remoteB to "Zulu",
+            local to "Bravo",
+            remoteA to "Alpha",
         )
 
-        assertEquals(listOf(remoteB, local, remoteA), ordered)
+        assertEquals(
+            listOf(remoteB, local, remoteA),
+            DesktopPlaylistOrganizationStore.orderedUnfiled(DesktopPlaylistOrganization(), available),
+        )
+        assertEquals(
+            listOf(remoteA, local, remoteB),
+            DesktopPlaylistOrganizationStore.orderedUnfiled(
+                DesktopPlaylistOrganization(unfiledSortMode = DesktopPlaylistSidebarSortMode.TITLE_ASC),
+                available,
+            ),
+        )
+        assertEquals(
+            listOf(remoteB, local, remoteA),
+            DesktopPlaylistOrganizationStore.orderedUnfiled(
+                DesktopPlaylistOrganization(unfiledSortMode = DesktopPlaylistSidebarSortMode.TITLE_DESC),
+                available,
+            ),
+        )
+    }
+
+    @Test
+    fun `manual ordering retains saved entries and appends new playlists in provider order`() {
+        val state = DesktopPlaylistOrganization(
+            unfiledOrder = listOf(remoteB, remoteA),
+            unfiledSortMode = DesktopPlaylistSidebarSortMode.MANUAL,
+        )
+        val available = linkedMapOf(
+            remoteB to "Zulu",
+            local to "Bravo",
+            remoteA to "Alpha",
+        )
+
+        assertEquals(
+            listOf(remoteB, remoteA, local),
+            DesktopPlaylistOrganizationStore.orderedUnfiled(state, available),
+        )
+        val decoded = DesktopPlaylistOrganizationStore.decode(DesktopPlaylistOrganizationStore.encode(state))
+        assertEquals(DesktopPlaylistSidebarSortMode.MANUAL, decoded.unfiledSortMode)
+    }
+
+    @Test
+    fun `folder expansion state persists without changing folder membership`() {
+        val folder = DesktopPlaylistFolder("one", "One", members = listOf(remoteA, local), collapsed = true)
+        val expanded = DesktopPlaylistOrganizationStore.setFolderCollapsed(
+            DesktopPlaylistOrganization(folders = listOf(folder)),
+            "one",
+            collapsed = false,
+        )
+        val decoded = DesktopPlaylistOrganizationStore.decode(DesktopPlaylistOrganizationStore.encode(expanded))
+
+        assertEquals(false, decoded.folders.single().collapsed)
+        assertEquals(listOf(remoteA, local), decoded.folders.single().members)
     }
 
     @Test
     fun `dragging a newly discovered playlist before another persists both positions`() {
         val moved = DesktopPlaylistOrganizationStore.movePlaylist(
-            DesktopPlaylistOrganization(),
+            DesktopPlaylistOrganization(unfiledSortMode = DesktopPlaylistSidebarSortMode.MANUAL),
             remoteA,
             folderId = null,
             insertBefore = remoteB,
