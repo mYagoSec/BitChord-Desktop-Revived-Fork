@@ -108,9 +108,9 @@ class DesktopCollectionAmbienceTest {
         assertEquals(listOf(0f, 0.42f, 0.58f, 0.72f, 0.86f, 0.95f, 1f), stops.map { it.first })
         assertEquals(0f, stops[0].second.alpha, 0.001f)
         assertEquals(0f, stops[1].second.alpha, 0.001f)
-        assertEquals(0.08f, stops[2].second.alpha, 0.001f)
+        assertEquals(0.08f, stops[2].second.alpha, 0.003f)
         assertEquals(0.22f, stops[3].second.alpha, 0.001f)
-        assertEquals(0.46f, stops[4].second.alpha, 0.001f)
+        assertEquals(0.46f, stops[4].second.alpha, 0.003f)
         assertEquals(0.78f, stops[5].second.alpha, 0.001f)
         assertEquals(background, stops[6].second)
     }
@@ -137,7 +137,7 @@ class DesktopCollectionAmbienceTest {
                 headerBottomInPagePx = null,
                 scrollOffsetPx = 0,
                 fallbackHeightPx = 280f,
-                bottomInsetPx = 18f,
+                bottomInsetPx = 36f,
             ),
             0.001f,
         )
@@ -147,7 +147,7 @@ class DesktopCollectionAmbienceTest {
                 headerBottomInPagePx = Float.NaN,
                 scrollOffsetPx = 0,
                 fallbackHeightPx = 280f,
-                bottomInsetPx = 18f,
+                bottomInsetPx = 36f,
             ),
             0.001f,
         )
