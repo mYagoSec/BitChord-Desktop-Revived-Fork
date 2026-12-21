@@ -56,8 +56,8 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 ## 3. Current build / CI state — highest priority
 
 ### Immediate status (2026-12-21; supersedes older run numbers below)
-- **Latest application/test head:** `1d540e547f6c683c32d4044af15aeb6a7f7ff0fd` on `test/integrated-windows-build`.
-- **Latest exact-head Windows CI:** #341–#344 passed their complete Windows portable workflows. #345 failed on two ambience test assertions; correction `118d5a4ecde5f2c1e64025a6c3b952c99d794b9e` fixed both. Windows Portable ZIP [#346](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50789684594), run ID `50789684594`, passed every stage for exact head `118d5a4ecde5f2c1e64025a6c3b952c99d794b9e`, including tests, portable build, Automix/runtime/model check, ZIP packaging, real in-place updater and artifact upload. Artifact `17434010666`: wrapper size 280,221,068 bytes; SHA-256 `1c8d833b2f3c13240b808131d15ceb103493a186193358be3800c09a94cff54f`; expires `2026-12-28T11:35:50Z`. It is the Actions wrapper, not direct user delivery. Current app/test head is crop-editor polish `1d540e547f6c683c32d4044af15aeb6a7f7ff0fd`; exact-head Windows Portable ZIP [#347](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50799720857), run ID `50799720857`, is in progress. Do not push another app commit until #347 completes.
+- **Latest application/test head:** `14f866215c0720d27791e13ac79efdf0c10f1f60` on `test/integrated-windows-build`.
+- **Latest exact-head Windows CI:** #341–#344 and #346 passed their complete Windows portable workflows. #345 failed on two ambience test assertions, corrected in `118d5a4`; #346 validated that correction and ambience implementation. #347 failed only at `:desktopApp:compileKotlin`: `DesktopPlaylistArtworkDialog.kt:491` could not resolve `PaddingValues`. Correction commit `14f866215c0720d27791e13ac79efdf0c10f1f60` adds the missing `androidx.compose.foundation.layout.PaddingValues` import. Exact-head Windows Portable ZIP [#348](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50804156464), run ID `50804156464`, is in progress for that one-line fix. Do not push another application commit until #348 completes.
 - **Previous attempt:** Windows Portable ZIP [#340](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50773137641), exact head `def4dd9bb983c272b6d24071728ce69552279d02`, failed only at `:desktopApp:compileKotlin`: `DesktopPlaylistOrganizationUi.kt` could not access `DesktopMenuRow` and `DesktopMenuDivider` because they were declared `private` in `DesktopSongMenuUi.kt`. Shared/UI tests and compilation before the desktopApp module passed; portable build/package steps were skipped.
 - **Compile fix:** commit `9fea7d38790fb47bde8cbef8a5a14e1adb8c6583` changes only the visibility of `DesktopMenuRow` and `DesktopMenuDivider` from private to internal so the sidebar can reuse the same menu surface components. No behavior or layout was changed in this correction. #341 is the exact validation of this fix.
 - **Sidebar organization/drag:** Windows Portable ZIP [#336](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50769788762), exact head `afc74dc1ce88c498d90caa66ec05fd0d766b87fa`, passed the full workflow. This validates whole-row playlist drag source, removal of the grip icon, row-sized drag decoration, pointer-relative offset, hover target state and visible insertion marker. The visual still needs manual acceptance in the final consolidated build.
@@ -3560,7 +3560,7 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 
 
 
-## 74. Crop editor guide and reset control — Windows CI #347 pending (2026-12-21)
+## 74. Crop editor guide and reset control — #347 compile failure; import fix in #348 (2026-12-21)
 
 ### Implementation
 - Application commit: `1d540e547f6c683c32d4044af15aeb6a7f7ff0fd` (`polish(playlists): add crop guides and reset control`).
@@ -3570,19 +3570,29 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Exact diff sanity check: only `DesktopPlaylistArtworkDialog.kt`, +36/−1 lines.
 
 ### Windows validation
-- Windows Portable ZIP [#347](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50799720857), run ID `50799720857`, validates exact application/test SHA `1d540e547f6c683c32d4044af15aeb6a7f7ff0fd`; workflow has started and is currently in the Gradle cache setup step. Continue checking its exact-head status.
-- Do not send the #346 wrapper or any intermediate package. Wait for the consolidated, directly extractable ZIP after the remaining UI backlog.
-
-### Prepared next increment (not pushed)
-- Candidate commit on the previous handoff parent: `e3990efe3da22c6dec91bfce89c1dd6f0548cb9c`; re-create it on the updated branch head after #347 passes, without changing its intended diff.
-- `DesktopAccentMode.kt` introduces pure glyph-size helpers: circular collection action glyphs scale from 44% to 52%; the compact labelled Play glyph changes 14→17dp; regular labelled Play changes 18→20dp; icon-only Play scales to 52%.
-- `DesktopSharedPages.kt` applies those sizes only inside the existing `DesktopCircleButton` and `DesktopPlayPill`; button dimensions, click targets, colours, spacing and centered layout remain unchanged.
-- `DesktopAccentModeTest.kt` tests 32/36/50dp circle sizes and compact/regular/icon-only Play sizes. The test file includes the required `androidx.compose.ui.unit.dp` import.
-- Diff is limited to `DesktopAccentMode.kt`, `DesktopSharedPages.kt` and `DesktopAccentModeTest.kt`. Keep it separate from the crop commit and validate as its own Windows workflow.
-
+- Windows Portable ZIP [#347](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50799720857), run ID `50799720857`, failed at `:desktopApp:compileKotlin` for exact application SHA `1d540e547f6c683c32d4044af15aeb6a7f7ff0fd`. Exact compiler diagnostic: `DesktopPlaylistArtworkDialog.kt:491:50 Unresolved reference 'PaddingValues'`. The tests and prior module compilation ran before this compile stop; no portable artifact was produced.
+- Correction commit `14f866215c0720d27791e13ac79efdf0c10f1f60` adds only `import androidx.compose.foundation.layout.PaddingValues` to `DesktopPlaylistArtworkDialog.kt`. Diff is one line; no UI or upload behavior changed.
+- Windows Portable ZIP [#348](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50804156464), run ID `50804156464`, validates the exact import-fix commit `14f866215c0720d27791e13ac79efdf0c10f1f60`; currently running at Gradle cache setup after checkout/JDK success. Do not push another application commit until #348 completes.
 ### Next
 - Confirm #347 passes before pushing another application commit.
 - Then apply the already prepared Play/Shuffle/Download glyph enlargement/centering change as its own increment; its tests must include the missing `androidx.compose.ui.unit.dp` import.
 - Preserve the context-menu parity and exact automatic-playlist wording audit; do not alter AutoPlay/radio or Liked Music semantics.
 - Revisit real YouTube far-seek manual acceptance and the explicitly deferred brief playback stall only after the approved UI backlog is complete.
 
+
+
+
+## 75. Crop editor import correction — Windows CI #348 pending (2026-12-21)
+
+### Correction
+- Commit: `14f866215c0720d27791e13ac79efdf0c10f1f60` (`fix(playlists): import crop reset padding values`).
+- Adds `androidx.compose.foundation.layout.PaddingValues`, the missing import required by the `Reset crop` TextButton's `contentPadding`. No other source or behavior changes.
+
+### Validation
+- Windows Portable ZIP [#348](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50804156464), run ID `50804156464`, is in progress for exact source/test SHA `14f866215c0720d27791e13ac79efdf0c10f1f60`.
+- #347 compile diagnostic is recorded above; no portable output was produced by #347. Do not send any intermediate archive.
+
+### Next
+- Confirm #348 completes all Windows tests/build/package/updater stages before pushing the prepared glyph-size increment.
+- Recreate the glyph-size commit on the current branch head after #348 is green; its earlier candidate `b968623` is based on a prior parent and has not been pushed.
+- Continue sidebar context-menu parity and identify the exact visible automatic-playlist label without changing AutoPlay/radio/Liked Music semantics.
