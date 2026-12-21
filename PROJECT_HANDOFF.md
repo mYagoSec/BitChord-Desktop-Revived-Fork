@@ -3594,6 +3594,7 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 
 ### Next
 - Confirm #348 completes all Windows tests/build/package/updater stages before pushing the prepared glyph-size increment.
-- Prepared glyph-size candidate on this current handoff parent: `477fa85b7ed4209e8bb839263af46d3180f4b2f8` (not pushed). Diff: `DesktopAccentMode.kt` (+20), `DesktopSharedPages.kt` (+2/−4), `DesktopAccentModeTest.kt` (+16). It enlarges the collection action glyphs while preserving button bounds/hitboxes and includes the `dp` import. Push only after #348 passes.
+- Prepared glyph-size candidate on the current handoff parent: `2a4c868b41ecd75d720c9f7b601304cc085a7f32` (not pushed). Diff: `DesktopAccentMode.kt` (+20), `DesktopSharedPages.kt` (+2/−4), `DesktopAccentModeTest.kt` (+16). It enlarges the collection action glyphs while preserving button bounds/hitboxes and includes the `dp` import. Push only after #348 passes.
 - Continue sidebar context-menu parity and identify the exact visible automatic-playlist label without changing AutoPlay/radio/Liked Music semantics.
+
 
