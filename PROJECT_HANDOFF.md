@@ -3289,3 +3289,27 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ### Branch state and acceptance boundary
 - PR #11 remains open/draft/unmerged on `test/integrated-windows-build`; base `custom` remains `f297fab84d813a006634b9c2001931a5133c8900`. No changes to `custom` or upstream.
 - This commit addresses the two reported mechanisms in deterministic tests; it does **not** establish zero stalls on the user's real network/audio endpoint. After CI succeeds, the user still needs to verify a song through multiple ~30-second range boundaries and perform several large forward seeks. Do not claim the user-observed symptom is resolved until that real playback check is done.
+
+
+## 62. Windows Portable ZIP #323 failure diagnosis — missing test import corrected (2026-12-21)
+
+### Exact CI result
+- Windows Portable ZIP [#323](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50740001407), run ID `50740001407`, completed with **failure** for application commit `a6fcd5cf3bd4b89d1d0179fbaf1d67de803b5115` (`fix(playback): prepare range retries and stage large seeks`).
+- The failed job was `Windows portable ZIP / Build Windows portable ZIP`; setup, checkout, JDK 21, Gradle cache and version validation all passed.
+- The Windows desktop test step failed during `:desktopApp:compileTestKotlin`, specifically:
+  `DesktopRangeStreamTest.kt:348:48: Unresolved reference 'TimeUnit'`.
+- Main application Kotlin compilation, Java compilation, desktop classes and JAR completed before the failure. The test sources did not finish compiling, so the tests did **not** execute. Portable build, Automix verification, ZIP packaging, in-place updater validation and artifact upload were skipped. No artifact was produced.
+- This is a missing test import, not a failing playback assertion and not evidence that the new playback implementation passed or failed at runtime.
+
+### Focused correction
+- Inspected the complete test file and the exact application commit diff. The new regression test uses `TimeUnit.SECONDS.toNanos(3)` but did not import the class; earlier tests in the same file use its fully qualified name.
+- Correction commit: [`f899fe92b4bb26129e753a27f3c5c2bf0156806c`](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/commit/f899fe92b4bb26129e753a27f3c5c2bf0156806c) (`fix(test): import TimeUnit for range prefetch regression`).
+- The commit adds only `import java.util.concurrent.TimeUnit` to `desktopApp/src/test/kotlin/com/music/bitchord/desktop/DesktopRangeStreamTest.kt`. It does not alter production code, assertions, timing values or playback behavior.
+- No further application changes should be stacked until the exact-head Windows Portable ZIP run for this correction reaches a terminal result.
+
+### Branch / PR state and next step
+- The development branch contains the application change `a6fcd5c`, followed by the one-line test-compilation correction `f899fe9` and this documentation refresh.
+- PR #11 remains **open, draft and unmerged**, with base `custom`; `custom` remains at `f297fab84d813a006634b9c2001931a5133c8900`.
+- No change was made to the upstream repository or to `custom`. Do not merge without explicit user approval.
+- Next: inspect the exact-head Windows Portable ZIP run triggered by the import correction. If compilation now succeeds, inspect every desktop-test result and all remaining workflow stages, then download and inspect the generated portable artifact. If a real test fails, diagnose that specific assertion before making another focused change.
+- The user's real-network acceptance remains outstanding: test playback beyond multiple ~30-second range boundaries and perform several large forward seeks. CI success alone does not establish that the reported real-world symptom is resolved.
