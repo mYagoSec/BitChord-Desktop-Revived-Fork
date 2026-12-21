@@ -86,6 +86,119 @@ class DesktopInstantPlaybackEngineTest {
         DesktopPlaybackEngine(ended, handoff, output, analysis) { song, _, _, _ -> Result.success(resolve(song)).map { DesktopLiveResolution(it) } }
             .also { engines += it }
 
+    private fun markedWav(seconds: Int, markersHz: Map<Int, Double>, sampleRate: Int = 44_100): File {
+        val frames = sampleRate * seconds
+        val wav = ByteBuffer.allocate(44 + frames * 4).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray())
+            putInt(36 + frames * 4)
+            put("WAVEfmt ".toByteArray())
+            putInt(16); putShort(1); putShort(2)
+            putInt(sampleRate); putInt(sampleRate * 4)
+            putShort(4); putShort(16)
+            put("data".toByteArray()); putInt(frames * 4)
+            for (frame in 0 until frames) {
+                val frequency = markersHz[frame / sampleRate] ?: 220.0
+                val value = (kotlin.math.sin(2.0 * Math.PI * frequency * frame / sampleRate) * 19_000.0)
+                    .toInt().toShort()
+                putShort(value); putShort(value)
+            }
+        }.array()
+        return File.createTempFile("bitchord-seek-cancel-", ".wav").also {
+            files += it
+            it.writeBytes(wav)
+        }
+    }
+
+    /** A real HTTP Range server whose selected target windows can be held and released by a test. */
+    private class RangedMediaServer(
+        private val media: ByteArray,
+        blockedOffsets: Set<Long>,
+    ) : AutoCloseable {
+        val requested = CopyOnWriteArrayList<Long>()
+        private val releases = blockedOffsets.associateWith { CountDownLatch(1) }
+        private val arrived = blockedOffsets.associateWith { CountDownLatch(1) }
+        private val completed = blockedOffsets.associateWith { CountDownLatch(1) }
+        private val executor = java.util.concurrent.Executors.newCachedThreadPool()
+        private val server = com.sun.net.httpserver.HttpServer.create(
+            java.net.InetSocketAddress("127.0.0.1", 0), 0,
+        ).apply { this.executor = executor }
+        val url: String
+
+        init {
+            server.createContext("/audio") { exchange ->
+                var blockedOffset: Long? = null
+                try {
+                    val range = exchange.requestHeaders.getFirst("Range").orEmpty()
+                    val match = Regex("""bytes=(\d+)-(\d+)""").find(range)
+                    if (match == null) {
+                        exchange.sendResponseHeaders(400, -1)
+                        return@createContext
+                    }
+                    val from = match.groupValues[1].toLong()
+                    val requestedEnd = match.groupValues[2].toLong()
+                    requested += from
+                    releases[from]?.let { gate ->
+                        blockedOffset = from
+                        arrived.getValue(from).countDown()
+                        if (!gate.await(8, TimeUnit.SECONDS)) {
+                            exchange.sendResponseHeaders(503, -1)
+                            return@createContext
+                        }
+                    }
+                    if (from >= media.size) {
+                        exchange.responseHeaders.set("Content-Range", "bytes */" + media.size)
+                        exchange.sendResponseHeaders(416, -1)
+                        return@createContext
+                    }
+                    val end = minOf(requestedEnd, media.lastIndex.toLong())
+                    val slice = media.copyOfRange(from.toInt(), end.toInt() + 1)
+                    exchange.responseHeaders.set("Accept-Ranges", "bytes")
+                    exchange.responseHeaders.set("Content-Type", "audio/wav")
+                    exchange.responseHeaders.set("Content-Range", "bytes " + from + "-" + end + "/" + media.size)
+                    exchange.sendResponseHeaders(206, slice.size.toLong())
+                    exchange.responseBody.use { it.write(slice) }
+                } catch (_: java.io.IOException) {
+                    // A superseded/cancelled decoder may close its HTTP request before the gate opens.
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                } finally {
+                    blockedOffset?.let { completed.getValue(it).countDown() }
+                    exchange.close()
+                }
+            }
+            server.start()
+            url = "http://127.0.0.1:" + server.address.port + "/audio"
+        }
+
+        fun awaitRequest(offset: Long, timeoutSeconds: Long = 6): Boolean =
+            arrived[offset]?.await(timeoutSeconds, TimeUnit.SECONDS) ?: false
+
+        fun release(offset: Long) {
+            releases[offset]?.countDown()
+        }
+
+        fun awaitFinished(offset: Long, timeoutSeconds: Long = 3): Boolean =
+            completed[offset]?.await(timeoutSeconds, TimeUnit.SECONDS) ?: true
+
+        override fun close() {
+            releases.values.forEach(CountDownLatch::countDown)
+            server.stop(0)
+            executor.shutdownNow()
+        }
+    }
+
+    private fun zeroCrossings(samples: FloatArray): Int {
+        if (samples.size < 8) return 0
+        var previous = samples[0]
+        var crossings = 0
+        for (index in 2 until samples.size step 2) {
+            val current = samples[index]
+            if ((previous < 0f && current >= 0f) || (previous >= 0f && current < 0f)) crossings++
+            previous = current
+        }
+        return crossings
+    }
+
     @Test fun `mute keeps the selected volume through play pause track and output changes`() {
         val stream = tone()
         val output = Output()
@@ -538,6 +651,126 @@ class DesktopInstantPlaybackEngineTest {
         } finally {
             server.stop(0)
             executor.shutdownNow()
+        }
+    }
+
+
+    @Test
+    fun newerLargeSeekSupersedesBlockedTargetAndOnlyInstallsLatestPcm() {
+        val firstTargetMs = 15_000L
+        val latestTargetMs = 35_000L
+        val file = markedWav(45, mapOf(15 to 660.0, 35 to 1_320.0))
+        val media = file.readBytes()
+        val windowBytes = DesktopRangeStream.DEFAULT_WINDOW.toLong()
+        fun rangeStart(targetMs: Long): Long {
+            val targetByteOffset = 44L + targetMs * 44_100L * 4L / 1_000L
+            return targetByteOffset - (targetByteOffset % windowBytes)
+        }
+        val firstRange = rangeStart(firstTargetMs)
+        val latestRange = rangeStart(latestTargetMs)
+        val server = RangedMediaServer(media, setOf(firstRange))
+        val output = Output(acceleration = 2)
+        val player = engine(output) {
+            DesktopStream(server.url, sourceId = "youtube", windowedReads = true)
+        }
+        try {
+            player.load(song("superseded-seek"))
+            waitFor("initial PCM before the first staged seek") {
+                output.writes > 0 &&
+                    player.state.value.song?.videoId == "superseded-seek" &&
+                    !player.state.value.awaitingAudio
+            }
+            val seeksBefore = player.state.value.seeks
+            player.seekTo(firstTargetMs)
+            assertTrue(
+                server.awaitRequest(firstRange),
+                "the first target range was not requested",
+            )
+            assertTrue(player.state.value.isPlaying, "the old deck should remain audible while the first target is blocked")
+
+            player.seekTo(latestTargetMs)
+            assertTrue(
+                server.awaitRequest(latestRange, 8),
+                "the newer target range was not requested after superseding the first seek",
+            )
+            waitFor("latest seek installs its own target PCM") {
+                val state = player.state.value
+                state.song?.videoId == "superseded-seek" &&
+                    state.seeks == seeksBefore + 1 &&
+                    state.positionMs in latestTargetMs..(latestTargetMs + 250L) &&
+                    !state.awaitingAudio &&
+                    zeroCrossings(output.lastSamples) > 80
+            }
+            assertTrue(
+                zeroCrossings(output.lastSamples) > 80,
+                "the latest deck must output the unique 1,320 Hz marker, not the first seek's 660 Hz marker",
+            )
+            assertTrue(server.requested.contains(latestRange), "the newer target's actual HTTP Range must be fetched")
+
+            // Let the cancelled first request return after the newer deck is already live.
+            server.release(firstRange)
+            assertTrue(server.awaitFinished(firstRange), "the superseded HTTP handler did not finish")
+            Thread.sleep(180)
+            val afterStaleResponse = player.state.value
+            assertEquals("superseded-seek", afterStaleResponse.song?.videoId)
+            assertEquals(seeksBefore + 1, afterStaleResponse.seeks, "the stale seek must never install a second deck")
+            assertTrue(
+                afterStaleResponse.positionMs >= latestTargetMs &&
+                    afterStaleResponse.positionMs < latestTargetMs + 5_000L,
+                "the stale first target changed the latest playhead: ${afterStaleResponse.positionMs}ms",
+            )
+            assertNull(afterStaleResponse.error)
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
+    fun pauseCancelsBlockedLargeSeekAndNeverInstallsItsTarget() {
+        val targetMs = 15_000L
+        val file = markedWav(45, mapOf(15 to 660.0))
+        val media = file.readBytes()
+        val windowBytes = DesktopRangeStream.DEFAULT_WINDOW.toLong()
+        val targetByteOffset = 44L + targetMs * 44_100L * 4L / 1_000L
+        val targetRange = targetByteOffset - (targetByteOffset % windowBytes)
+        val server = RangedMediaServer(media, setOf(targetRange))
+        val output = Output(acceleration = 2)
+        val player = engine(output) {
+            DesktopStream(server.url, sourceId = "youtube", windowedReads = true)
+        }
+        try {
+            player.load(song("paused-staged-seek"))
+            waitFor("initial PCM before pausing staged seek") {
+                output.writes > 0 &&
+                    player.state.value.song?.videoId == "paused-staged-seek" &&
+                    !player.state.value.awaitingAudio
+            }
+            val seeksBefore = player.state.value.seeks
+            player.seekTo(targetMs)
+            assertTrue(
+                server.awaitRequest(targetRange),
+                "the staged target range was not requested before pause",
+            )
+            player.pause()
+            waitFor("playback pauses while the target remains blocked") { !player.state.value.isPlaying }
+            Thread.sleep(180)
+            val pausedState = player.state.value
+            val pausedPositionMs = pausedState.positionMs
+            assertTrue(pausedPositionMs < targetMs - 1_000L, "the blocked target must not move the paused playhead")
+            assertEquals(seeksBefore, pausedState.seeks, "the staged seek must not commit before its target PCM exists")
+
+            server.release(targetRange)
+            assertTrue(server.awaitFinished(targetRange), "the cancelled target HTTP handler did not finish")
+            Thread.sleep(250)
+            val afterLateResponse = player.state.value
+            assertEquals("paused-staged-seek", afterLateResponse.song?.videoId)
+            assertFalse(afterLateResponse.isPlaying, "a late target response must not resume paused playback")
+            assertEquals(seeksBefore, afterLateResponse.seeks, "a cancelled seek must not install after pause")
+            assertEquals(pausedPositionMs, afterLateResponse.positionMs, "a cancelled seek must not move the paused playhead")
+            assertFalse(afterLateResponse.awaitingAudio)
+            assertNull(afterLateResponse.error)
+        } finally {
+            server.close()
         }
     }
 

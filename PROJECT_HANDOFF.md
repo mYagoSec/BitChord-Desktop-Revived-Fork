@@ -3812,3 +3812,26 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ### Branch / PR guard
 - PR #11 remains open, draft and unmerged, targeting `custom`; latest head is `1d21a0fa81436afb6205e33d3f8ddb44ccd9d03b`.
 - Do not merge, retarget or modify `custom`; do not push to upstream.
+
+## 83. Large-seek cancellation regressions added; Windows Portable ZIP #356 passed (2026-12-21)
+
+### CI #356
+- Windows Portable ZIP [#356](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50916345950), run ID `50916345950`, passed all 13 substantive workflow stages for documentation head `c3e847c33085f655a3ddb37b0dafe8c65b20c8c6`.
+- Windows desktop tests, portable app build, required `:desktopApp:buildAnalysisNative`, Automix DLL/runtime/model verification, ZIP packaging, the real in-place updater exercise and artifact upload all completed successfully.
+- This run validated the handoff-only commit after AutoPlay heading commit `1d21a0f`; the new seek-cancellation tests described below are a separate test-only increment and still require exact-head CI #357.
+
+### Test-only seek cancellation coverage
+- Added a generated 45-second WAV with distinct 660 Hz and 1,320 Hz markers at 15 and 35 seconds, plus a controllable local HTTP Range server that can hold a selected target window until the test releases it.
+- `newerLargeSeekSupersedesBlockedTargetAndOnlyInstallsLatestPcm` holds the first large-seek range open, requests a newer far-forward target, and requires the newer target's actual HTTP range, playhead and unique PCM marker to be installed. It then releases the obsolete HTTP response and verifies that seek count and playhead remain on the latest target.
+- `pauseCancelsBlockedLargeSeekAndNeverInstallsItsTarget` pauses while the target range is held, releases the late response and verifies playback remains paused, the same track and playhead remain selected, no seek commit occurs and no audio-starvation/error state is introduced.
+- No production decoder, range-fetch, seek or audio-quality code is changed. These tests exercise existing generation invalidation and cancellation behavior rather than altering it.
+
+### Validation boundary and next
+1. Run exact-head Windows Portable ZIP #357; require all desktop tests, native build/runtime checks, packaging and updater steps to pass.
+2. These are integration tests against generated WAV/range responses. They do not prove real YouTube WebM/Opus cue accuracy; manual large-forward-seek acceptance in the user's Windows session remains required.
+3. After #357, record the exact CI outcome and then continue the consolidated real-track seek and UI acceptance. Keep the brief playback-stall investigation deferred until the user's manual seek acceptance and approved Windows UI checks are complete.
+
+### Branch / PR guard
+- PR #11 remains open, draft and unmerged, targeting `custom`; working branch is `test/integrated-windows-build`.
+- This increment must be committed only on the working branch. Do not modify `custom`, retarget or merge the PR without explicit approval, or push to upstream.
+
