@@ -43,6 +43,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -623,6 +625,7 @@ private fun DesktopTabbedLibrary(
     var filterQuery by rememberSaveable { mutableStateOf("") }
     val globalSort by AppUi.host.librarySort.collectAsStateWithLifecycle()
     var localSort by rememberSaveable { mutableStateOf<LibrarySort?>(null) }
+    var sortMenuOpen by rememberSaveable { mutableStateOf(false) }
     val activeSort = localSort ?: globalSort
     val gridState = rememberLazyGridState()
 
@@ -733,31 +736,51 @@ private fun DesktopTabbedLibrary(
                             )
                         }
                     }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f))
-                            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
-                            .clickable {
-                                localSort = when (activeSort) {
-                                    LibrarySort.DEFAULT -> LibrarySort.TITLE_ASC
-                                    LibrarySort.TITLE_ASC -> LibrarySort.TITLE_DESC
-                                    LibrarySort.TITLE_DESC -> LibrarySort.DEFAULT
-                                }
+                    Box {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f))
+                                .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
+                                .clickable { sortMenuOpen = true }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                        ) {
+                            val sortLabel = when (activeSort) {
+                                LibrarySort.DEFAULT -> "Sort: Default"
+                                LibrarySort.TITLE_ASC -> "Sort: A–Z"
+                                LibrarySort.TITLE_DESC -> "Sort: Z–A"
                             }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                    ) {
-                        val sortLabel = when (activeSort) {
-                            LibrarySort.DEFAULT -> "Sort: Default"
-                            LibrarySort.TITLE_ASC -> "Sort: A–Z"
-                            LibrarySort.TITLE_DESC -> "Sort: Z–A"
+                            Text(
+                                text = "$sortLabel  ▾",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                            )
                         }
-                        Text(
-                            text = sortLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                        )
+                        DropdownMenu(
+                            expanded = sortMenuOpen,
+                            onDismissRequest = { sortMenuOpen = false },
+                        ) {
+                            LibrarySort.entries.forEach { option ->
+                                val optionLabel = when (option) {
+                                    LibrarySort.DEFAULT -> "Default"
+                                    LibrarySort.TITLE_ASC -> "A–Z"
+                                    LibrarySort.TITLE_DESC -> "Z–A"
+                                }
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = if (activeSort == option) "✓  $optionLabel" else optionLabel,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    },
+                                    onClick = {
+                                        localSort = option
+                                        sortMenuOpen = false
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
