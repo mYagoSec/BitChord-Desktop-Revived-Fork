@@ -21,7 +21,6 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
 import java.time.Duration
-import java.util.Locale
 import javax.imageio.ImageIO
 
 /**
@@ -44,24 +43,6 @@ internal class DesktopYouTubeDataApi(
         val width: Int?,
         val height: Int?,
     )
-
-    /** Only values returned explicitly by playlists.list(status.privacyStatus) are accepted. */
-    enum class PlaylistPrivacyStatus(val apiValue: String) {
-        PRIVATE("private"),
-        UNLISTED("unlisted"),
-        PUBLIC("public");
-
-        companion object {
-            fun fromApiValue(value: String?): PlaylistPrivacyStatus? = when (
-                value?.trim()?.lowercase(Locale.ROOT)
-            ) {
-                "private" -> PRIVATE
-                "unlisted" -> UNLISTED
-                "public" -> PUBLIC
-                else -> null
-            }
-        }
-    }
 
     /** A channel returned by the authenticated channels.list(mine=true) query. */
     data class OwnedChannel(
@@ -175,39 +156,6 @@ internal class DesktopYouTubeDataApi(
         resolved.takeIf { candidate ->
             listOwnedChannelsBlocking(accessToken).any { owned -> owned.id == candidate.id }
         }
-    }
-
-    /**
-     * Reads a playlist's visibility from the YouTube Data API for the caller's explicitly
-     * authorized Google account. A missing/mismatched playlist, omitted field, or unknown enum
-     * returns null; authorization and transport failures are allowed to propagate to the caller.
-     *
-     * This is read-only and never infers privacy from playlist ownership or library state.
-     */
-    suspend fun getPlaylistPrivacyStatus(
-        accessToken: String,
-        playlistId: String,
-    ): PlaylistPrivacyStatus? = withContext(Dispatchers.IO) {
-        require(accessToken.isNotBlank()) { "YouTube Data API sign-in is required" }
-        val requestedId = playlistId.trim()
-        require(requestedId.isNotBlank()) { "Playlist ID is missing" }
-
-        val body = getJson(
-            accessToken,
-            apiUrl(
-                "playlists",
-                listOf(
-                    "part" to "status",
-                    "id" to requestedId,
-                    "maxResults" to "1",
-                ),
-            ),
-        )
-        val playlist = body.array("items").firstNotNullOfOrNull { element ->
-            element.jsonObjectOrNull()?.takeIf { it.string("id") == requestedId }
-        } ?: return@withContext null
-        val value = playlist["status"]?.jsonObjectOrNull()?.string("privacyStatus")
-        PlaylistPrivacyStatus.fromApiValue(value)
     }
 
     /**
