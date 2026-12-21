@@ -3535,10 +3535,14 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - `DesktopCollectionAmbienceTest` checks the updated measured/fallback extents, vertical alpha positions and dark/light horizontal stop profiles.
 
 ### Windows validation
-- The exact-head Windows Portable ZIP workflow for `226bc37a3542fa544024331be7ff161686fb7a62` was triggered by the branch update but was not visible in the Actions listing at the last check. Verify its run ID/status and do not stack app changes until it completes.
+- Windows Portable ZIP [#345](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50787253214), run ID `50787253214`, is running for exact app/test SHA `226bc37a3542fa544024331be7ff161686fb7a62`. Setup/JDK/cache/version passed; Windows desktop tests are still running. Do not push another application commit until #345 completes.
 - #344 and its predecessor #341–#343 passed all stages. Do not send their intermediate ZIPs; the consolidated user build is still pending.
 
 ### Next
-- Confirm the ambience change passes on Windows; then polish custom artwork editing with preview-only crop guides and a Reset crop control.
+- Static review found a mismatch in the fallback geometry test: both fallback calls still pass 18dp while expecting the 244dp result for a 36dp inset. With 18dp, the helper correctly returns 262dp. Correction candidate `b06a01419de0506efcf6de6f12e3bcb0febb5cd8` changes both calls to 36dp; it is not pushed while #345 runs. After #345 finishes, apply the correction if that test is the reported failure.
 - Refine the Play/Shuffle/Download glyph size/centering once the exact component source is located.
 - Preserve the sidebar context-menu parity requirement and identify the exact unwanted automatic-playlist wording without changing AutoPlay/radio behaviour.
+
+
+### Prepared follow-up (not pushed)
+- Artwork editor candidate `443c4956245ee5c4649245e3d6310954a151afad` adds a rule-of-thirds guide over the crop preview and a conditional Reset crop control. The guide is preview-only; upload still crops original image bytes. This candidate follows the test-correction candidate and has not been pushed.
