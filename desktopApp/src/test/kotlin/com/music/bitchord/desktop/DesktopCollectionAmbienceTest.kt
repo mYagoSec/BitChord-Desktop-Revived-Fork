@@ -105,23 +105,25 @@ class DesktopCollectionAmbienceTest {
         val background = Color(0xFF101014)
         val stops = collectionAmbienceFadeStops(background)
 
-        assertEquals(listOf(0f, 0.68f, 0.86f, 0.95f, 1f), stops.map { it.first })
+        assertEquals(listOf(0f, 0.42f, 0.58f, 0.72f, 0.86f, 0.95f, 1f), stops.map { it.first })
         assertEquals(0f, stops[0].second.alpha, 0.001f)
         assertEquals(0f, stops[1].second.alpha, 0.001f)
-        assertEquals(0.40f, stops[2].second.alpha, 0.001f)
-        assertEquals(0.78f, stops[3].second.alpha, 0.001f)
-        assertEquals(background, stops[4].second)
+        assertEquals(0.08f, stops[2].second.alpha, 0.001f)
+        assertEquals(0.22f, stops[3].second.alpha, 0.001f)
+        assertEquals(0.46f, stops[4].second.alpha, 0.001f)
+        assertEquals(0.78f, stops[5].second.alpha, 0.001f)
+        assertEquals(background, stops[6].second)
     }
 
     @Test
     fun releaseAmbienceEndsSlightlyBeforeHeaderBoundaryAndFollowsScrolling() {
         assertEquals(
-            512f,
+            494f,
             collectionAmbienceExtentPx(
                 headerBottomInPagePx = 430f,
                 scrollOffsetPx = 100,
                 fallbackHeightPx = 280f,
-                bottomInsetPx = 18f,
+                bottomInsetPx = 36f,
             ),
             0.001f,
         )
@@ -130,7 +132,7 @@ class DesktopCollectionAmbienceTest {
     @Test
     fun releaseAmbienceUsesCompactSafeFallbackBeforeLayoutMeasurement() {
         assertEquals(
-            262f,
+            244f,
             collectionAmbienceExtentPx(
                 headerBottomInPagePx = null,
                 scrollOffsetPx = 0,
@@ -140,7 +142,7 @@ class DesktopCollectionAmbienceTest {
             0.001f,
         )
         assertEquals(
-            262f,
+            244f,
             collectionAmbienceExtentPx(
                 headerBottomInPagePx = Float.NaN,
                 scrollOffsetPx = 0,
@@ -149,5 +151,23 @@ class DesktopCollectionAmbienceTest {
             ),
             0.001f,
         )
+    } 
+    @Test
+    fun horizontalArtworkWashUsesSmootherDarkAndLightThemeStops() {
+        val dark = collectionAmbienceHorizontalAlphaStops(isDark = true)
+        val light = collectionAmbienceHorizontalAlphaStops(isDark = false)
+
+        val expectedPositions = listOf(0f, 0.14f, 0.32f, 0.50f, 0.68f, 0.86f, 1f)
+        assertEquals(expectedPositions, dark.map { it.first })
+        assertEquals(expectedPositions, light.map { it.first })
+        assertEquals(0.35f, dark[3].second, 0.001f)
+        assertEquals(0.22f, light[3].second, 0.001f)
+        assertTrue(dark[3].second > dark.first().second)
+        assertTrue(dark[3].second > dark.last().second)
+        assertTrue(light[3].second > light.first().second)
+        assertTrue(light[3].second > light.last().second)
+        assertTrue(dark.all { (_, alpha) -> alpha in 0f..1f })
+        assertTrue(light.all { (_, alpha) -> alpha in 0f..1f })
     }
+
 }

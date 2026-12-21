@@ -12726,7 +12726,7 @@ private fun DesktopCollectionPage(
     var collectionAmbienceEndPx by remember(collection.browseId) { mutableStateOf(0f) }
     // End the wash a little before the release header boundary so it does not wash the track list.
     val collectionAmbienceFallbackHeightPx = with(ambienceDensity) { 280.dp.toPx() }
-    val collectionAmbienceBottomInsetPx = with(ambienceDensity) { 18.dp.toPx() }
+    val collectionAmbienceBottomInsetPx = with(ambienceDensity) { 36.dp.toPx() }
     val collectionAmbienceHeightPx = collectionAmbienceEndPx.takeIf { it > 0f }
         ?: (collectionAmbienceFallbackHeightPx - collectionAmbienceBottomInsetPx).coerceAtLeast(1f)
     val collectionHeaderFadeColor = MaterialTheme.colorScheme.background
@@ -12804,13 +12804,11 @@ private fun DesktopCollectionPage(
                             // spans artwork and copy without creating isolated circular spotlights.
                             drawRect(
                                 Brush.horizontalGradient(
-                                    colorStops = arrayOf(
-                                        0f to animatedGlowColor.copy(alpha = if (DesktopTheme.isDark) 0.12f else 0.07f),
-                                        0.16f to animatedGlowColor.copy(alpha = if (DesktopTheme.isDark) 0.26f else 0.16f),
-                                        0.48f to animatedGlowColor.copy(alpha = if (DesktopTheme.isDark) 0.31f else 0.19f),
-                                        0.78f to animatedGlowColor.copy(alpha = if (DesktopTheme.isDark) 0.23f else 0.13f),
-                                        1f to animatedGlowColor.copy(alpha = if (DesktopTheme.isDark) 0.09f else 0.055f),
-                                    ),
+                                    colorStops = collectionAmbienceHorizontalAlphaStops(DesktopTheme.isDark)
+                                        .map { (position, alpha) ->
+                                            position to animatedGlowColor.copy(alpha = alpha)
+                                        }
+                                        .toTypedArray(),
                                 ),
                             )
                             // Fade the wash back to the page surface at the header's lower edge.

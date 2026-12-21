@@ -55,11 +55,40 @@ internal fun collectionReleaseAmbienceColor(
  */
 internal fun collectionAmbienceFadeStops(background: Color): Array<Pair<Float, Color>> = arrayOf(
     0f to Color.Transparent,
-    0.68f to Color.Transparent,
-    0.86f to background.copy(alpha = 0.40f),
+    0.42f to Color.Transparent,
+    0.58f to background.copy(alpha = 0.08f),
+    0.72f to background.copy(alpha = 0.22f),
+    0.86f to background.copy(alpha = 0.46f),
     0.95f to background.copy(alpha = 0.78f),
     1f to background,
 )
+
+/**
+ * A seven-stop horizontal field softens the colour roll-off while keeping a little more
+ * artwork saturation through the middle of the header. All stops stay in vector space.
+ */
+internal fun collectionAmbienceHorizontalAlphaStops(isDark: Boolean): Array<Pair<Float, Float>> =
+    if (isDark) {
+        arrayOf(
+            0f to 0.10f,
+            0.14f to 0.22f,
+            0.32f to 0.30f,
+            0.50f to 0.35f,
+            0.68f to 0.31f,
+            0.86f to 0.18f,
+            1f to 0.06f,
+        )
+    } else {
+        arrayOf(
+            0f to 0.045f,
+            0.14f to 0.12f,
+            0.32f to 0.18f,
+            0.50f to 0.22f,
+            0.68f to 0.18f,
+            0.86f to 0.095f,
+            1f to 0.035f,
+        )
+    }
 
 internal fun collectionAmbienceContrastRatio(foreground: Color, background: Color): Float {
     val first = foreground.luminance()
