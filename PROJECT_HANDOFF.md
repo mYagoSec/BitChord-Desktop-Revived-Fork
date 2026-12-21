@@ -3035,3 +3035,28 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Split the current misleading test into (a) a comparable-swatch fixture in which warm preference can reasonably win and (b) a stronger cool-swatch fixture where the artwork's materially stronger blue must still win even though a warm candidate exists. Retain neutral fallback and 14dp-bounded header extent tests. The current #320 test suite passed the hard-filter variant; the revised expectations are part of the next change and require a new exact-head Windows Portable ZIP run.
 - Keep playlist privacy restoration as a separate subsequent commit (Section 50). Do not combine it with ambience tuning. After each application commit, wait for all exact-head Windows ZIP, Automix, updater and artifact-upload steps before stacking another app change.
 - PR #11 remains draft/unmerged. No changes to `custom` or upstream.
+
+## 52. Release ambience weighted-palette correction — exact-head Windows Portable ZIP #321 running (2026-12-21)
+
+### Application change
+- Application commit: `a5a8818478061dad438b0d847033055eb026471a`, `fix(collection): balance warm preference with artwork palette`.
+- Replaced the hard warm-candidate filter (`MIN_WARM_ORANGE_AFFINITY = 0.46`) with the documented 30% warm-colour weighting (`WARM_ORANGE_PREFERENCE = 0.30`) in `collectionReleaseAmbienceColor`.
+- Every swatch that meets the chroma and release-contrast thresholds remains eligible. Warm orange/terracotta gains a modest ranking preference, but a materially stronger cool colour can still win. The fallback is still used only when no artwork swatch passes the existing thresholds.
+- The broad horizontal wash, palette extraction, 14dp lower inset, gradient fade, animation and other collection behaviours were not changed.
+
+### Focused test correction
+- Replaced the old test that expected terracotta to beat a materially brighter/saturated blue with two distinct behavioural tests:
+  - `warmArtworkGetsAModestPreferenceAmongComparableSwatches`: warm terracotta wins over a comparable cool blue swatch.
+  - `materiallyStrongerCoolArtworkWinsEvenWhenWarmSwatchExists`: the strong blue cover swatch wins even though a warm candidate is also present.
+- Retained the no-warm-candidate cool-palette test, neutral/fallback test, broad fade tests and measured/fallback 14dp extent tests.
+- The two changed files are `DesktopCollectionAmbience.kt` and `DesktopCollectionAmbienceTest.kt`; no privacy, artwork cache, playlist organization, audio or unrelated UI source was changed in this commit.
+
+### Exact-head Windows validation
+- Windows Portable ZIP [#321](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50734574795), run ID `50734574795`, validates exact application commit `a5a8818478061dad438b0d847033055eb026471a`.
+- At this handoff update the run is `in_progress`; checkout completed, JDK 21 setup is running, and the desktop tests/build/Automix/package/updater/artifact stages are pending. No artifact exists yet.
+- Do not stack application changes while #321 runs. Inspect the exact warm/cool test outcomes and the full remaining workflow after completion. A green unit-test task is not enough: require portable build, Automix verification, ZIP, in-place updater validation and artifact upload.
+- User-side visual validation of the wash against different album/playlist covers and of the 14dp-shortened lower edge remains pending. CI is not visual acceptance.
+
+### Branch / next work
+- PR #11 remains open/draft/unmerged, head `test/integrated-windows-build`, base `custom` at `f297fab84d813a006634b9c2001931a5133c8900`. Do not merge or modify `custom`, and do not push to upstream.
+- After #321 succeeds, restore Section 48's verified Public/Private/Unlisted playlist metadata in a separate commit with account/identity safeguards and focused tests, then run a separate exact-head Windows Portable ZIP. Do not combine it with this ambience correction.
