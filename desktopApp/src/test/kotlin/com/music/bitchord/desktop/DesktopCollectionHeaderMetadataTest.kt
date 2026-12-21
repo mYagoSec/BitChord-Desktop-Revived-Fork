@@ -19,21 +19,22 @@ class DesktopCollectionHeaderMetadataTest {
     }
 
     @Test
-    fun playlistMetadataDoesNotShowItsPrivacyStatus() {
+    fun playlistPrivacyIsEmbeddedBesidePlaylistTypeInTheSameMetadataLine() {
         assertEquals(
-            "Playlist · 2026 · 35 songs · 2 hr 10 min",
+            "Playlist · Public · 2026 · 35 songs · 2 hr 10 min",
             desktopCollectionMetadataLine(
                 typeLabel = "Playlist",
                 genre = null,
                 releaseYear = "2026",
                 songCount = 35,
                 duration = "2 hr 10 min",
+                privacy = " Public ",
             ),
         )
     }
 
     @Test
-    fun albumMetadataContainsOnlyAlbumFacts() {
+    fun albumMetadataNeverReceivesPlaylistPrivacy() {
         assertEquals(
             "Album · 2024 · 12 songs · 48 min",
             desktopCollectionMetadataLine(
@@ -42,6 +43,22 @@ class DesktopCollectionHeaderMetadataTest {
                 releaseYear = "2024",
                 songCount = 12,
                 duration = "48 min",
+                privacy = "Private",
+            ),
+        )
+    }
+
+    @Test
+    fun blankPlaylistPrivacyDoesNotCreateAnEmptySeparator() {
+        assertEquals(
+            "Playlist · 2026 · 35 songs",
+            desktopCollectionMetadataLine(
+                typeLabel = "Playlist",
+                genre = null,
+                releaseYear = "2026",
+                songCount = 35,
+                duration = null,
+                privacy = " ",
             ),
         )
     }

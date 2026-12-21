@@ -12616,6 +12616,13 @@ private fun DesktopCollectionPage(
         BrowseType.ARTIST -> "Artist"
         BrowseType.OTHER -> "Collection"
     }
+    val playlistPrivacyLabel = rememberDesktopPlaylistPrivacyLabel(
+        playlistId = collection.playlistId,
+        isYouTubePlaylist = collection.type == BrowseType.PLAYLIST &&
+            collection.browseId.startsWith("VL") &&
+            !collection.browseId.startsWith(SPOTIFY_PAGE_PREFIX),
+        activeAccount = activeAccount,
+    )
     val totalSeconds = remember(songs) { songs.sumOf { it.durationText.durationMillis() / 1_000L } }
     val coverUrl = collection.thumbnailUrl ?: songs.firstOrNull()?.thumbnailUrl
     val playlistHeaderAmbience by DesktopArtworkAmbienceSettings.playlistHeaderEnabled.collectAsState()
@@ -12652,6 +12659,7 @@ private fun DesktopCollectionPage(
         releaseYear = subtitleParts.firstOrNull { it.matches(Regex("\\d{4}")) },
         songCount = songs.size,
         duration = totalSeconds.takeIf { it > 0 }?.let(::formatCollectionDuration),
+        privacy = playlistPrivacyLabel,
     )
     val collectionListState = remember(collection.browseId) { LazyListState() }
     val ambienceDensity = LocalDensity.current
