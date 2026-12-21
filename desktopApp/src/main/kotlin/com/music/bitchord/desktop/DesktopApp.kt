@@ -8558,7 +8558,7 @@ private fun DesktopSidebar(
                             modifier = Modifier.size(26.dp),
                         ) {
                             Icon(
-                                DesktopIcons.Actions.Sort,
+                                DesktopIcons.Navigation.Sort,
                                 "Sort playlists",
                                 tint = DesktopSecondary,
                                 modifier = Modifier.size(15.dp),
@@ -9139,7 +9139,7 @@ private fun DesktopSidebarFolderRow(
         onContextMenu = { menuOpen = true },
         dragItem = DesktopPlaylistOrganizationDragItem.Folder(folder.id),
         pinned = pinned,
-        trailingIcon = if (folder.collapsed) DesktopIcons.Navigation.ChevronRight else DesktopIcons.Navigation.ExpandMore,
+        trailingIcon = if (folder.collapsed) DesktopIcons.Navigation.ChevronRight else DesktopIcons.Window.ExpandMore,
         onClick = onClick,
     )
     DesktopPlaylistFolderContextMenu(
@@ -9298,7 +9298,7 @@ private fun DesktopSidebarItem(
         trailingIcon?.let { icon ->
             Icon(
                 icon,
-                contentDescription = if (icon == DesktopIcons.Navigation.ExpandMore) "Collapse folder" else "Expand folder",
+                contentDescription = if (icon == DesktopIcons.Window.ExpandMore) "Collapse folder" else "Expand folder",
                 tint = DesktopSecondary,
                 modifier = Modifier.size(16.dp),
             )
