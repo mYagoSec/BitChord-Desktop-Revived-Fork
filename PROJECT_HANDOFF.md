@@ -43,7 +43,7 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 
 ## 2. User constraints — do not lose these
 
-- Deliver **Windows portable ZIP only**. Do not spend time on Linux, Android, MSI, setup installers, or other packaging targets unless the user explicitly changes this requirement.
+- Deliver **Windows portable ZIP only**, as a **single directly extractable ZIP**. When opened/extracted, the archive root must immediately contain the `BitChord/` application folder and its files. **Never send the GitHub Actions artifact wrapper ZIP** that contains another `.zip` inside; download the Actions artifact, extract its wrapper, and share the inner portable ZIP itself. GitHub Actions may continue using its automatic wrapper internally for artifact transport, but that wrapper is not the user-facing download. Before sharing any BitChord ZIP, inspect its root and confirm there is no nested ZIP. Do not spend time on Linux, Android, MSI, setup installers, or other packaging targets unless the user explicitly changes this requirement.
 - Preserve the original app's behavior, audio quality, image quality, and general visual identity. Do not degrade bitrate, sample rate, or audio engine quality as a performance shortcut.
 - Do not recommend hardware upgrades as a solution. Work with the existing code and current target.
 - Work incrementally: preferably one coherent feature/fix per commit, then run the relevant tests/CI before stacking unrelated changes. Large batches make failures difficult to isolate and cancel/restart CI unnecessarily.
@@ -3355,3 +3355,19 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - **Next task:** user launches this exact portable ZIP and tests (1) a song beyond multiple range boundaries after the previously reported complete stop near `00:30`, and (2) several large forward seeks to uncached positions. Observe whether audio continues during target preparation, the target position is reached correctly, there is no stale replay/rewind, and the player remains responsive. Preserve exact playback quality, codec, sample rate, bitrate and resolver budget.
 - Do not add unrelated playback tuning or claim the symptom is fixed without the real playback result. If a reproducible problem remains, capture bounded diagnostics (no signed URLs, cookies, auth headers, account IDs or song titles) and make the narrowest evidence-based correction.
 - PR #11 remains open/draft/unmerged on `test/integrated-windows-build`, base `custom` remains `f297fab84d813a006634b9c2001931a5133c8900`. No upstream or `custom` changes; no merge without explicit approval.
+
+
+## 65. User-facing BitChord ZIP must be directly extractable — no ZIP inside ZIP (2026-12-21)
+
+### Permanent delivery requirement
+- The user explicitly clarified that all future BitChord ZIPs must be delivered as **one normal portable ZIP whose root contains the `BitChord/` directory**. Extracting it once must produce the usable BitChord folder immediately.
+- **Do not share the GitHub Actions artifact wrapper ZIP.** GitHub Actions `upload-artifact` wraps the uploaded portable ZIP in an outer artifact ZIP. That wrapper is only an internal transport format. Download it, extract the wrapper, and provide the actual inner `BitChord-*-windows-x64-portable.zip` to the user.
+- It is acceptable for Actions artifacts to retain their automatic wrapper. Do not waste time changing the workflow solely to remove that transport wrapper; change the final handoff/delivery step instead.
+- Before every future user-facing delivery, inspect the ZIP: root should be `BitChord/`, the executable should be `BitChord/BitChord.exe`, the portable marker should exist, and there must be **no nested `.zip` file**. Run an integrity/CRC scan where possible. Do not send until this check passes.
+- Preserve the existing Windows portable-only target and all existing app-data isolation/portable behavior. Do not turn this into an installer or a different package type.
+
+### Current artifact #324 — direct ZIP prepared and verified
+- The GitHub Actions wrapper for run #324 was downloaded and its single inner portable archive was extracted to the direct user-facing file `/mnt/data/BitChord-dev-test-windows-x64-portable.zip`.
+- The direct ZIP is 280,205,406 bytes and its SHA-256 is `8afeb5b769565a4efa9ff57e30fae76377e500ec29435137ce6aba43da6da773`.
+- Structural validation: 384 entries; exactly one root `BitChord/`; `BitChord/BitChord.exe` exists; `BitChord/.bitchord-portable` exists; `BitChord/app/BitChord.cfg` exists; no nested `.zip` files; Python `ZipFile.testzip()` returned `None` (all CRC checks passed).
+- **The direct inner ZIP is the file to send to the user**, not artifact ID `17418260407` downloaded as an outer ZIP. Retain the GitHub artifact link for traceability only.
