@@ -72,9 +72,10 @@ class DesktopPlaylistOrganizationTest {
 
         val moved = DesktopPlaylistOrganizationStore.movePlaylist(initial, remoteA, "two")
 
-        assertEquals(emptyList(), moved.folders[0].members)
+        assertEquals(listOf(local), moved.folders[0].members)
         assertEquals(listOf(remoteA), moved.folders[1].members)
         assertEquals(1, moved.folders.sumOf { folder -> folder.members.count { it == remoteA } })
+        assertEquals(1, moved.folders.sumOf { folder -> folder.members.count { it == local } })
     }
 
     @Test
