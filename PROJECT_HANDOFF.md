@@ -3177,3 +3177,34 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Windows Portable ZIP #322 (run `50736868165`) remains active for playlist privacy application commit `484c86b4a84701d522bec86e3e82a9818418ec44`; at the last check, Windows desktop tests were still in progress and no artifact existed. See Section 54.
 - Do not push playback application code while #322 is active. Documentation-only updates are safe and use `[skip ci]`.
 - PR #11 remains open/draft/unmerged on `test/integrated-windows-build`, targeting `custom` at `f297fab84d813a006634b9c2001931a5133c8900`. Do not alter `custom`, upstream or merge without explicit approval.
+
+
+## 57. Supplemental symptom: large forward seeks also stall for several seconds (2026-12-21)
+
+### User clarification
+- The user adds that when they advance/seek far ahead in a song, playback also freezes for several seconds.
+- Treat this as a second observed symptom alongside the complete stop around 00:30 in Section 56. The user has not yet clarified whether this means dragging the seek bar to a much later timestamp or using another skip action; the technical audit below concerns the large forward-seek path and should be checked against the interaction that was used.
+- This makes the problem broader than only the 512 KiB periodic boundary. Both symptoms plausibly involve waiting for a new HTTP Range window and re-priming the decoder, but they may still have different triggers.
+
+### Confirmed seek-path behavior in the current source
+- `DesktopPlaybackEngine.seekTo` queues `Command.SeekTo`; the audio pump handles it in `performSeek`.
+- `performSeek` calls `track.decoder.seek(millis * 1_000)` and immediately flushes the output sink with `sink.flush()`.
+- `DesktopDecodeAhead.seek` immediately increments its generation, clears the decoded-audio queue, sets its queued sample count to zero, resets the worker lifecycle to RUNNING and schedules the native decoder seek on the decode worker. This correctly prevents stale pre-seek audio from being played, but it also means there is no already-decoded audio left to bridge the interval before the newly requested position produces PCM.
+- `DesktopAudioDecoder.seek` calls FFmpeg `av_seek_frame(..., AVSEEK_FLAG_BACKWARD)`, then flushes codec buffers. For a large seek, FFmpeg's custom AVIO seek moves `DesktopRangeStream.position` to a different offset; the next read must fetch the target 512 KiB window if it is not in the active window or disk cache.
+- `DesktopRangeStream.seek` itself only changes the byte position. If an existing prefetched future targets a different byte range, `consumePrefetchOrFetch` cancels it and makes a new on-demand request. The on-demand request uses the existing 6-second call timeout and up to two attempts. Only after a successful window response can FFmpeg continue seeking/decoding and refill the cleared eight-second decode-ahead queue.
+- Therefore, the current source structure explains why a large seek can briefly silence output: it discards the old queued PCM and flushes the sink before the target decoder has delivered replacement PCM. This is a source-level explanation, not yet a measured trace from the user's machine.
+
+### Combined test and design requirements
+- Extend the Section 56 focused playback regression cycle to cover both:
+  1. Continuous playback crossing the next 512 KiB range boundary while that next-window response is delayed or times out.
+  2. A large forward seek to a byte range not currently cached, with the server delaying that target range.
+- For the large-seek case, measure sink writes from before the user seek through target decoding; capture whether the existing position's audio is deliberately kept alive or the output goes silent while the target opens; assert the selected track remains correct, the final heard position lands at/after the intended target without stale-buffer replay or rewind, and no permanently paused state remains.
+- Preferred architectural direction to evaluate (not yet approved as implementation): prepare/seek a replacement deck off the audio-output path, wait until it has actual PCM, then switch decks atomically at the latest requested target. Preserve current playback until the target deck is ready, and cancel/close superseded target preparations when the user seeks again, changes track, pauses or shuts down. Do not implement by seeking the active decoder and clearing the sink before target PCM exists.
+- Do not promise mathematically zero delay for a far seek over a network; the acceptance goal is no avoidable multi-second dead-air pause, responsive controls during preparation, correct target position, and clean cancellation when seek requests are superseded.
+- Keep the same media quality, codec, sample rate, bitrate policy and resolver budget. Do not paper over this by globally enlarging timeouts or reducing the window without end-to-end measurements.
+- The range-boundary case and large-seek case require separate assertions because one is continuous consumption and the other is an explicit position change. Log them separately, with bounded, URL-/account-free diagnostics as described in Section 56.
+
+### Validation and ordering
+- No application code was changed for this clarification. The next code change must be a deterministic regression-test/diagnostics cycle covering both cases, then one focused implementation correction if the test demonstrates the current gap.
+- First finish exact-head Windows Portable ZIP #322 for playlist privacy (application commit `484c86b4a84701d522bec86e3e82a9818418ec44`). No application changes are allowed to stack during that active run. Record its full result and inspect its ZIP before the playback cycle.
+- Continue to keep PR #11 open/draft/unmerged on `test/integrated-windows-build`, base `custom` unchanged. Do not touch upstream or merge without explicit approval.
