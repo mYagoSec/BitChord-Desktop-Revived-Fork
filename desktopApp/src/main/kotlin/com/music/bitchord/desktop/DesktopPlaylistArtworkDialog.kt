@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.decodeToImageBitmap
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -451,6 +452,18 @@ internal fun DesktopPlaylistArtworkDialog(
                             srcSize = IntSize(previewCrop.size, previewCrop.size),
                             dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
                         )
+                        // Rule-of-thirds guides help position the crop in the preview only.
+                        // They are never included in the uploaded artwork.
+                        val guideColor = Color.White.copy(alpha = 0.24f)
+                        val guideWidth = 1.dp.toPx()
+                        val oneThird = size.width / 3f
+                        val twoThirds = size.width * 2f / 3f
+                        drawLine(guideColor, Offset(oneThird, 0f), Offset(oneThird, size.height), guideWidth)
+                        drawLine(guideColor, Offset(twoThirds, 0f), Offset(twoThirds, size.height), guideWidth)
+                        val horizontalOneThird = size.height / 3f
+                        val horizontalTwoThirds = size.height * 2f / 3f
+                        drawLine(guideColor, Offset(0f, horizontalOneThird), Offset(size.width, horizontalOneThird), guideWidth)
+                        drawLine(guideColor, Offset(0f, horizontalTwoThirds), Offset(size.width, horizontalTwoThirds), guideWidth)
                     }
                     val imageFormatLabel = if (selected.mimeType == MIME_PNG) "PNG" else "JPEG"
                     Text(
@@ -458,7 +471,29 @@ internal fun DesktopPlaylistArtworkDialog(
                         style = MaterialTheme.typography.labelSmall,
                         color = DesktopSecondary,
                     )
-                    Text("Zoom", style = MaterialTheme.typography.labelMedium, color = DesktopForeground)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Zoom",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = DesktopForeground,
+                        )
+                        if (zoom != 1f || horizontalCenter != 0.5f || verticalCenter != 0.5f) {
+                            TextButton(
+                                onClick = {
+                                    zoom = 1f
+                                    horizontalCenter = 0.5f
+                                    verticalCenter = 0.5f
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            ) {
+                                Text("Reset crop", color = DesktopAccent)
+                            }
+                        }
+                    }
                     Slider(value = zoom, onValueChange = { zoom = it }, valueRange = 1f..3f)
                     Text("Horizontal position", style = MaterialTheme.typography.labelMedium, color = DesktopForeground)
                     Slider(
