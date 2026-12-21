@@ -1,6 +1,7 @@
 package com.music.bitchord.desktop
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -55,4 +56,19 @@ class DesktopAccentModeTest {
             )
         }
     }
+    @Test
+    fun `circle action glyph scales up without changing its button dimensions`() {
+        assertEquals(16.64f, desktopCircleButtonGlyphSize(32.dp).value, 0.001f)
+        assertEquals(18.72f, desktopCircleButtonGlyphSize(36.dp).value, 0.001f)
+        assertEquals(26f, desktopCircleButtonGlyphSize(50.dp).value, 0.001f)
+    }
+
+    @Test
+    fun `play pill uses clearer compact and regular glyph sizes`() {
+        assertEquals(17f, desktopPlayPillGlyphSize(32.dp, iconOnly = false, compact = true).value, 0.001f)
+        assertEquals(17f, desktopPlayPillGlyphSize(36.dp, iconOnly = false, compact = true).value, 0.001f)
+        assertEquals(20f, desktopPlayPillGlyphSize(50.dp, iconOnly = false, compact = false).value, 0.001f)
+        assertEquals(26f, desktopPlayPillGlyphSize(50.dp, iconOnly = true, compact = false).value, 0.001f)
+    }
+
 }

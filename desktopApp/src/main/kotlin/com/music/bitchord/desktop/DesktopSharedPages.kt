@@ -337,9 +337,7 @@ internal fun DesktopPlayPill(
             BitChordIcons.Play,
             contentDescription = if (iconOnly) label else null,
             tint = pillColors.content,
-            modifier = Modifier.size(
-                if (iconOnly) size * 0.44f else if (compact) 14.dp else 18.dp,
-            ),
+            modifier = Modifier.size(desktopPlayPillGlyphSize(size, iconOnly, compact)),
         )
         if (!iconOnly) {
             Spacer(Modifier.width(if (compact) 4.dp else 8.dp))
@@ -374,6 +372,6 @@ internal fun DesktopCircleButton(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription, tint = iconTint, modifier = Modifier.size(size * 0.44f))
+        Icon(icon, contentDescription, tint = iconTint, modifier = Modifier.size(desktopCircleButtonGlyphSize(size)))
     }
 }

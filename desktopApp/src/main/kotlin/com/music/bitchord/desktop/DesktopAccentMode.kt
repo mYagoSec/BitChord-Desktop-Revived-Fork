@@ -1,6 +1,8 @@
 package com.music.bitchord.desktop
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 /** Shared red token for the primary Play control and Apple Music Red collection highlights. */
 internal val DESKTOP_APPLE_MUSIC_RED = Color(0xFFFA243C)
@@ -41,3 +43,21 @@ internal fun desktopPlayPillColors(
         content = Color.White,
     )
 }
+
+/** Slightly larger vector glyphs keep the collection action row crisp at compact sizes. */
+internal fun desktopCircleButtonGlyphSize(buttonSize: Dp): Dp = buttonSize * COLLECTION_ACTION_GLYPH_SCALE
+
+/** The labelled Play pill has a fixed compact glyph; icon-only Play scales with its circle. */
+internal fun desktopPlayPillGlyphSize(
+    buttonSize: Dp,
+    iconOnly: Boolean,
+    compact: Boolean,
+): Dp = when {
+    iconOnly -> buttonSize * COLLECTION_ACTION_GLYPH_SCALE
+    compact -> COMPACT_PLAY_GLYPH_SIZE_DP.dp
+    else -> REGULAR_PLAY_GLYPH_SIZE_DP.dp
+}
+
+private const val COLLECTION_ACTION_GLYPH_SCALE = 0.52f
+private const val COMPACT_PLAY_GLYPH_SIZE_DP = 17f
+private const val REGULAR_PLAY_GLYPH_SIZE_DP = 20f
