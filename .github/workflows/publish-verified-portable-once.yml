@@ -1,0 +1,96 @@
+name: Publish verified Windows portable ZIP (one-time)
+
+on:
+  push:
+    branches:
+      - test/integrated-windows-build
+    paths:
+      - .github/workflows/publish-verified-portable-once.yml
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  publish:
+    name: Verify and publish the tested portable ZIP
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Download the successful Windows Portable ZIP artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: BitChord-Custom-Portable-dev-test
+          run-id: 50752325118
+          repository: mYagoSec/BitChord-Desktop-Revived-Fork
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: release-staging
+
+      - name: Verify one directly extractable ZIP and its checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          import zipfile
+
+          staging = Path("release-staging")
+          archives = sorted(staging.rglob("*.zip"))
+          if len(archives) != 1:
+              raise SystemExit(f"Expected one portable ZIP, found {len(archives)}: {archives}")
+          archive = archives[0]
+          expected_name = "BitChord-dev-test-windows-x64-portable.zip"
+          if archive.name != expected_name:
+              raise SystemExit(f"Unexpected archive name: {archive.name}")
+
+          with zipfile.ZipFile(archive) as zf:
+              names = [n for n in zf.namelist() if n and not n.endswith("/")]
+              roots = {n.split("/", 1)[0] for n in names}
+              if roots != {"BitChord"}:
+                  raise SystemExit(f"Unexpected archive root(s): {sorted(roots)}")
+              required = {
+                  "BitChord/BitChord.exe",
+                  "BitChord/.bitchord-portable",
+                  "BitChord/app/BitChord.cfg",
+              }
+              missing = required.difference(names)
+              if missing:
+                  raise SystemExit(f"Missing required portable files: {sorted(missing)}")
+              nested = [n for n in names if n.lower().endswith(".zip")]
+              if nested:
+                  raise SystemExit(f"Nested ZIP files are forbidden: {nested}")
+              bad = zf.testzip()
+              if bad:
+                  raise SystemExit(f"ZIP CRC failure at: {bad}")
+
+          digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+          expected = "8afeb5b769565a4efa9ff57e30fae76377e500ec29435137ce6aba43da6da773"
+          if digest != expected:
+              raise SystemExit(f"SHA-256 mismatch: {digest}")
+          print(f"Verified: {archive}")
+          print(f"Size: {archive.stat().st_size:,} bytes")
+          print(f"SHA-256: {digest}")
+          PY
+
+      - name: Publish the Windows portable test prerelease
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: portable-test-324
+          target_commitish: f899fe92b4bb26129e753a27f3c5c2bf0156806c
+          name: BitChord Windows Portable Test — CI #324
+          body: |
+            Windows x64 portable test build from commit `f899fe92b4bb26129e753a27f3c5c2bf0156806c`.
+
+            The attached file is the directly extractable portable ZIP: extracting it once produces the `BitChord/` application folder. It is not the GitHub Actions artifact wrapper.
+
+            Windows CI tests, portable packaging, Automix runtime/model checks, and the real portable updater checks passed in workflow run [#324](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50752325118).
+
+            Manual validation on the user's Windows installation is still pending.
+          draft: false
+          prerelease: true
+          files: release-staging/BitChord-dev-test-windows-x64-portable.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
