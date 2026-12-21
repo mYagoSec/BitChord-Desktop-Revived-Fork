@@ -3218,3 +3218,15 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - The user's additional report (large forward seek stalls several seconds) is documented in Section 57. The source review did not add any application code to the running workflow.
 - Current docs-only branch/PR head is `a39f4af37b88450539bfd034c18dae10c89f8c5e`; the source tested by #322 remains `484c86b`. PR #11 remains open/draft/unmerged, base `custom` at `f297fab84d813a006634b9c2001931a5133c8900`.
 - Do not start the playback fix until every remaining #322 stage passes or the failure is diagnosed and corrected. The next application cycle should cover both continuous range-boundary starvation and large-seek target-deck preparation as a single cohesive playback-continuity scope, with independent end-to-end PCM continuity assertions for each.
+
+
+## 59. Windows Portable ZIP #322 progress refresh — build and Automix passed, packaging running (2026-12-21)
+
+- Workflow #322 (run `50736868165`) is still `in_progress` against application commit `484c86b4a84701d522bec86e3e82a9818418ec44`.
+- Windows desktop tests: **success**.
+- Portable application build: **success**.
+- Automix native runtime and on-demand model verification: **success**.
+- Portable ZIP packaging: **in_progress**.
+- Real in-place updater exercise and artifact upload: pending. No artifact is available yet.
+- No app source changes were made after the tested application commit. Docs-only updates do not change the #322 checkout.
+- Once packaging, updater and upload finish, fetch the complete logs, capture artifact ID/digest/expiry, download and inspect the wrapper/inner ZIP, then record the exact result before beginning the combined range-boundary + large-seek playback-continuity work in Sections 56–57.
