@@ -129,12 +129,24 @@ internal fun DesktopPlaylistFolderEditorDialog(
     )
 }
 
+internal enum class DesktopSidebarPlaylistAction {
+    SHUFFLE,
+    PLAY_NEXT,
+    ADD_TO_QUEUE,
+    START_MIX,
+    DOWNLOAD_ALL,
+    SHARE,
+    EXPORT_JSON,
+    EXPORT_CSV,
+}
+
 @Composable
 internal fun DesktopPlaylistOrganizationContextMenu(
     expanded: Boolean,
     isPinned: Boolean,
     folders: List<DesktopPlaylistFolder>,
     currentFolderId: String?,
+    collectionActions: DesktopCollectionMenuActions? = null,
     onDismiss: () -> Unit,
     onOpenPlaylist: () -> Unit,
     onTogglePin: () -> Unit,
@@ -143,6 +155,10 @@ internal fun DesktopPlaylistOrganizationContextMenu(
 ) {
     if (!expanded) return
     DesktopMenuSurface(onDismiss = onDismiss) {
+        collectionActions?.let { actions ->
+            DesktopCollectionContextMenuItems(actions, onDismiss)
+            DesktopMenuDivider()
+        }
         DesktopMenuRow(DesktopIcons.Player.Play, "Open playlist and actions") {
             onDismiss()
             onOpenPlaylist()

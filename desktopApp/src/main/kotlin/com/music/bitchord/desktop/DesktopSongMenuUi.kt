@@ -508,7 +508,7 @@ internal fun DesktopMiniPlayerMenuItems(
  */
 internal data class DesktopCollectionMenuActions(
     val onShuffle: () -> Unit,
-    val onFind: () -> Unit,
+    val onFind: (() -> Unit)?,
     val onStartMix: (() -> Unit)?,
     val onPlayNext: (() -> Unit)?,
     val onAddToQueue: (() -> Unit)?,
@@ -538,76 +538,90 @@ internal fun DesktopCollectionContextMenu(
     onDismiss: () -> Unit,
 ) {
     DesktopMenuSurface(onDismiss = onDismiss) {
-        DesktopMenuRow(BitChordIcons.Shuffle, "Shuffle") { onDismiss(); actions.onShuffle() }
-        DesktopMenuRow(BitChordIcons.Search, "Find in playlist") { onDismiss(); actions.onFind() }
-        actions.onFindDuplicates?.let { find ->
-            DesktopMenuRow(DesktopIcons.Actions.Copy, "Find duplicate tracks") { onDismiss(); find() }
+        DesktopCollectionContextMenuItems(actions, onDismiss)
+    }
+}
+
+/**
+ * Shared collection action rows. The playlist sidebar embeds the applicable subset into its
+ * own pointer-anchored menu so both entry points keep the same labels, order and guards.
+ */
+@Composable
+internal fun DesktopCollectionContextMenuItems(
+    actions: DesktopCollectionMenuActions,
+    onDismiss: () -> Unit,
+) {
+    DesktopMenuRow(BitChordIcons.Shuffle, "Shuffle") { onDismiss(); actions.onShuffle() }
+    actions.onFind?.let { find ->
+        DesktopMenuRow(BitChordIcons.Search, "Find in playlist") { onDismiss(); find() }
+    }
+    actions.onFindDuplicates?.let { find ->
+        DesktopMenuRow(DesktopIcons.Actions.Copy, "Find duplicate tracks") { onDismiss(); find() }
+    }
+    actions.onShowHistory?.let { show ->
+        DesktopMenuRow(BitChordIcons.Clock, "Playlist history") { onDismiss(); show() }
+    }
+    actions.onStartMix?.let { mix ->
+        DesktopMenuRow(DesktopIcons.Player.StartRadio, "Start mix") { onDismiss(); mix() }
+    }
+    DesktopMenuDivider()
+    actions.onPlayNext?.let { next ->
+        DesktopMenuRow(DesktopIcons.Actions.PlayNext, "Play next") { onDismiss(); next() }
+    }
+    actions.onAddToQueue?.let { queue ->
+        DesktopMenuRow(DesktopIcons.Actions.PlayLast, "Add to queue") { onDismiss(); queue() }
+    }
+    actions.onSaveToLibrary?.let { save ->
+        DesktopMenuRow(
+            icon = if (actions.savedToLibrary) BitChordIcons.Check else DesktopIcons.Actions.PlaylistAdd,
+            label = if (actions.savedToLibrary) "Remove from library" else "Save to library",
+        ) { onDismiss(); save() }
+    }
+    actions.onPin?.let { pin ->
+        DesktopMenuRow(
+            icon = DesktopIcons.Actions.Pin,
+            label = if (actions.pinned) "Unpin playlist" else "Pin playlist",
+            selected = actions.pinned,
+        ) { onDismiss(); pin() }
+    }
+    DesktopMenuDivider()
+    actions.onDownloadAll?.let { download ->
+        val progress = actions.playlistProgress
+        when {
+            progress == null -> DesktopMenuRow(DesktopIcons.Actions.Download, "Download all") { onDismiss(); download() }
+            progress.downloading -> DesktopMenuRow(BitChordIcons.Clock, "Downloading · ${progress.done + progress.active} of ${progress.total}") { onDismiss(); download() }
+            actions.playlistStale -> DesktopMenuRow(DesktopIcons.Actions.Refresh, "Update download") { onDismiss(); download() }
+            else -> DesktopMenuRow(BitChordIcons.Check, "Downloaded") { onDismiss(); download() }
         }
-        actions.onShowHistory?.let { show ->
-            DesktopMenuRow(BitChordIcons.Clock, "Playlist history") { onDismiss(); show() }
-        }
-        actions.onStartMix?.let { mix ->
-            DesktopMenuRow(DesktopIcons.Player.StartRadio, "Start mix") { onDismiss(); mix() }
-        }
+    }
+    actions.onRemovePlaylistDownload?.let { remove ->
+        DesktopMenuRow(DesktopIcons.Actions.Delete, "Remove playlist download") { onDismiss(); remove() }
+    }
+    actions.onShare?.let { share ->
+        DesktopMenuRow(DesktopIcons.Actions.Share, "Share") { onDismiss(); share() }
+    }
+    if (actions.onExportJson != null || actions.onExportCsv != null) {
         DesktopMenuDivider()
-        actions.onPlayNext?.let { next ->
-            DesktopMenuRow(DesktopIcons.Actions.PlayNext, "Play next") { onDismiss(); next() }
+        actions.onExportJson?.let { export ->
+            DesktopMenuRow(DesktopIcons.Actions.Download, "Export playlist as JSON") {
+                onDismiss()
+                export()
+            }
         }
-        actions.onAddToQueue?.let { queue ->
-            DesktopMenuRow(DesktopIcons.Actions.PlayLast, "Add to queue") { onDismiss(); queue() }
+        actions.onExportCsv?.let { export ->
+            DesktopMenuRow(DesktopIcons.Actions.Download, "Export playlist as CSV") {
+                onDismiss()
+                export()
+            }
         }
-        actions.onSaveToLibrary?.let { save ->
-            DesktopMenuRow(
-                icon = if (actions.savedToLibrary) BitChordIcons.Check else DesktopIcons.Actions.PlaylistAdd,
-                label = if (actions.savedToLibrary) "Remove from library" else "Save to library",
-            ) { onDismiss(); save() }
-        }
-        actions.onPin?.let { pin ->
-            DesktopMenuRow(
-                icon = DesktopIcons.Actions.Pin,
-                label = if (actions.pinned) "Unpin playlist" else "Pin playlist",
-                selected = actions.pinned,
-            ) { onDismiss(); pin() }
-        }
+    }
+    if (actions.onRename != null || actions.onDelete != null) {
         DesktopMenuDivider()
-        actions.onDownloadAll?.let { download ->
-            val progress = actions.playlistProgress
-            when {
-                progress == null -> DesktopMenuRow(DesktopIcons.Actions.Download, "Download all") { onDismiss(); download() }
-                progress.downloading -> DesktopMenuRow(BitChordIcons.Clock, "Downloading · ${progress.done + progress.active} of ${progress.total}") { onDismiss(); download() }
-                actions.playlistStale -> DesktopMenuRow(DesktopIcons.Actions.Refresh, "Update download") { onDismiss(); download() }
-                else -> DesktopMenuRow(BitChordIcons.Check, "Downloaded") { onDismiss(); download() }
-            }
+        actions.onRename?.let { rename ->
+            DesktopMenuRow(DesktopIcons.Actions.Edit, "Rename") { onDismiss(); rename() }
         }
-        actions.onRemovePlaylistDownload?.let { remove ->
-            DesktopMenuRow(DesktopIcons.Actions.Delete, "Remove playlist download") { onDismiss(); remove() }
-        }
-        actions.onShare?.let { share ->
-            DesktopMenuRow(DesktopIcons.Actions.Share, "Share") { onDismiss(); share() }
-        }
-        if (actions.onExportJson != null || actions.onExportCsv != null) {
-            DesktopMenuDivider()
-            actions.onExportJson?.let { export ->
-                DesktopMenuRow(DesktopIcons.Actions.Download, "Export playlist as JSON") {
-                    onDismiss()
-                    export()
-                }
-            }
-            actions.onExportCsv?.let { export ->
-                DesktopMenuRow(DesktopIcons.Actions.Download, "Export playlist as CSV") {
-                    onDismiss()
-                    export()
-                }
-            }
-        }
-        if (actions.onRename != null || actions.onDelete != null) {
-            DesktopMenuDivider()
-            actions.onRename?.let { rename ->
-                DesktopMenuRow(DesktopIcons.Actions.Edit, "Rename") { onDismiss(); rename() }
-            }
-            actions.onDelete?.let { delete ->
-                DesktopMenuRow(DesktopIcons.Actions.Delete, "Delete playlist") { onDismiss(); delete() }
-            }
+        actions.onDelete?.let { delete ->
+            DesktopMenuRow(DesktopIcons.Actions.Delete, "Delete playlist") { onDismiss(); delete() }
         }
     }
 }

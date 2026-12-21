@@ -1741,6 +1741,137 @@ internal fun BitChordDesktopApp(
         }
     }
 
+    fun exportSidebarPlaylist(collection: DesktopCollection, format: DesktopPlaylistExport.Format) {
+        if (collection.type != BrowseType.PLAYLIST) return
+        scope.launch {
+            DesktopPlayerHost.showMessage("Preparing playlist export…")
+            val target = DesktopPlaylistExport.chooseDestination(collection.title, format) ?: return@launch
+            val written = runCatching {
+                withContext(Dispatchers.IO) {
+                    DesktopPlaylistExport.write(
+                        target = target,
+                        format = format,
+                        playlistId = collection.browseId,
+                        title = collection.title,
+                        songs = collection.songs,
+                    )
+                }
+            }
+            written.onSuccess {
+                DesktopPlayerHost.showMessage("Exported ${collection.songs.size} songs to ${target.fileName}")
+            }.onFailure { failure ->
+                DesktopPlayerHost.showMessage("Could not export playlist: ${failure.message ?: "Unknown error"}")
+            }
+        }
+    }
+
+    fun runSidebarPlaylistAction(collection: DesktopCollection, action: DesktopSidebarPlaylistAction) {
+        when (action) {
+            DesktopSidebarPlaylistAction.SHUFFLE -> {
+                if (collection.songs.isEmpty()) DesktopPlayerHost.showMessage("This playlist is empty.")
+                else playSpotifyOrYoutubeSongs(collection.songs.shuffled(), 0, collectionSource(collection))
+            }
+            DesktopSidebarPlaylistAction.PLAY_NEXT -> {
+                if (collection.songs.isEmpty()) DesktopPlayerHost.showMessage("This playlist is empty.")
+                else enqueueSongs(collection.songs, next = true)
+            }
+            DesktopSidebarPlaylistAction.ADD_TO_QUEUE -> {
+                if (collection.songs.isEmpty()) DesktopPlayerHost.showMessage("This playlist is empty.")
+                else enqueueSongs(collection.songs, next = false)
+            }
+            DesktopSidebarPlaylistAction.START_MIX -> {
+                val seed = collection.songs.firstOrNull { it.unresolvedSpotifyTrack() == null }
+                if (seed == null) DesktopPlayerHost.showMessage("This playlist has no playable tracks.")
+                else startRadio(seed)
+            }
+            DesktopSidebarPlaylistAction.DOWNLOAD_ALL -> downloadCollection(collection)
+            DesktopSidebarPlaylistAction.SHARE -> shareCollection(collection)
+            DesktopSidebarPlaylistAction.EXPORT_JSON ->
+                exportSidebarPlaylist(collection, DesktopPlaylistExport.Format.JSON)
+            DesktopSidebarPlaylistAction.EXPORT_CSV ->
+                exportSidebarPlaylist(collection, DesktopPlaylistExport.Format.CSV)
+        }
+    }
+
+    fun handleSidebarPlaylistAction(
+        identity: DesktopPlaylistOrganizationIdentity,
+        title: String,
+        action: DesktopSidebarPlaylistAction,
+    ) {
+        if (identity is DesktopPlaylistOrganizationIdentity.Local) {
+            val local = playlists.firstOrNull { it.id == identity.localPlaylistId }
+            if (local == null) {
+                DesktopPlayerHost.showMessage("This on-device playlist no longer exists.")
+                return
+            }
+            val collection = DesktopCollection(
+                browseId = local.id,
+                title = local.title,
+                subtitle = "Playlist • ${local.songs.size} songs",
+                thumbnailUrl = local.songs.firstOrNull()?.thumbnailUrl,
+                type = BrowseType.PLAYLIST,
+                songs = local.songs,
+            )
+            runSidebarPlaylistAction(collection, action)
+            return
+        }
+
+        val remote = identity as DesktopPlaylistOrganizationIdentity.Remote
+        if (activeAccount?.accountId != remote.accountId || !youtubeSignedIn) {
+            DesktopPlayerHost.showMessage("Switch to the account that contains this playlist to use its actions.")
+            return
+        }
+        if (action == DesktopSidebarPlaylistAction.SHARE) {
+            shareCollection(
+                DesktopCollection(
+                    browseId = remote.browseId,
+                    title = title,
+                    subtitle = "",
+                    thumbnailUrl = null,
+                    type = BrowseType.PLAYLIST,
+                    songs = emptyList(),
+                ),
+            )
+            return
+        }
+
+        scope.launch {
+            DesktopPlayerHost.showMessage("Loading “${title}”…")
+            val loaded = runCatching {
+                var listing = DesktopSearchClient.browse(remote.browseId).getOrThrow()
+                check(listing.type == BrowseType.PLAYLIST) {
+                    "The selected item is no longer a YouTube Music playlist."
+                }
+                val seenContinuations = HashSet<String>()
+                while (true) {
+                    val token = listing.continuation ?: break
+                    check(seenContinuations.add(token)) {
+                        "Playlist pagination repeated a continuation; refusing an incomplete action."
+                    }
+                    val (nextSongs, nextToken) = DesktopSearchClient
+                        .moreCollectionSongs(token, listing.songs.firstOrNull()?.artist)
+                        .getOrThrow()
+                    listing = listing.copy(
+                        songs = listing.songs + nextSongs,
+                        continuation = nextToken,
+                    )
+                }
+                listing.copy(title = listing.title.takeIf { it.isNotBlank() } ?: title)
+            }
+            if (activeAccount?.accountId != remote.accountId) {
+                DesktopPlayerHost.showMessage("The active account changed. The playlist action was cancelled.")
+                return@launch
+            }
+            loaded.onSuccess { collection ->
+                runSidebarPlaylistAction(collection, action)
+            }.onFailure { failure ->
+                DesktopPlayerHost.showMessage(
+                    "Could not load “${title}”: ${failure.message ?: "Unknown error"}",
+                )
+            }
+        }
+    }
+
     /** The Update action on a stale record: fetch the live listing fresh, then merge. */
     fun updatePlaylistDownload(record: DesktopPlaylistDownload) {
         if (record.id.startsWith("spotify:playlist:")) {
@@ -5754,6 +5885,7 @@ internal fun BitChordDesktopApp(
                             dismissDrawer()
                             openShelfItem(it, PLAYLISTS_SHELF)
                         },
+                        onPlaylistAction = ::handleSidebarPlaylistAction,
                         onOpenLocalPlaylist = {
                             dismissDrawer()
                             openPlaylist(it)
@@ -8185,6 +8317,7 @@ private fun DesktopSidebar(
     onDestinationSelected: (DesktopDestination) -> Unit,
     onOpenAccountPlaylist: (ShelfItem) -> Unit,
     onOpenLocalPlaylist: (DesktopPlaylist) -> Unit,
+    onPlaylistAction: (DesktopPlaylistOrganizationIdentity, String, DesktopSidebarPlaylistAction) -> Unit,
     onDropAccountPlaylist: (ShelfItem, DesktopSongDragPayload) -> Unit,
     onDropLocalPlaylist: (DesktopPlaylist, DesktopSongDragPayload) -> Unit,
     onOpenSettings: () -> Unit,
@@ -8755,6 +8888,7 @@ private fun DesktopSidebar(
                                                 currentFolderId = folder.id,
                                                 organization = organization,
                                                 showPlaylistCovers = showPlaylistCovers,
+                                                onPlaylistAction = onPlaylistAction,
                                                 onCreateFolder = onCreateFolder,
                                                 onTogglePin = { togglePlaylistPin(identity) },
                                                 onMoveToFolder = { targetFolder -> movePlaylistToFolder(identity, targetFolder) },
@@ -8791,6 +8925,7 @@ private fun DesktopSidebar(
                                                 currentFolderId = DesktopPlaylistOrganizationStore.folderFor(organization, identity),
                                                 organization = organization,
                                                 showPlaylistCovers = showPlaylistCovers,
+                                                onPlaylistAction = onPlaylistAction,
                                                 onCreateFolder = onCreateFolder,
                                                 onTogglePin = { DesktopAppUiHost.toggleRemotePin(pin.accountId, pin.browseId) },
                                                 onMoveToFolder = { targetFolder -> movePlaylistToFolder(identity, targetFolder) },
@@ -8825,6 +8960,7 @@ private fun DesktopSidebar(
                                                 currentFolderId = DesktopPlaylistOrganizationStore.folderFor(organization, identity),
                                                 organization = organization,
                                                 showPlaylistCovers = showPlaylistCovers,
+                                                onPlaylistAction = onPlaylistAction,
                                                 onCreateFolder = onCreateFolder,
                                                 onTogglePin = { DesktopAppUiHost.toggleLocalPin(pin.localPlaylistId) },
                                                 onMoveToFolder = { targetFolder -> movePlaylistToFolder(identity, targetFolder) },
@@ -8898,6 +9034,7 @@ private fun DesktopSidebar(
                                     currentFolderId = folder.id,
                                     organization = organization,
                                     showPlaylistCovers = showPlaylistCovers,
+                                    onPlaylistAction = onPlaylistAction,
                                     onCreateFolder = onCreateFolder,
                                     onTogglePin = { togglePlaylistPin(identity) },
                                     onMoveToFolder = { targetFolder -> movePlaylistToFolder(identity, targetFolder) },
@@ -8943,6 +9080,7 @@ private fun DesktopSidebar(
                             currentFolderId = null,
                             organization = organization,
                             showPlaylistCovers = showPlaylistCovers,
+                            onPlaylistAction = onPlaylistAction,
                             onCreateFolder = onCreateFolder,
                             onTogglePin = { togglePlaylistPin(identity) },
                             onMoveToFolder = { targetFolder -> movePlaylistToFolder(identity, targetFolder) },
@@ -9074,6 +9212,7 @@ private fun DesktopSidebarPlaylistRow(
     onTogglePin: () -> Unit,
     onMoveToFolder: (String?) -> Unit,
     onClick: () -> Unit,
+    onPlaylistAction: (DesktopPlaylistOrganizationIdentity, String, DesktopSidebarPlaylistAction) -> Unit,
     onDropSongToAccount: (ShelfItem, DesktopSongDragPayload) -> Unit,
     onDropSongToLocal: (DesktopPlaylist, DesktopSongDragPayload) -> Unit,
     onDropOrganization: (DesktopPlaylistOrganizationDragItem) -> Unit,
@@ -9116,6 +9255,9 @@ private fun DesktopSidebarPlaylistRow(
         isPinned = pinned,
         folders = organization.folders,
         currentFolderId = currentFolderId,
+        collectionActions = desktopSidebarPlaylistMenuActions(remote = identity is DesktopPlaylistOrganizationIdentity.Remote) { action ->
+            onPlaylistAction(identity, title, action)
+        },
         onDismiss = { menuOpen = false },
         onOpenPlaylist = onClick,
         onTogglePin = onTogglePin,
