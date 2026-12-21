@@ -324,10 +324,11 @@ class DesktopInstantPlaybackEngineTest {
     }
 
     @Test
-    fun largeForwardSeekOutputsTargetWindowPcmInsteadOfOnlyMovingPlayhead() {
+    fun largeForwardSeekOutputsTheExactTargetTimeMarkerNearTheRequestedPlayhead() {
         val sampleRate = 44_100
         val seconds = 45
-        val switchAtSeconds = 30
+        val targetMs = 35_000L
+        val targetSecond = (targetMs / 1_000L).toInt()
         val frames = sampleRate * seconds
         val pcm = ByteBuffer.allocate(44 + frames * 4).order(ByteOrder.LITTLE_ENDIAN).apply {
             put("RIFF".toByteArray())
@@ -338,7 +339,13 @@ class DesktopInstantPlaybackEngineTest {
             putShort(4); putShort(16)
             put("data".toByteArray()); putInt(frames * 4)
             for (frame in 0 until frames) {
-                val frequency = if (frame < sampleRate * switchAtSeconds) 220.0 else 880.0
+                // Only the requested second carries the 880 Hz marker. Earlier cue landings
+                // and forward overshoots produce different PCM even if the playhead looks right.
+                val frequency = when (frame / sampleRate) {
+                    in 0 until targetSecond -> 220.0
+                    targetSecond -> 880.0
+                    else -> 440.0
+                }
                 val value = (kotlin.math.sin(2.0 * Math.PI * frequency * frame / sampleRate) * 19_000.0)
                     .toInt().toShort()
                 putShort(value); putShort(value)
@@ -350,7 +357,6 @@ class DesktopInstantPlaybackEngineTest {
         }
         val media = file.readBytes()
         val windowBytes = DesktopRangeStream.DEFAULT_WINDOW.toLong()
-        val targetMs = 35_000L
         val targetByteOffset = 44L + targetMs * sampleRate * 4L / 1_000L
         val targetRangeStart = targetByteOffset - (targetByteOffset % windowBytes)
         val requested = CopyOnWriteArrayList<Long>()
@@ -420,13 +426,18 @@ class DesktopInstantPlaybackEngineTest {
                 targetRangeRequested.await(8, TimeUnit.SECONDS),
                 "the large target byte window was not requested",
             )
-            waitFor("seek installs and outputs target-frequency PCM") {
+            waitFor("seek reaches the exact target marker near the requested playhead") {
                 val state = player.state.value
                 state.seeks > seeksBefore &&
-                    state.positionMs >= targetMs &&
-                    !state.awaitingAudio &&
-                    zeroCrossings(output.lastSamples) > 55
+                    state.positionMs in targetMs..(targetMs + 250L) &&
+                    !state.awaitingAudio
             }
+            val targetCrossings = zeroCrossings(output.lastSamples)
+            assertTrue(
+                targetCrossings > 55,
+                "expected the one-second 880 Hz marker at ${player.state.value.positionMs}ms; " +
+                    "got $targetCrossings zero crossings",
+            )
             assertTrue(
                 requested.contains(targetRangeStart),
                 "the healthy seek must fetch the target's actual HTTP Range window",
