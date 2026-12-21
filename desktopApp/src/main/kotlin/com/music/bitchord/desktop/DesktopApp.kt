@@ -897,6 +897,8 @@ internal fun BitChordDesktopApp(
     var browserSignInJob by remember { mutableStateOf<Job?>(null) }
     val interactiveSignInBrowser = remember { DesktopBrowserSignIn.preferred() }
     val activeAccount = accounts.firstOrNull { it.accountId == activeAccountId } ?: accounts.firstOrNull()
+    val playlistPins by DesktopAppUiHost.playlistPins.collectAsState()
+    val playlistOrganization by DesktopPlaylistOrganizationState.value.collectAsState()
     LaunchedEffect(activeAccount?.accountId) {
         DesktopAppUiHost.setActiveAccountId(activeAccount?.accountId)
     }
@@ -1026,6 +1028,10 @@ internal fun BitChordDesktopApp(
         DesktopSleepTimer.remainingMs()
     }
     var openedCollection by remember { mutableStateOf<DesktopCollection?>(null) }
+    var openedPlaylistFolderId by remember { mutableStateOf<String?>(null) }
+    var folderEditorOpen by remember { mutableStateOf(false) }
+    var folderEditorTarget by remember { mutableStateOf<DesktopPlaylistFolder?>(null) }
+    var folderDeleteTarget by remember { mutableStateOf<DesktopPlaylistFolder?>(null) }
     var playlistServerSortModes by remember { mutableStateOf<Map<String, PlaylistVideoOrder>>(emptyMap()) }
     LaunchedEffect(activeAccountId, activeProfileId) {
         // The sort mode belongs to the live YouTube playlist session, not a cached assumption
@@ -1436,6 +1442,7 @@ internal fun BitChordDesktopApp(
         openedArtist = null
         openedBrowse = null
         openedLocalShelf = null
+        openedPlaylistFolderId = null
         overlays.replay = false
         overlays.settingsPage = null
         collectionError = null
@@ -2067,6 +2074,20 @@ internal fun BitChordDesktopApp(
                 songs = playlist.songs,
             ),
         )
+    }
+
+    fun openPlaylistFolder(folderId: String) {
+        if (playlistOrganization.folders.none { it.id == folderId }) return
+        releaseShortcutTextFocus()
+        openedArtist = null
+        openedCollection = null
+        openedBrowse = null
+        openedLocalShelf = null
+        selectedMoodGenre = null
+        libraryShowAll = null
+        overlays.replay = false
+        overlays.settingsPage = null
+        openedPlaylistFolderId = folderId
     }
 
     fun addToPlaylist(
@@ -3813,6 +3834,7 @@ internal fun BitChordDesktopApp(
         openedCollection = null
         openedBrowse = null
         openedLocalShelf = null
+        openedPlaylistFolderId = null
         overlays.replay = false
         overlays.settingsPage = null
         selectedMoodGenre = null
@@ -4647,6 +4669,7 @@ internal fun BitChordDesktopApp(
         artist = openedArtist,
         collection = openedCollection,
         browse = openedBrowse,
+        folderId = openedPlaylistFolderId,
         mood = selectedMoodGenre,
         showAll = libraryShowAll,
         replay = overlays.replay,
@@ -4689,6 +4712,7 @@ internal fun BitChordDesktopApp(
         collectionError = null
         openedCollection = entry.collection
         openedBrowse = entry.browse
+        openedPlaylistFolderId = entry.folderId
         libraryShowAll = entry.showAll
         if (entry.mood != selectedMoodGenre) {
             selectedMoodGenre = entry.mood
@@ -5692,6 +5716,18 @@ internal fun BitChordDesktopApp(
                         accountPlaylists = sidebarAccountPlaylists,
                         localPlaylists = playlists,
                         openedCollectionId = openedCollection?.browseId,
+                        openedPlaylistFolderId = openedPlaylistFolderId,
+                        organization = playlistOrganization,
+                        onOpenPlaylistFolder = ::openPlaylistFolder,
+                        onCreateFolder = {
+                            folderEditorTarget = null
+                            folderEditorOpen = true
+                        },
+                        onEditFolder = { folder ->
+                            folderEditorTarget = folder
+                            folderEditorOpen = true
+                        },
+                        onDeleteFolder = { folder -> folderDeleteTarget = folder },
                         accountName = activeAccount?.name?.takeIf(String::isNotBlank) ?: "Sign in",
                         accountIdentity = "$activeAccountId/$activeProfileId",
                         accountId = activeAccount?.accountId,
@@ -6358,12 +6394,49 @@ internal fun BitChordDesktopApp(
                             },
                         )
                     }
+                    if (folderEditorOpen) {
+                        DesktopPlaylistFolderEditorDialog(
+                            folder = folderEditorTarget,
+                            onDismiss = {
+                                folderEditorOpen = false
+                                folderEditorTarget = null
+                            },
+                            onSave = { name, color ->
+                                val editing = folderEditorTarget
+                                if (editing == null) {
+                                    DesktopPlaylistOrganizationState.createFolder(name, color)
+                                } else {
+                                    DesktopPlaylistOrganizationState.renameFolder(editing.id, name)
+                                    DesktopPlaylistOrganizationState.setFolderColor(editing.id, color)
+                                }
+                                folderEditorOpen = false
+                                folderEditorTarget = null
+                            },
+                        )
+                    }
+                    folderDeleteTarget?.let { folder ->
+                        DesktopPlaylistFolderDeleteDialog(
+                            folder = folder,
+                            onDismiss = { folderDeleteTarget = null },
+                            onConfirm = {
+                                DesktopPlaylistOrganizationState.deleteFolder(folder.id)
+                                if (DesktopPlaylistPin.Folder(folder.id) in playlistPins) {
+                                    DesktopAppUiHost.toggleFolderPin(folder.id)
+                                }
+                                if (openedPlaylistFolderId == folder.id) openedPlaylistFolderId = null
+                                folderDeleteTarget = null
+                            },
+                        )
+                    }
                     if (overlays.playlistDialog || playlistTarget != null) {
                         DesktopPlaylistDialog(
                             song = playlistTarget,
                             selectedSongs = playlistBatchTarget,
                             accountPlaylists = accountPlaylists,
                             localPlaylists = playlists,
+                            activeAccountId = activeAccount?.accountId,
+                            playlistPins = playlistPins,
+                            organization = playlistOrganization,
                             signedIn = youtubeSignedIn,
                             canUseAccount = (playlistBatchTarget.ifEmpty { listOfNotNull(playlistTarget) })
                                 .all { DesktopSearchClient.isVideoId(it.videoId) },
@@ -6994,6 +7067,66 @@ internal fun BitChordDesktopApp(
                             onOpenArtist = ::openArtistByName,
                             contentPadding = contentPadding,
                         )
+                        openedPlaylistFolderId != null -> {
+                            val folder = playlistOrganization.folders.firstOrNull { it.id == openedPlaylistFolderId }
+                            if (folder == null) {
+                                DesktopPageScaffold(contentPadding) {
+                                    DesktopEmptyPage(DesktopIcons.Actions.Folder, "Folder unavailable", "This playlist folder no longer exists.")
+                                }
+                            } else {
+                                val accountEntries = sidebarAccountPlaylists.mapNotNull { item ->
+                                    val browseId = item.browseId?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+                                    val owner = activeAccount?.accountId?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+                                    val identity = DesktopPlaylistOrganizationIdentity.Remote(owner, browseId)
+                                    identity to DesktopPlaylistFolderPageEntry(identity, item.title, item.subtitle, item.thumbnailUrl)
+                                }.toMap()
+                                val localEntries = playlists.associate { playlist ->
+                                    val identity = DesktopPlaylistOrganizationIdentity.Local(playlist.id)
+                                    identity to DesktopPlaylistFolderPageEntry(
+                                        identity,
+                                        playlist.title,
+                                        playlist.songs.size.toString() + " songs",
+                                        playlist.songs.firstOrNull()?.thumbnailUrl,
+                                    )
+                                }
+                                val entriesByIdentity = accountEntries + localEntries
+                                val entries = DesktopPlaylistOrganizationStore.orderedFolderMembers(
+                                    folder,
+                                    entriesByIdentity.mapValues { it.value.title },
+                                ).mapNotNull(entriesByIdentity::get)
+                                DesktopPlaylistFolderPage(
+                                    folder = folder,
+                                    entries = entries,
+                                    contentPadding = contentPadding,
+                                    onOpen = { identity ->
+                                        when (identity) {
+                                            is DesktopPlaylistOrganizationIdentity.Remote -> {
+                                                val item = sidebarAccountPlaylists.firstOrNull { it.browseId == identity.browseId }
+                                                if (item != null) {
+                                                    openCollection(
+                                                        item.browseId.orEmpty(),
+                                                        BrowseItem(
+                                                            browseId = item.browseId.orEmpty(),
+                                                            title = item.title,
+                                                            subtitle = item.subtitle,
+                                                            thumbnailUrl = item.thumbnailUrl,
+                                                            type = BrowseType.PLAYLIST,
+                                                        ),
+                                                    )
+                                                }
+                                            }
+                                            is DesktopPlaylistOrganizationIdentity.Local ->
+                                                playlists.firstOrNull { it.id == identity.localPlaylistId }?.let(::openPlaylist)
+                                        }
+                                    },
+                                    onEdit = {
+                                        folderEditorTarget = folder
+                                        folderEditorOpen = true
+                                    },
+                                    onDelete = { folderDeleteTarget = folder },
+                                )
+                            }
+                        }
                         (openedBrowse != null || openedLocalShelf != null) -> DesktopShelfBrowsePage(
                             title = openedBrowse?.title ?: openedLocalShelf?.title.orEmpty(),
                             state = browseState,
@@ -8031,6 +8164,12 @@ private fun DesktopSidebar(
     accountPlaylists: List<ShelfItem>,
     localPlaylists: List<DesktopPlaylist>,
     openedCollectionId: String?,
+    openedPlaylistFolderId: String?,
+    organization: DesktopPlaylistOrganization,
+    onOpenPlaylistFolder: (String) -> Unit,
+    onCreateFolder: () -> Unit,
+    onEditFolder: (DesktopPlaylistFolder) -> Unit,
+    onDeleteFolder: (DesktopPlaylistFolder) -> Unit,
     accountName: String,
     accountIdentity: String,
     accountId: String?,
@@ -8107,21 +8246,150 @@ private fun DesktopSidebar(
     }
     val playlistPins by DesktopAppUiHost.playlistPins.collectAsState()
     val activePins = DesktopPlaylistPinStore.activePins(playlistPins, accountId)
+    val accountByIdentity = remember(accountId, visibleAccountPlaylists) {
+        val owner = accountId?.takeIf(String::isNotBlank)
+        if (owner == null) emptyMap() else visibleAccountPlaylists.mapNotNull { playlist ->
+            val browseId = playlist.browseId?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            DesktopPlaylistOrganizationIdentity.Remote(owner, browseId) to playlist
+        }.toMap()
+    }
+    val localByIdentity = remember(visibleLocalPlaylists) {
+        visibleLocalPlaylists.associate { playlist ->
+            DesktopPlaylistOrganizationIdentity.Local(playlist.id) to playlist
+        }
+    }
+    val availablePlaylistNames = remember(accountByIdentity, localByIdentity) {
+        accountByIdentity.mapValues { it.value.title } + localByIdentity.mapValues { it.value.title }
+    }
     val resolvedPins = activePins.filter { pin ->
         when (pin) {
-            is DesktopPlaylistPin.Remote -> visibleAccountPlaylists.any { it.browseId == pin.browseId }
-            is DesktopPlaylistPin.Local -> visibleLocalPlaylists.any { it.id == pin.localPlaylistId }
+            is DesktopPlaylistPin.Remote ->
+                DesktopPlaylistOrganizationIdentity.Remote(pin.accountId, pin.browseId) in accountByIdentity
+            is DesktopPlaylistPin.Local ->
+                DesktopPlaylistOrganizationIdentity.Local(pin.localPlaylistId) in localByIdentity
+            is DesktopPlaylistPin.Folder -> organization.folders.any { it.id == pin.folderId }
             is DesktopPlaylistPin.UnassignedLegacy -> false
         }
     }
-    val pinnedRemoteIds = resolvedPins.filterIsInstance<DesktopPlaylistPin.Remote>()
-        .mapTo(HashSet(), DesktopPlaylistPin.Remote::browseId)
-    val pinnedLocalIds = resolvedPins.filterIsInstance<DesktopPlaylistPin.Local>()
-        .mapTo(HashSet(), DesktopPlaylistPin.Local::localPlaylistId)
-    val unpinnedAccountPlaylists = visibleAccountPlaylists.filterNot { it.browseId in pinnedRemoteIds }
-    val unpinnedLocalPlaylists = visibleLocalPlaylists.filterNot { it.id in pinnedLocalIds }
-    val hasUnpinnedPlaylists = unpinnedAccountPlaylists.isNotEmpty() || unpinnedLocalPlaylists.isNotEmpty()
+    val individuallyPinnedIdentities = resolvedPins.mapNotNullTo(LinkedHashSet()) { pin ->
+        when (pin) {
+            is DesktopPlaylistPin.Remote -> DesktopPlaylistOrganizationIdentity.Remote(pin.accountId, pin.browseId)
+            is DesktopPlaylistPin.Local -> DesktopPlaylistOrganizationIdentity.Local(pin.localPlaylistId)
+            is DesktopPlaylistPin.Folder,
+            is DesktopPlaylistPin.UnassignedLegacy -> null
+        }
+    }
+    val pinnedFolderIds = resolvedPins.filterIsInstance<DesktopPlaylistPin.Folder>()
+        .mapTo(LinkedHashSet(), DesktopPlaylistPin.Folder::folderId)
+    val pinnedFolderMembers = organization.folders
+        .filter { it.id in pinnedFolderIds }
+        .flatMapTo(LinkedHashSet()) { folder ->
+            DesktopPlaylistOrganizationStore.orderedFolderMembers(folder, availablePlaylistNames)
+        }
+    val unpinnedFolders = DesktopPlaylistOrganizationStore.orderedFolders(organization, pinnedFolderIds)
+    val unfiledPlaylists = DesktopPlaylistOrganizationStore.orderedUnfiled(
+        organization,
+        availablePlaylistNames,
+    ).filterNot { it in individuallyPinnedIdentities }
+    val hasUnpinnedPlaylists = unfiledPlaylists.isNotEmpty()
     val showPlaylistCovers = DesktopContentPreferences.showPlaylistCoversInSidebar
+
+    fun playlistPin(identity: DesktopPlaylistOrganizationIdentity): DesktopPlaylistPin = when (identity) {
+        is DesktopPlaylistOrganizationIdentity.Remote -> DesktopPlaylistPin.Remote(identity.accountId, identity.browseId)
+        is DesktopPlaylistOrganizationIdentity.Local -> DesktopPlaylistPin.Local(identity.localPlaylistId)
+    }
+
+    fun togglePlaylistPin(identity: DesktopPlaylistOrganizationIdentity) {
+        when (identity) {
+            is DesktopPlaylistOrganizationIdentity.Remote ->
+                DesktopAppUiHost.toggleRemotePin(identity.accountId, identity.browseId)
+            is DesktopPlaylistOrganizationIdentity.Local ->
+                DesktopAppUiHost.toggleLocalPin(identity.localPlaylistId)
+        }
+    }
+
+    fun movePlaylistToFolder(
+        identity: DesktopPlaylistOrganizationIdentity,
+        targetFolderId: String?,
+    ) {
+        if (targetFolderId != null && playlistPin(identity) in activePins) {
+            togglePlaylistPin(identity)
+        }
+        DesktopPlaylistOrganizationState.movePlaylist(identity, targetFolderId)
+    }
+
+    fun handlePlaylistOrganizationDrop(
+        dragged: DesktopPlaylistOrganizationDragItem,
+        target: DesktopPlaylistOrganizationIdentity,
+        targetFolderId: String?,
+        targetPinned: Boolean,
+    ) {
+        when (dragged) {
+            is DesktopPlaylistOrganizationDragItem.Playlist -> {
+                val moving = dragged.identity
+                if (moving == target) return
+                val movingPin = playlistPin(moving)
+                if (targetFolderId != null) {
+                    if (movingPin in activePins) togglePlaylistPin(moving)
+                    if (DesktopPlaylistOrganizationStore.folderFor(organization, moving) == targetFolderId) {
+                        DesktopPlaylistOrganizationState.moveFolderMemberBefore(targetFolderId, moving, target)
+                    } else {
+                        DesktopPlaylistOrganizationState.movePlaylist(moving, targetFolderId, target)
+                    }
+                } else if (targetPinned) {
+                    DesktopPlaylistOrganizationState.movePlaylist(moving, null, target)
+                    if (movingPin !in activePins) togglePlaylistPin(moving)
+                    DesktopAppUiHost.moveActivePinBefore(movingPin, playlistPin(target))
+                } else {
+                    if (movingPin in activePins) togglePlaylistPin(moving)
+                    DesktopPlaylistOrganizationState.movePlaylist(moving, null, target)
+                }
+            }
+            is DesktopPlaylistOrganizationDragItem.Folder -> {
+                if (targetPinned) {
+                    DesktopAppUiHost.moveActivePinBefore(
+                        DesktopPlaylistPin.Folder(dragged.folderId),
+                        playlistPin(target),
+                    )
+                }
+            }
+        }
+    }
+
+    fun handleFolderOrganizationDrop(
+        dragged: DesktopPlaylistOrganizationDragItem,
+        targetFolderId: String,
+        targetPinned: Boolean,
+    ) {
+        when (dragged) {
+            is DesktopPlaylistOrganizationDragItem.Playlist -> {
+                val moving = dragged.identity
+                val movingPin = playlistPin(moving)
+                if (movingPin in activePins) togglePlaylistPin(moving)
+                DesktopPlaylistOrganizationState.movePlaylist(moving, targetFolderId)
+            }
+            is DesktopPlaylistOrganizationDragItem.Folder -> {
+                val movingFolderId = dragged.folderId
+                if (movingFolderId == targetFolderId) return
+                val movingPin = DesktopPlaylistPin.Folder(movingFolderId)
+                val targetPin = DesktopPlaylistPin.Folder(targetFolderId)
+                val movingPinned = movingPin in activePins
+                when {
+                    movingPinned && targetPinned ->
+                        DesktopAppUiHost.moveActivePinBefore(movingPin, targetPin)
+                    movingPinned && !targetPinned -> {
+                        DesktopAppUiHost.toggleFolderPin(movingFolderId)
+                        DesktopPlaylistOrganizationState.moveFolderBefore(movingFolderId, targetFolderId)
+                    }
+                    !movingPinned && targetPinned -> {
+                        DesktopAppUiHost.toggleFolderPin(movingFolderId)
+                        DesktopAppUiHost.moveActivePinBefore(movingPin, targetPin)
+                    }
+                    else -> DesktopPlaylistOrganizationState.moveFolderBefore(movingFolderId, targetFolderId)
+                }
+            }
+        }
+    }
     val width by animateDpAsState(
         targetValue = if (collapsed) 72.dp else 220.dp,
         animationSpec = tween(durationMillis = 180),
@@ -8267,6 +8535,17 @@ private fun DesktopSidebar(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.weight(1f))
+                    IconButton(
+                        onClick = onCreateFolder,
+                        modifier = Modifier.size(26.dp),
+                    ) {
+                        Icon(
+                            DesktopIcons.Actions.Folder,
+                            "Create playlist folder",
+                            tint = DesktopSecondary,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
                     Box {
                         Surface(
                             modifier = Modifier
@@ -8369,136 +8648,273 @@ private fun DesktopSidebar(
                 if (needsOwnership && ownershipVerified && ownershipUnknownCount > 0) {
                     item(key = "playlist-ownership-unknown") {
                         Text(
-                            "$ownershipUnknownCount playlist${if (ownershipUnknownCount == 1) "" else "s"} could not be classified. " +
-                                "Open All to see them.",
+                            "$ownershipUnknownCount playlist${if (ownershipUnknownCount == 1) "" else "s"} could not be classified. Open All to see them.",
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
                             color = DesktopSecondary.copy(alpha = 0.68f),
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
                 }
+
                 if (resolvedPins.isNotEmpty()) {
                     item(key = "sidebar-pinned-heading") {
                         Text(
-                            "Pinned",
+                            "Fixadas",
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
                             color = DesktopSecondary,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
-                    items(
-                        resolvedPins,
-                        key = { pin ->
-                            when (pin) {
-                                is DesktopPlaylistPin.Remote -> "account:${pin.accountId}:${pin.browseId}"
-                                is DesktopPlaylistPin.Local -> "local:${pin.localPlaylistId}"
-                                is DesktopPlaylistPin.UnassignedLegacy -> "legacy:${pin.browseId}"
-                            }
-                        },
-                    ) { pin ->
+                    resolvedPins.forEach { pin ->
                         when (pin) {
+                            is DesktopPlaylistPin.Folder -> {
+                                val folder = organization.folders.firstOrNull { it.id == pin.folderId }
+                                if (folder != null) {
+                                    item(key = "pinned-folder:${folder.id}") {
+                                        DesktopSidebarFolderRow(
+                                            folder = folder,
+                                            selected = openedPlaylistFolderId == folder.id,
+                                            pinned = true,
+                                            onClick = { onOpenPlaylistFolder(folder.id) },
+                                            onEdit = { onEditFolder(folder) },
+                                            onDelete = { onDeleteFolder(folder) },
+                                            onTogglePin = { DesktopAppUiHost.toggleFolderPin(folder.id) },
+                                            onToggleCollapsed = {
+                                                DesktopPlaylistOrganizationState.setFolderCollapsed(folder.id, !folder.collapsed)
+                                            },
+                                            onCreateFolder = onCreateFolder,
+                                            onDropOrganization = { dragged ->
+                                                handleFolderOrganizationDrop(dragged, folder.id, targetPinned = true)
+                                            },
+                                        )
+                                    }
+                                    if (!folder.collapsed) {
+                                        val members = DesktopPlaylistOrganizationStore.orderedFolderMembers(
+                                            folder,
+                                            availablePlaylistNames,
+                                        )
+                                        items(members, key = { identity -> "pinned-folder-member:${identityKey(identity)}" }) { identity ->
+                                            DesktopSidebarPlaylistRow(
+                                                identity = identity,
+                                                accountPlaylist = accountByIdentity[identity],
+                                                localPlaylist = localByIdentity[identity],
+                                                selected = when (identity) {
+                                                    is DesktopPlaylistOrganizationIdentity.Remote -> openedCollectionId == identity.browseId
+                                                    is DesktopPlaylistOrganizationIdentity.Local -> openedCollectionId == identity.localPlaylistId
+                                                },
+                                                pinned = identity in individuallyPinnedIdentities,
+                                                currentFolderId = folder.id,
+                                                organization = organization,
+                                                showPlaylistCovers = showPlaylistCovers,
+                                                onCreateFolder = onCreateFolder,
+                                                onTogglePin = { togglePlaylistPin(identity) },
+                                                onMoveToFolder = { targetFolder -> movePlaylistToFolder(identity, targetFolder) },
+                                                onClick = {
+                                                    when (identity) {
+                                                        is DesktopPlaylistOrganizationIdentity.Remote ->
+                                                            accountByIdentity[identity]?.let(onOpenAccountPlaylist)
+                                                        is DesktopPlaylistOrganizationIdentity.Local ->
+                                                            localByIdentity[identity]?.let(onOpenLocalPlaylist)
+                                                    }
+                                                },
+                                                onDropSongToAccount = onDropAccountPlaylist,
+                                                onDropSongToLocal = onDropLocalPlaylist,
+                                                onDropOrganization = { dragged ->
+                                                    handlePlaylistOrganizationDrop(dragged, identity, folder.id, targetPinned = true)
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                             is DesktopPlaylistPin.Remote -> {
-                                val playlist = visibleAccountPlaylists.firstOrNull { it.browseId == pin.browseId }
-                                val browseId = playlist?.browseId
-                                if (playlist != null && browseId != null) {
-                                    var dropHovered by remember(browseId) { mutableStateOf(false) }
-                                    DesktopSidebarItem(
-                                        DesktopIcons.Actions.PlaylistPlay,
-                                        playlist.title,
-                                        !settingsOpen && openedCollectionId == browseId,
-                                        modifier = Modifier.desktopSongDropTarget(
-                                            onDrop = { payload -> onDropAccountPlaylist(playlist, payload) },
-                                            onHoverChanged = { dropHovered = it },
-                                        ),
-                                        dropTargetHovered = dropHovered,
-                                        dropTargetActive = dropHovered,
-                                        thumbnailUrl = playlist.thumbnailUrl.takeIf { showPlaylistCovers },
-                                        onPinToggle = { DesktopAppUiHost.toggleRemotePin(pin.accountId, browseId) },
-                                        pinned = true,
-                                        pinTooltip = "Unpin playlist",
-                                    ) { onOpenAccountPlaylist(playlist) }
+                                val identity = DesktopPlaylistOrganizationIdentity.Remote(pin.accountId, pin.browseId)
+                                if (identity !in pinnedFolderMembers) {
+                                    val playlist = accountByIdentity[identity]
+                                    if (playlist != null) {
+                                        item(key = "pinned:${identityKey(identity)}") {
+                                            DesktopSidebarPlaylistRow(
+                                                identity = identity,
+                                                accountPlaylist = playlist,
+                                                localPlaylist = null,
+                                                selected = !settingsOpen && openedCollectionId == pin.browseId,
+                                                pinned = true,
+                                                currentFolderId = DesktopPlaylistOrganizationStore.folderFor(organization, identity),
+                                                organization = organization,
+                                                showPlaylistCovers = showPlaylistCovers,
+                                                onCreateFolder = onCreateFolder,
+                                                onTogglePin = { DesktopAppUiHost.toggleRemotePin(pin.accountId, pin.browseId) },
+                                                onMoveToFolder = { targetFolder -> movePlaylistToFolder(identity, targetFolder) },
+                                                onClick = { onOpenAccountPlaylist(playlist) },
+                                                onDropSongToAccount = onDropAccountPlaylist,
+                                                onDropSongToLocal = onDropLocalPlaylist,
+                                                onDropOrganization = { dragged ->
+                                                    handlePlaylistOrganizationDrop(
+                                                        dragged,
+                                                        identity,
+                                                        targetFolderId = null,
+                                                        targetPinned = true,
+                                                    )
+                                                },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                             is DesktopPlaylistPin.Local -> {
-                                val playlist = visibleLocalPlaylists.firstOrNull { it.id == pin.localPlaylistId }
-                                if (playlist != null) {
-                                    var dropHovered by remember(playlist.id) { mutableStateOf(false) }
-                                    DesktopSidebarItem(
-                                        DesktopIcons.Actions.PlaylistPlay,
-                                        playlist.title,
-                                        !settingsOpen && openedCollectionId == playlist.id,
-                                        modifier = Modifier.desktopSongDropTarget(
-                                            onDrop = { payload -> onDropLocalPlaylist(playlist, payload) },
-                                            onHoverChanged = { dropHovered = it },
-                                        ),
-                                        dropTargetHovered = dropHovered,
-                                        dropTargetActive = dropHovered,
-                                        thumbnailUrl = playlist.songs.firstOrNull()?.thumbnailUrl.takeIf { showPlaylistCovers },
-                                        onPinToggle = { DesktopAppUiHost.toggleLocalPin(playlist.id) },
-                                        pinned = true,
-                                        pinTooltip = "Unpin playlist",
-                                    ) { onOpenLocalPlaylist(playlist) }
+                                val identity = DesktopPlaylistOrganizationIdentity.Local(pin.localPlaylistId)
+                                if (identity !in pinnedFolderMembers) {
+                                    val playlist = localByIdentity[identity]
+                                    if (playlist != null) {
+                                        item(key = "pinned:${identityKey(identity)}") {
+                                            DesktopSidebarPlaylistRow(
+                                                identity = identity,
+                                                accountPlaylist = null,
+                                                localPlaylist = playlist,
+                                                selected = !settingsOpen && openedCollectionId == pin.localPlaylistId,
+                                                pinned = true,
+                                                currentFolderId = DesktopPlaylistOrganizationStore.folderFor(organization, identity),
+                                                organization = organization,
+                                                showPlaylistCovers = showPlaylistCovers,
+                                                onCreateFolder = onCreateFolder,
+                                                onTogglePin = { DesktopAppUiHost.toggleLocalPin(pin.localPlaylistId) },
+                                                onMoveToFolder = { targetFolder -> movePlaylistToFolder(identity, targetFolder) },
+                                                onClick = { onOpenLocalPlaylist(playlist) },
+                                                onDropSongToAccount = onDropAccountPlaylist,
+                                                onDropSongToLocal = onDropLocalPlaylist,
+                                                onDropOrganization = { dragged ->
+                                                    handlePlaylistOrganizationDrop(
+                                                        dragged,
+                                                        identity,
+                                                        targetFolderId = null,
+                                                        targetPinned = true,
+                                                    )
+                                                },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                             is DesktopPlaylistPin.UnassignedLegacy -> Unit
                         }
                     }
-                    if (hasUnpinnedPlaylists) {
-                        item(key = "sidebar-all-playlists-heading") {
-                            Text(
-                                "All playlists",
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
-                                color = DesktopSecondary,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
+                }
+
+                if (unpinnedFolders.isNotEmpty()) {
+                    item(key = "sidebar-folders-heading") {
+                        Text(
+                            "Folders",
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                            color = DesktopSecondary,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    unpinnedFolders.forEach { folder ->
+                        item(key = "folder:${folder.id}") {
+                            DesktopSidebarFolderRow(
+                                folder = folder,
+                                selected = openedPlaylistFolderId == folder.id,
+                                pinned = false,
+                                onClick = { onOpenPlaylistFolder(folder.id) },
+                                onEdit = { onEditFolder(folder) },
+                                onDelete = { onDeleteFolder(folder) },
+                                onTogglePin = { DesktopAppUiHost.toggleFolderPin(folder.id) },
+                                onToggleCollapsed = {
+                                    DesktopPlaylistOrganizationState.setFolderCollapsed(folder.id, !folder.collapsed)
+                                },
+                                onCreateFolder = onCreateFolder,
+                                onDropOrganization = { dragged ->
+                                    handleFolderOrganizationDrop(dragged, folder.id, targetPinned = false)
+                                },
                             )
+                        }
+                        if (!folder.collapsed) {
+                            val members = DesktopPlaylistOrganizationStore.orderedFolderMembers(
+                                folder,
+                                availablePlaylistNames,
+                            ).filterNot { it in individuallyPinnedIdentities }
+                            items(members, key = { identity -> "folder-member:${identityKey(identity)}" }) { identity ->
+                                DesktopSidebarPlaylistRow(
+                                    identity = identity,
+                                    accountPlaylist = accountByIdentity[identity],
+                                    localPlaylist = localByIdentity[identity],
+                                    selected = when (identity) {
+                                        is DesktopPlaylistOrganizationIdentity.Remote -> openedCollectionId == identity.browseId
+                                        is DesktopPlaylistOrganizationIdentity.Local -> openedCollectionId == identity.localPlaylistId
+                                    },
+                                    pinned = false,
+                                    currentFolderId = folder.id,
+                                    organization = organization,
+                                    showPlaylistCovers = showPlaylistCovers,
+                                    onCreateFolder = onCreateFolder,
+                                    onTogglePin = { togglePlaylistPin(identity) },
+                                    onMoveToFolder = { targetFolder -> movePlaylistToFolder(identity, targetFolder) },
+                                    onClick = {
+                                        when (identity) {
+                                            is DesktopPlaylistOrganizationIdentity.Remote ->
+                                                accountByIdentity[identity]?.let(onOpenAccountPlaylist)
+                                            is DesktopPlaylistOrganizationIdentity.Local ->
+                                                localByIdentity[identity]?.let(onOpenLocalPlaylist)
+                                        }
+                                    },
+                                    onDropSongToAccount = onDropAccountPlaylist,
+                                    onDropSongToLocal = onDropLocalPlaylist,
+                                    onDropOrganization = { dragged ->
+                                        handlePlaylistOrganizationDrop(dragged, identity, folder.id, targetPinned = false)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
-                items(unpinnedAccountPlaylists, key = { "account:${it.browseId}" }) { playlist ->
-                    val browseId = playlist.browseId
-                    var dropHovered by remember(browseId) { mutableStateOf(false) }
-                    val hasLegacyPin = browseId?.let {
-                        DesktopPlaylistPinStore.hasUnassignedLegacy(playlistPins, it)
-                    } == true
-                    DesktopSidebarItem(
-                        DesktopIcons.Actions.PlaylistPlay,
-                        playlist.title,
-                        !settingsOpen && openedCollectionId == browseId,
-                        modifier = Modifier.desktopSongDropTarget(
-                            onDrop = { payload -> onDropAccountPlaylist(playlist, payload) },
-                            onHoverChanged = { dropHovered = it },
-                        ),
-                        dropTargetHovered = dropHovered,
-                        dropTargetActive = dropHovered,
-                        thumbnailUrl = playlist.thumbnailUrl.takeIf { showPlaylistCovers },
-                        onPinToggle = if (browseId == null) null else accountId?.let { id ->
-                            { DesktopAppUiHost.toggleRemotePin(id, browseId) }
-                        },
-                        pinned = false,
-                        pinTooltip = if (hasLegacyPin) "Assign older pin to this account" else "Pin playlist",
-                    ) { onOpenAccountPlaylist(playlist) }
+
+                if (hasUnpinnedPlaylists) {
+                    item(key = "sidebar-all-playlists-heading") {
+                        Text(
+                            "All playlists",
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                            color = DesktopSecondary,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    items(unfiledPlaylists, key = { identity -> "unfiled:${identityKey(identity)}" }) { identity ->
+                        DesktopSidebarPlaylistRow(
+                            identity = identity,
+                            accountPlaylist = accountByIdentity[identity],
+                            localPlaylist = localByIdentity[identity],
+                            selected = when (identity) {
+                                is DesktopPlaylistOrganizationIdentity.Remote -> openedCollectionId == identity.browseId
+                                is DesktopPlaylistOrganizationIdentity.Local -> openedCollectionId == identity.localPlaylistId
+                            },
+                            pinned = false,
+                            currentFolderId = null,
+                            organization = organization,
+                            showPlaylistCovers = showPlaylistCovers,
+                            onCreateFolder = onCreateFolder,
+                            onTogglePin = { togglePlaylistPin(identity) },
+                            onMoveToFolder = { targetFolder -> movePlaylistToFolder(identity, targetFolder) },
+                            onClick = {
+                                when (identity) {
+                                    is DesktopPlaylistOrganizationIdentity.Remote ->
+                                        accountByIdentity[identity]?.let(onOpenAccountPlaylist)
+                                    is DesktopPlaylistOrganizationIdentity.Local ->
+                                        localByIdentity[identity]?.let(onOpenLocalPlaylist)
+                                }
+                            },
+                            onDropSongToAccount = onDropAccountPlaylist,
+                            onDropSongToLocal = onDropLocalPlaylist,
+                            onDropOrganization = { dragged ->
+                                handlePlaylistOrganizationDrop(dragged, identity, null, targetPinned = false)
+                            },
+                        )
+                    }
                 }
-                items(unpinnedLocalPlaylists, key = { "local:${it.id}" }) { playlist ->
-                    var dropHovered by remember(playlist.id) { mutableStateOf(false) }
-                    DesktopSidebarItem(
-                        DesktopIcons.Actions.PlaylistPlay,
-                        playlist.title,
-                        !settingsOpen && openedCollectionId == playlist.id,
-                        modifier = Modifier.desktopSongDropTarget(
-                            onDrop = { payload -> onDropLocalPlaylist(playlist, payload) },
-                            onHoverChanged = { dropHovered = it },
-                        ),
-                        dropTargetHovered = dropHovered,
-                        dropTargetActive = dropHovered,
-                        thumbnailUrl = playlist.songs.firstOrNull()?.thumbnailUrl.takeIf { showPlaylistCovers },
-                        onPinToggle = { DesktopAppUiHost.toggleLocalPin(playlist.id) },
-                        pinned = false,
-                        pinTooltip = "Pin playlist",
-                    ) { onOpenLocalPlaylist(playlist) }
-                }
-                if (visibleAccountPlaylists.isEmpty() && visibleLocalPlaylists.isEmpty()) {
+                if (visibleAccountPlaylists.isEmpty() && visibleLocalPlaylists.isEmpty() &&
+                    resolvedPins.isEmpty() && unpinnedFolders.isEmpty()
+                ) {
                     item {
                         Text(
                             when {
@@ -8588,6 +9004,107 @@ private fun DesktopSidebar(
     }
 }
 
+
+private fun identityKey(identity: DesktopPlaylistOrganizationIdentity): String = when (identity) {
+    is DesktopPlaylistOrganizationIdentity.Remote -> "remote:${identity.accountId}:${identity.browseId}"
+    is DesktopPlaylistOrganizationIdentity.Local -> "local:${identity.localPlaylistId}"
+}
+
+@Composable
+private fun DesktopSidebarPlaylistRow(
+    identity: DesktopPlaylistOrganizationIdentity,
+    accountPlaylist: ShelfItem?,
+    localPlaylist: DesktopPlaylist?,
+    selected: Boolean,
+    pinned: Boolean,
+    currentFolderId: String?,
+    organization: DesktopPlaylistOrganization,
+    showPlaylistCovers: Boolean,
+    onCreateFolder: () -> Unit,
+    onTogglePin: () -> Unit,
+    onMoveToFolder: (String?) -> Unit,
+    onClick: () -> Unit,
+    onDropSongToAccount: (ShelfItem, DesktopSongDragPayload) -> Unit,
+    onDropSongToLocal: (DesktopPlaylist, DesktopSongDragPayload) -> Unit,
+    onDropOrganization: (DesktopPlaylistOrganizationDragItem) -> Unit,
+) {
+    val title = accountPlaylist?.title ?: localPlaylist?.title.orEmpty()
+    val thumbnailUrl = accountPlaylist?.thumbnailUrl ?: localPlaylist?.songs?.firstOrNull()?.thumbnailUrl
+    var menuOpen by remember(identity) { mutableStateOf(false) }
+    var dropHovered by remember(identity) { mutableStateOf(false) }
+    val songDrop = when {
+        accountPlaylist != null -> Modifier.desktopSongDropTarget(
+            onDrop = { payload -> onDropSongToAccount(accountPlaylist, payload) },
+            onHoverChanged = { dropHovered = it },
+        )
+        localPlaylist != null -> Modifier.desktopSongDropTarget(
+            onDrop = { payload -> onDropSongToLocal(localPlaylist, payload) },
+            onHoverChanged = { dropHovered = it },
+        )
+        else -> Modifier
+    }
+    DesktopSidebarItem(
+        icon = DesktopIcons.Actions.PlaylistPlay,
+        label = title,
+        selected = selected,
+        thumbnailUrl = thumbnailUrl.takeIf { showPlaylistCovers },
+        modifier = songDrop.desktopPlaylistOrganizationDropTarget(onDropOrganization),
+        dropTargetHovered = dropHovered,
+        dropTargetActive = dropHovered,
+        onContextMenu = { menuOpen = true },
+        dragItem = DesktopPlaylistOrganizationDragItem.Playlist(identity),
+        pinned = pinned,
+        onClick = onClick,
+    )
+    DesktopPlaylistOrganizationContextMenu(
+        expanded = menuOpen,
+        isPinned = pinned,
+        folders = organization.folders,
+        currentFolderId = currentFolderId,
+        onDismiss = { menuOpen = false },
+        onTogglePin = onTogglePin,
+        onMoveToFolder = onMoveToFolder,
+        onCreateFolder = onCreateFolder,
+    )
+}
+
+@Composable
+private fun DesktopSidebarFolderRow(
+    folder: DesktopPlaylistFolder,
+    selected: Boolean,
+    pinned: Boolean,
+    onClick: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onTogglePin: () -> Unit,
+    onToggleCollapsed: () -> Unit,
+    onCreateFolder: () -> Unit,
+    onDropOrganization: (DesktopPlaylistOrganizationDragItem) -> Unit,
+) {
+    var menuOpen by remember(folder.id) { mutableStateOf(false) }
+    DesktopSidebarItem(
+        icon = DesktopIcons.Actions.Folder,
+        label = folder.name,
+        selected = selected,
+        modifier = Modifier.desktopPlaylistOrganizationDropTarget(onDropOrganization),
+        onContextMenu = { menuOpen = true },
+        dragItem = DesktopPlaylistOrganizationDragItem.Folder(folder.id),
+        pinned = pinned,
+        onClick = onClick,
+    )
+    DesktopPlaylistFolderContextMenu(
+        expanded = menuOpen,
+        folder = folder,
+        pinned = pinned,
+        onDismiss = { menuOpen = false },
+        onEdit = onEdit,
+        onTogglePin = onTogglePin,
+        onToggleCollapsed = onToggleCollapsed,
+        onDelete = onDelete,
+        onCreateFolder = onCreateFolder,
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DesktopSidebarItem(
@@ -8600,9 +9117,9 @@ private fun DesktopSidebarItem(
     modifier: Modifier = Modifier,
     dropTargetHovered: Boolean = false,
     dropTargetActive: Boolean = false,
-    onPinToggle: (() -> Unit)? = null,
+    onContextMenu: (() -> Unit)? = null,
+    dragItem: DesktopPlaylistOrganizationDragItem? = null,
     pinned: Boolean = false,
-    pinTooltip: String = if (pinned) "Unpin playlist" else "Pin playlist",
     onClick: () -> Unit,
 ) {
     val navShape = RoundedCornerShape(8.dp)
@@ -8654,6 +9171,7 @@ private fun DesktopSidebarItem(
     Row(
         modifier
             .fillMaxWidth()
+            .contextClick(onContextMenu)
             .clip(navShape)
             .background(
                 when {
@@ -8681,6 +9199,20 @@ private fun DesktopSidebarItem(
             Spacer(Modifier.width(3.dp))
         }
         Spacer(Modifier.width(6.dp))
+        dragItem?.let { item ->
+            Box(
+                Modifier.size(19.dp).desktopPlaylistOrganizationDragSource(item),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    DesktopIcons.Actions.DragHandle,
+                    "Drag to organize",
+                    tint = DesktopSecondary.copy(alpha = 0.82f),
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+            Spacer(Modifier.width(5.dp))
+        }
         if (logo != null) {
             Icon(painterResource(logo), label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(18.dp))
         } else if (thumbnailUrl != null) {
@@ -8698,23 +9230,18 @@ private fun DesktopSidebarItem(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (onPinToggle != null) {
+        if (pinned) {
             TooltipBox(
                 positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                tooltip = { PlainTooltip { Text(pinTooltip) } },
+                tooltip = { PlainTooltip { Text("Pinned") } },
                 state = rememberTooltipState(),
             ) {
-                IconButton(
-                    onClick = onPinToggle,
-                    modifier = Modifier.size(28.dp),
-                ) {
-                    Icon(
-                        DesktopIcons.Actions.Pin,
-                        contentDescription = pinTooltip,
-                        tint = if (pinned) DesktopTheme.palette.navAccent else DesktopSecondary,
-                        modifier = Modifier.size(15.dp),
-                    )
-                }
+                Icon(
+                    DesktopIcons.Actions.Pin,
+                    contentDescription = "Pinned",
+                    tint = DesktopTheme.palette.navAccent,
+                    modifier = Modifier.size(14.dp),
+                )
             }
         }
     }
@@ -10289,6 +10816,7 @@ private data class DesktopNavEntry(
     val artist: DesktopArtistTarget?,
     val collection: DesktopCollection?,
     val browse: DesktopBrowseTarget?,
+    val folderId: String?,
     val mood: MoodGenre?,
     val showAll: HomeShelf?,
     val replay: Boolean,
@@ -10296,7 +10824,7 @@ private data class DesktopNavEntry(
 ) {
     /** What makes two entries the same place: an album that paged in more tracks has not moved. */
     val key: List<Any?>
-        get() = listOf(destination, artist?.browseId, collection?.browseId, browse?.browseId, browse?.params, mood?.browseId, mood?.params, showAll?.title, replay, settings)
+        get() = listOf(destination, artist?.browseId, collection?.browseId, browse?.browseId, browse?.params, folderId, mood?.browseId, mood?.params, showAll?.title, replay, settings)
 }
 
 /** Deep enough for any way back anyone takes; the oldest fall off. */

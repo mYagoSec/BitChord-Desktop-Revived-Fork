@@ -12,6 +12,7 @@ import java.util.Base64
 internal sealed interface DesktopPlaylistPin {
     data class Remote(val accountId: String, val browseId: String) : DesktopPlaylistPin
     data class Local(val localPlaylistId: String) : DesktopPlaylistPin
+    data class Folder(val folderId: String) : DesktopPlaylistPin
     data class UnassignedLegacy(val browseId: String) : DesktopPlaylistPin
 }
 
@@ -61,6 +62,7 @@ internal object DesktopPlaylistPinStore {
         when (pin) {
             is DesktopPlaylistPin.Remote -> !accountId.isNullOrBlank() && pin.accountId == accountId
             is DesktopPlaylistPin.Local -> true
+            is DesktopPlaylistPin.Folder -> pin.folderId.isNotBlank()
             is DesktopPlaylistPin.UnassignedLegacy -> false
         }
     }
@@ -104,11 +106,62 @@ internal object DesktopPlaylistPinStore {
         return if (target in pins) pins.filterNot { it == target } else (pins + target).distinct()
     }
 
+    fun toggleFolder(
+        pins: List<DesktopPlaylistPin>,
+        folderId: String,
+    ): List<DesktopPlaylistPin> {
+        if (folderId.isBlank()) return pins
+        val target = DesktopPlaylistPin.Folder(folderId)
+        return if (target in pins) pins.filterNot { it == target } else (pins + target).distinct()
+    }
+
+    /**
+     * Reorders only pins visible to the active account, preserving other accounts' and legacy
+     * entries in their original slots so switching accounts cannot rewrite their order.
+     */
+    fun reorderActivePins(
+        pins: List<DesktopPlaylistPin>,
+        accountId: String?,
+        orderedActivePins: List<DesktopPlaylistPin>,
+    ): List<DesktopPlaylistPin> {
+        val active = activePins(pins, accountId)
+        if (orderedActivePins.size != active.size || orderedActivePins.toSet() != active.toSet()) return pins
+        var nextIndex = 0
+        return pins.map { pin ->
+            if (isActivePin(pin, accountId)) orderedActivePins[nextIndex++] else pin
+        }
+    }
+
+    fun moveActivePinBefore(
+        pins: List<DesktopPlaylistPin>,
+        accountId: String?,
+        moving: DesktopPlaylistPin,
+        target: DesktopPlaylistPin,
+    ): List<DesktopPlaylistPin> {
+        if (moving == target) return pins
+        val active = activePins(pins, accountId).toMutableList()
+        if (moving !in active || target !in active) return pins
+        active.remove(moving)
+        val targetIndex = active.indexOf(target)
+        if (targetIndex < 0) return pins
+        active.add(targetIndex, moving)
+        return reorderActivePins(pins, accountId, active)
+    }
+
+    private fun isActivePin(pin: DesktopPlaylistPin, accountId: String?): Boolean = when (pin) {
+        is DesktopPlaylistPin.Remote -> !accountId.isNullOrBlank() && pin.accountId == accountId
+        is DesktopPlaylistPin.Local -> true
+        is DesktopPlaylistPin.Folder -> pin.folderId.isNotBlank()
+        is DesktopPlaylistPin.UnassignedLegacy -> false
+    }
+
     private fun encodePin(pin: DesktopPlaylistPin): String = when (pin) {
         is DesktopPlaylistPin.Remote ->
             "r|${encodeValue(pin.accountId)}|${encodeValue(pin.browseId)}"
         is DesktopPlaylistPin.Local ->
             "l|${encodeValue(pin.localPlaylistId)}"
+        is DesktopPlaylistPin.Folder ->
+            "f|${encodeValue(pin.folderId)}"
         is DesktopPlaylistPin.UnassignedLegacy ->
             "u|${encodeValue(pin.browseId)}"
     }
@@ -126,6 +179,11 @@ internal object DesktopPlaylistPinStore {
                 decodeValue(fields[1])
                     ?.takeIf(String::isNotBlank)
                     ?.let { DesktopPlaylistPin.Local(it) }
+            } else null
+            "f" -> if (fields.size == 2) {
+                decodeValue(fields[1])
+                    ?.takeIf(String::isNotBlank)
+                    ?.let { DesktopPlaylistPin.Folder(it) }
             } else null
             "u" -> if (fields.size == 2) {
                 decodeValue(fields[1])

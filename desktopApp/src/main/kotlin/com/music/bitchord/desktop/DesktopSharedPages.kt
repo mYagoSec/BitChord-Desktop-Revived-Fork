@@ -128,6 +128,33 @@ internal object DesktopAppUiHost : AppUiHost {
         return DesktopPlaylistPin.Local(localPlaylistId) in _playlistPins.value
     }
 
+    fun toggleFolderPin(folderId: String): Boolean {
+        val updated = DesktopPlaylistPinStore.toggleFolder(_playlistPins.value, folderId)
+        savePlaylistPins(updated)
+        return DesktopPlaylistPin.Folder(folderId) in _playlistPins.value
+    }
+
+    fun moveActivePinBefore(moving: DesktopPlaylistPin, target: DesktopPlaylistPin) {
+        savePlaylistPins(
+            DesktopPlaylistPinStore.moveActivePinBefore(
+                _playlistPins.value,
+                activePinAccountId,
+                moving,
+                target,
+            ),
+        )
+    }
+
+    fun reorderActivePins(ordered: List<DesktopPlaylistPin>) {
+        savePlaylistPins(
+            DesktopPlaylistPinStore.reorderActivePins(
+                _playlistPins.value,
+                activePinAccountId,
+                ordered,
+            ),
+        )
+    }
+
     private fun savePlaylistPins(updated: List<DesktopPlaylistPin>) {
         if (updated == _playlistPins.value) return
         persistence.saveString(KEY_PINNED_PLAYLISTS_V2, DesktopPlaylistPinStore.encode(updated))

@@ -56,13 +56,24 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.ui.icons.BitChordIcons
 
-/** Where a track goes: one of the account's playlists, a local one, or a new one. */
+private sealed interface DesktopPlaylistPickerSection {
+    data class Destination(val identity: DesktopPlaylistOrganizationIdentity) : DesktopPlaylistPickerSection
+    data class Folder(
+        val folder: DesktopPlaylistFolder,
+        val destinations: List<DesktopPlaylistOrganizationIdentity>,
+    ) : DesktopPlaylistPickerSection
+}
+
+/** Where a track goes: pinned playlists, organized folders, or ordinary destinations. */
 @Composable
 internal fun DesktopPlaylistDialog(
     song: Song?,
     selectedSongs: List<Song> = emptyList(),
     accountPlaylists: List<UserPlaylist>,
     localPlaylists: List<DesktopPlaylist>,
+    activeAccountId: String?,
+    playlistPins: List<DesktopPlaylistPin>,
+    organization: DesktopPlaylistOrganization,
     signedIn: Boolean,
     canUseAccount: Boolean,
     busy: Boolean,
@@ -78,8 +89,8 @@ internal fun DesktopPlaylistDialog(
     val playlistListState = rememberLazyListState()
     val query = searchQuery.trim()
 
-    val filteredAccount = remember(accountPlaylists, query) {
-        accountPlaylists
+    val filteredAccount = remember(accountPlaylists, query, canUseAccount) {
+        if (!canUseAccount) emptyList() else accountPlaylists
             .filter { query.isBlank() || it.title.contains(query, ignoreCase = true) || it.subtitle.contains(query, ignoreCase = true) }
             .sortedBy { it.title.lowercase() }
     }
@@ -91,6 +102,126 @@ internal fun DesktopPlaylistDialog(
                     playlist.songs.any { it.artist.contains(query, ignoreCase = true) || it.title.contains(query, ignoreCase = true) }
             }
             .sortedBy { it.title.lowercase() }
+    }
+
+    val destinations = remember(filteredAccount, filteredLocal, activeAccountId) {
+        buildMap<DesktopPlaylistOrganizationIdentity, Pair<String, String>> {
+            val account = activeAccountId?.takeIf(String::isNotBlank)
+            if (account != null) filteredAccount.forEach { playlist ->
+                put(
+                    DesktopPlaylistOrganizationIdentity.Remote(account, playlist.browseId),
+                    playlist.title to playlist.subtitle,
+                )
+            }
+            filteredLocal.forEach { playlist ->
+                put(
+                    DesktopPlaylistOrganizationIdentity.Local(playlist.id),
+                    playlist.title to "${playlist.songs.size} songs",
+                )
+            }
+        }
+    }
+    val destinationNames = remember(destinations) { destinations.mapValues { it.value.first } }
+    val artworkByIdentity = remember(filteredAccount, filteredLocal, activeAccountId) {
+        buildMap<DesktopPlaylistOrganizationIdentity, String?> {
+            val account = activeAccountId?.takeIf(String::isNotBlank)
+            if (account != null) filteredAccount.forEach { playlist ->
+                put(DesktopPlaylistOrganizationIdentity.Remote(account, playlist.browseId), playlist.thumbnailUrl)
+            }
+            filteredLocal.forEach { playlist ->
+                put(DesktopPlaylistOrganizationIdentity.Local(playlist.id), playlist.songs.firstOrNull()?.thumbnailUrl)
+            }
+        }
+    }
+    val activePins = remember(playlistPins, activeAccountId) {
+        DesktopPlaylistPinStore.activePins(playlistPins, activeAccountId)
+    }
+    val individuallyPinned = remember(activePins) {
+        activePins.mapNotNullTo(LinkedHashSet()) { pin ->
+            when (pin) {
+                is DesktopPlaylistPin.Remote ->
+                    DesktopPlaylistOrganizationIdentity.Remote(pin.accountId, pin.browseId)
+                is DesktopPlaylistPin.Local ->
+                    DesktopPlaylistOrganizationIdentity.Local(pin.localPlaylistId)
+                is DesktopPlaylistPin.Folder,
+                is DesktopPlaylistPin.UnassignedLegacy -> null
+            }
+        }
+    }
+    val pinnedFolderIds = remember(activePins) {
+        activePins.filterIsInstance<DesktopPlaylistPin.Folder>().mapTo(LinkedHashSet(), DesktopPlaylistPin.Folder::folderId)
+    }
+    val pinnedFolderMembers = remember(organization, pinnedFolderIds, destinations) {
+        organization.folders
+            .filter { it.id in pinnedFolderIds }
+            .flatMapTo(LinkedHashSet()) { folder ->
+                DesktopPlaylistOrganizationStore.orderedFolderMembers(folder, destinationNames)
+            }
+    }
+
+    val pinnedSections = remember(activePins, organization, destinations, individuallyPinned, pinnedFolderIds) {
+        val sections = mutableListOf<DesktopPlaylistPickerSection>()
+        activePins.forEach { pin ->
+            when (pin) {
+                is DesktopPlaylistPin.Remote -> {
+                    val identity = DesktopPlaylistOrganizationIdentity.Remote(pin.accountId, pin.browseId)
+                    if (identity in destinations && identity !in pinnedFolderMembers) {
+                        sections += DesktopPlaylistPickerSection.Destination(identity)
+                    }
+                }
+                is DesktopPlaylistPin.Local -> {
+                    val identity = DesktopPlaylistOrganizationIdentity.Local(pin.localPlaylistId)
+                    if (identity in destinations && identity !in pinnedFolderMembers) {
+                        sections += DesktopPlaylistPickerSection.Destination(identity)
+                    }
+                }
+                is DesktopPlaylistPin.Folder -> {
+                    val folder = organization.folders.firstOrNull { it.id == pin.folderId } ?: return@forEach
+                    val members = DesktopPlaylistOrganizationStore.orderedFolderMembers(folder, destinationNames)
+                    if (members.isNotEmpty()) sections += DesktopPlaylistPickerSection.Folder(folder, members)
+                }
+                is DesktopPlaylistPin.UnassignedLegacy -> Unit
+            }
+        }
+        sections
+    }
+
+    val ordinaryFolderSections = remember(organization, pinnedFolderIds, destinations, individuallyPinned) {
+        DesktopPlaylistOrganizationStore.orderedFolders(organization, pinnedFolderIds)
+            .mapNotNull { folder ->
+                val members = DesktopPlaylistOrganizationStore.orderedFolderMembers(folder, destinationNames)
+                    .filterNot { it in individuallyPinned }
+                members.takeIf { it.isNotEmpty() }?.let { DesktopPlaylistPickerSection.Folder(folder, it) }
+            }
+    }
+    val unfiled = remember(organization, destinations, individuallyPinned) {
+        DesktopPlaylistOrganizationStore.orderedUnfiled(organization, destinationNames)
+            .filterNot { it in individuallyPinned }
+    }
+    val unfiledAccount = unfiled.filterIsInstance<DesktopPlaylistOrganizationIdentity.Remote>()
+    val unfiledLocal = unfiled.filterIsInstance<DesktopPlaylistOrganizationIdentity.Local>()
+    val hasAnyPlaylist = (canUseAccount && accountPlaylists.isNotEmpty()) || localPlaylists.isNotEmpty()
+    val hasResults = pinnedSections.isNotEmpty() || ordinaryFolderSections.isNotEmpty() ||
+        unfiledAccount.isNotEmpty() || unfiledLocal.isNotEmpty()
+
+    fun pick(identity: DesktopPlaylistOrganizationIdentity) {
+        when (identity) {
+            is DesktopPlaylistOrganizationIdentity.Remote ->
+                filteredAccount.firstOrNull { it.browseId == identity.browseId }?.let(onPickAccount)
+            is DesktopPlaylistOrganizationIdentity.Local ->
+                filteredLocal.firstOrNull { it.id == identity.localPlaylistId }?.let(onPickLocal)
+        }
+    }
+
+    @Composable
+    fun destination(identity: DesktopPlaylistOrganizationIdentity) {
+        val details = destinations[identity] ?: return
+        PlaylistDestinationAction(
+            title = details.first,
+            subtitle = details.second,
+            artworkUrl = artworkByIdentity[identity],
+            enabled = !busy,
+        ) { pick(identity) }
     }
 
     DesktopDialogFrame(onDismiss = onDismiss) {
@@ -124,7 +255,6 @@ internal fun DesktopPlaylistDialog(
             )
         }
 
-        val hasAnyPlaylist = (canUseAccount && accountPlaylists.isNotEmpty()) || localPlaylists.isNotEmpty()
         if (hasAnyPlaylist) {
             Row(
                 modifier = Modifier
@@ -158,10 +288,8 @@ internal fun DesktopPlaylistDialog(
             }
         }
 
-        val account = if (canUseAccount) filteredAccount else emptyList()
-        val hasResults = account.isNotEmpty() || filteredLocal.isNotEmpty()
         when {
-            busy && account.isEmpty() && filteredLocal.isEmpty() && !hasAnyPlaylist -> Box(
+            busy && !hasAnyPlaylist -> Box(
                 Modifier.fillMaxWidth().height(96.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -187,34 +315,67 @@ internal fun DesktopPlaylistDialog(
                 state = playlistListState,
                 modifier = Modifier.heightIn(max = 360.dp).desktopTopScrollFade(playlistListState),
             ) {
-                if (account.isNotEmpty()) {
-                    item(key = "heading:account") { DesktopDialogSectionHeading("On your account") }
-                    items(account.size, key = { account[it].playlistId }) { index ->
-                        val playlist = account[index]
-                        PlaylistDestinationAction(
-                            title = playlist.title,
-                            subtitle = playlist.subtitle,
-                            artworkUrl = playlist.thumbnailUrl,
-                            enabled = !busy,
-                        ) { onPickAccount(playlist) }
+                if (pinnedSections.isNotEmpty()) {
+                    item(key = "heading:pinned") { DesktopDialogSectionHeading("Fixadas") }
+                    pinnedSections.forEach { section ->
+                        when (section) {
+                            is DesktopPlaylistPickerSection.Destination -> {
+                                item(key = "pinned:${identityKey(section.identity)}") {
+                                    destination(section.identity)
+                                }
+                            }
+                            is DesktopPlaylistPickerSection.Folder -> {
+                                item(key = "pinned-folder:${section.folder.id}") {
+                                    FolderDestinationHeading(section.folder)
+                                }
+                                items(section.destinations, key = { "pinned-folder-item:${identityKey(it)}" }) {
+                                    destination(it)
+                                }
+                            }
+                        }
                     }
                 }
-                if (filteredLocal.isNotEmpty()) {
+                ordinaryFolderSections.forEach { section ->
+                    item(key = "folder-heading:${section.folder.id}") {
+                        FolderDestinationHeading(section.folder)
+                    }
+                    items(section.destinations, key = { "folder-item:${identityKey(it)}" }) {
+                        destination(it)
+                    }
+                }
+                if (unfiledAccount.isNotEmpty()) {
+                    item(key = "heading:account") { DesktopDialogSectionHeading("On your account") }
+                    items(unfiledAccount, key = { "account:${identityKey(it)}" }) {
+                        destination(it)
+                    }
+                }
+                if (unfiledLocal.isNotEmpty()) {
                     item(key = "heading:local") { DesktopDialogSectionHeading("On this computer") }
-                    items(filteredLocal.size, key = { filteredLocal[it].id }) { index ->
-                        val playlist = filteredLocal[index]
-                        PlaylistDestinationAction(
-                            title = playlist.title,
-                            subtitle = "${playlist.songs.size} songs",
-                            artworkUrl = playlist.songs.firstOrNull()?.thumbnailUrl,
-                            enabled = !busy,
-                        ) { onPickLocal(playlist) }
+                    items(unfiledLocal, key = { "local:${identityKey(it)}" }) {
+                        destination(it)
                     }
                 }
             }
         }
         Spacer(Modifier.height(6.dp))
     }
+}
+
+@Composable
+private fun FolderDestinationHeading(folder: DesktopPlaylistFolder) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(9.dp).clip(CircleShape).background(Color(folder.colorArgb)))
+        Spacer(Modifier.width(9.dp))
+        DesktopDialogSectionHeading(folder.name)
+    }
+}
+
+private fun identityKey(identity: DesktopPlaylistOrganizationIdentity): String = when (identity) {
+    is DesktopPlaylistOrganizationIdentity.Remote -> "r:${identity.accountId}:${identity.browseId}"
+    is DesktopPlaylistOrganizationIdentity.Local -> "l:${identity.localPlaylistId}"
 }
 
 @Composable

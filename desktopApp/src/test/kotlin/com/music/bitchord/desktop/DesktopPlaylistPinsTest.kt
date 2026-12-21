@@ -186,4 +186,46 @@ class DesktopPlaylistPinsTest {
             DesktopPlaylistPinStore.remoteBrowseIds(pins, "account-a"),
         )
     }
+    @Test
+    fun `folder pins round trip and stay in the mixed order`() {
+        val pins = listOf(
+            DesktopPlaylistPin.Remote("account-a", "VLone"),
+            DesktopPlaylistPin.Folder("folder-one"),
+            DesktopPlaylistPin.Local("local-one"),
+        )
+
+        assertEquals(pins, DesktopPlaylistPinStore.decode(DesktopPlaylistPinStore.encode(pins)))
+        assertEquals(pins, DesktopPlaylistPinStore.activePins(pins, "account-a"))
+    }
+
+    @Test
+    fun `reordering active pins preserves other accounts in their original slots`() {
+        val accountAOne = DesktopPlaylistPin.Remote("account-a", "VLone")
+        val accountB = DesktopPlaylistPin.Remote("account-b", "VLother")
+        val folder = DesktopPlaylistPin.Folder("folder-one")
+        val accountATwo = DesktopPlaylistPin.Remote("account-a", "VLtwo")
+        val original = listOf(accountAOne, accountB, folder, accountATwo)
+
+        val reordered = DesktopPlaylistPinStore.moveActivePinBefore(
+            original,
+            "account-a",
+            accountATwo,
+            accountAOne,
+        )
+
+        assertEquals(listOf(accountATwo, accountB, accountAOne, folder), reordered)
+        assertEquals(listOf("VLtwo", "VLone"), DesktopPlaylistPinStore.remoteBrowseIds(reordered, "account-a"))
+    }
+
+    @Test
+    fun `folder pin toggles without modifying playlist pins`() {
+        val remote = DesktopPlaylistPin.Remote("account-a", "VLone")
+        val initial = listOf(remote)
+        val pinned = DesktopPlaylistPinStore.toggleFolder(initial, "folder-one")
+
+        assertEquals(listOf(remote, DesktopPlaylistPin.Folder("folder-one")), pinned)
+        assertEquals(initial, DesktopPlaylistPinStore.toggleFolder(pinned, "folder-one"))
+        assertEquals(initial, DesktopPlaylistPinStore.toggleFolder(initial, ""))
+    }
+
 }

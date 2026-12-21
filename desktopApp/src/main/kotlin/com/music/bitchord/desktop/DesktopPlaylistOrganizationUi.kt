@@ -1,0 +1,455 @@
+package com.music.bitchord.desktop
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draganddrop.awtTransferable
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropSourceModifierNode
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.DragAndDropTransferAction
+import androidx.compose.ui.draganddrop.DragAndDropTransferData
+import androidx.compose.ui.draganddrop.DragAndDropTransferable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
+import androidx.compose.ui.node.DelegatingNode
+import androidx.compose.ui.node.LayoutAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.StringSelection
+import java.awt.datatransfer.Transferable
+import java.util.UUID
+
+internal val DesktopPlaylistFolderColors: List<Long> = listOf(
+    0xFFDC4C64L,
+    0xFFE28A42L,
+    0xFFD3A62BL,
+    0xFF65A87BL,
+    0xFF239A9AL,
+    0xFF5688E8L,
+    0xFF8868D8L,
+    0xFFB16CA9L,
+    0xFF718096L,
+)
+
+@Composable
+internal fun DesktopPlaylistFolderEditorDialog(
+    folder: DesktopPlaylistFolder?,
+    onDismiss: () -> Unit,
+    onSave: (name: String, colorArgb: Long) -> Unit,
+) {
+    var name by remember(folder?.id) { mutableStateOf(folder?.name.orEmpty()) }
+    var color by remember(folder?.id) {
+        mutableStateOf(folder?.colorArgb ?: DesktopPlaylistFolder.DEFAULT_COLOR_ARGB)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (folder == null) "New playlist folder" else "Edit folder") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    label = { Text("Folder name") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text("Folder colour", style = MaterialTheme.typography.labelMedium, color = DesktopSecondary)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DesktopPlaylistFolderColors.forEach { option ->
+                        Box(
+                            Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(Color(option))
+                                .then(
+                                    if (color == option) Modifier.border(2.dp, DesktopForeground, CircleShape)
+                                    else Modifier.border(1.dp, DesktopForeground.copy(alpha = 0.18f), CircleShape)
+                                )
+                                .clickable { color = option },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(name.trim(), color) }, enabled = name.isNotBlank()) {
+                Text(if (folder == null) "Create" else "Save")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+internal fun DesktopPlaylistOrganizationContextMenu(
+    expanded: Boolean,
+    isPinned: Boolean,
+    folders: List<DesktopPlaylistFolder>,
+    currentFolderId: String?,
+    onDismiss: () -> Unit,
+    onTogglePin: () -> Unit,
+    onMoveToFolder: (String?) -> Unit,
+    onCreateFolder: () -> Unit,
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(
+            text = { Text(if (isPinned) "Unpin playlist" else "Pin playlist") },
+            onClick = { onTogglePin(); onDismiss() },
+        )
+        if (folders.isNotEmpty()) {
+            HorizontalDivider()
+            Text(
+                "Move to folder",
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                color = DesktopSecondary,
+                style = MaterialTheme.typography.labelSmall,
+            )
+            folders.forEach { folder ->
+                DropdownMenuItem(
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(9.dp).clip(CircleShape).background(Color(folder.colorArgb)))
+                            Spacer(Modifier.width(10.dp))
+                            Text(folder.name)
+                        }
+                    },
+                    onClick = { onMoveToFolder(folder.id); onDismiss() },
+                )
+            }
+        }
+        if (currentFolderId != null) {
+            DropdownMenuItem(
+                text = { Text("Move out of folder") },
+                onClick = { onMoveToFolder(null); onDismiss() },
+            )
+        }
+        HorizontalDivider()
+        DropdownMenuItem(
+            text = { Text("New folder…") },
+            onClick = { onCreateFolder(); onDismiss() },
+        )
+    }
+}
+
+@Composable
+internal fun DesktopPlaylistFolderContextMenu(
+    expanded: Boolean,
+    folder: DesktopPlaylistFolder,
+    pinned: Boolean,
+    onDismiss: () -> Unit,
+    onEdit: () -> Unit,
+    onTogglePin: () -> Unit,
+    onToggleCollapsed: () -> Unit,
+    onDelete: () -> Unit,
+    onCreateFolder: () -> Unit,
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(text = { Text("Rename / change colour") }, onClick = { onEdit(); onDismiss() })
+        DropdownMenuItem(
+            text = { Text(if (pinned) "Unpin folder" else "Pin folder") },
+            onClick = { onTogglePin(); onDismiss() },
+        )
+        DropdownMenuItem(
+            text = { Text(if (folder.collapsed) "Expand folder" else "Collapse folder") },
+            onClick = { onToggleCollapsed(); onDismiss() },
+        )
+        DropdownMenuItem(text = { Text("New folder…") }, onClick = { onCreateFolder(); onDismiss() })
+        HorizontalDivider()
+        DropdownMenuItem(
+            text = { Text("Delete folder") },
+            onClick = { onDelete(); onDismiss() },
+        )
+    }
+}
+
+
+@Composable
+internal fun DesktopPlaylistFolderDeleteDialog(
+    folder: DesktopPlaylistFolder,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete folder?") },
+        text = {
+            Text(
+                "“${folder.name}” will be removed. The playlists inside it will stay in your library and return to All playlists.",
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text("Delete") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+internal data class DesktopPlaylistFolderPageEntry(
+    val identity: DesktopPlaylistOrganizationIdentity,
+    val title: String,
+    val subtitle: String,
+    val artworkUrl: String?,
+)
+
+@Composable
+internal fun DesktopPlaylistFolderPage(
+    folder: DesktopPlaylistFolder,
+    entries: List<DesktopPlaylistFolderPageEntry>,
+    contentPadding: PaddingValues,
+    onOpen: (DesktopPlaylistOrganizationIdentity) -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize().padding(contentPadding)) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 28.dp, end = 24.dp, top = 16.dp, bottom = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(56.dp).clip(RoundedCornerShape(15.dp)).background(Color(folder.colorArgb)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(DesktopIcons.Actions.Folder, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+            }
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(folder.name, style = MaterialTheme.typography.headlineMedium, color = DesktopForeground)
+                Text(
+                    "${entries.size} playlists",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = DesktopSecondary,
+                )
+            }
+            TextButton(onClick = onEdit) { Text("Edit") }
+            TextButton(onClick = onDelete) { Text("Delete") }
+        }
+        HorizontalDivider(color = DesktopForeground.copy(alpha = 0.14f))
+        if (entries.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("This folder is empty. Move playlists here from the sidebar menu.", color = DesktopSecondary)
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                items(entries, key = { identityKey(it.identity) }) { entry ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(9.dp))
+                            .clickable { onOpen(entry.identity) }
+                            .padding(horizontal = 9.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (!entry.artworkUrl.isNullOrBlank()) {
+                            DesktopArtwork(entry.artworkUrl, Modifier.size(42.dp).clip(RoundedCornerShape(7.dp)))
+                        } else {
+                            Box(
+                                Modifier.size(42.dp).clip(RoundedCornerShape(7.dp))
+                                    .background(Color(folder.colorArgb).copy(alpha = 0.22f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(DesktopIcons.Actions.PlaylistPlay, null, tint = Color(folder.colorArgb))
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(entry.title, color = DesktopForeground, maxLines = 1)
+                            Text(entry.subtitle, color = DesktopSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                        }
+                        Icon(DesktopIcons.Navigation.ChevronRight, contentDescription = null, tint = DesktopSecondary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun identityKey(identity: DesktopPlaylistOrganizationIdentity): String = when (identity) {
+    is DesktopPlaylistOrganizationIdentity.Remote -> "remote:${identity.accountId}:${identity.browseId}"
+    is DesktopPlaylistOrganizationIdentity.Local -> "local:${identity.localPlaylistId}"
+}
+
+internal object DesktopPlaylistOrganizationDragRegistry {
+    private const val PREFIX = "BITCHORD_CUSTOM_PLAYLIST_ORG:"
+    private const val MAX_PENDING = 64
+    private val lock = Any()
+    private val pending = LinkedHashMap<String, DesktopPlaylistOrganizationDragItem>()
+
+    fun register(item: DesktopPlaylistOrganizationDragItem): String {
+        val token = UUID.randomUUID().toString()
+        synchronized(lock) {
+            pending[token] = item
+            while (pending.size > MAX_PENDING) pending.remove(pending.keys.first())
+        }
+        return PREFIX + token
+    }
+
+    fun accepts(transferable: Transferable): Boolean {
+        val token = tokenFrom(transferable) ?: return false
+        return synchronized(lock) { token in pending }
+    }
+
+    fun take(transferable: Transferable): DesktopPlaylistOrganizationDragItem? {
+        val token = tokenFrom(transferable) ?: return null
+        return synchronized(lock) { pending.remove(token) }
+    }
+
+    fun discard(payload: String) {
+        val token = payload.removePrefix(PREFIX).takeIf { payload.startsWith(PREFIX) } ?: return
+        synchronized(lock) { pending.remove(token) }
+    }
+
+    private fun tokenFrom(transferable: Transferable): String? = runCatching {
+        if (!transferable.isDataFlavorSupported(DataFlavor.stringFlavor)) return null
+        val payload = transferable.getTransferData(DataFlavor.stringFlavor) as? String ?: return null
+        if (!payload.startsWith(PREFIX)) return null
+        payload.removePrefix(PREFIX).takeIf(String::isNotBlank)
+    }.getOrNull()
+}
+
+/** Adds a native drag source to the compact handle, leaving the row's ordinary click intact. */
+@OptIn(ExperimentalComposeUiApi::class)
+internal fun Modifier.desktopPlaylistOrganizationDragSource(
+    item: DesktopPlaylistOrganizationDragItem,
+): Modifier = composed {
+    val currentItem by androidx.compose.runtime.rememberUpdatedState(item)
+    this.then(
+        DesktopPlaylistOrganizationDragSourceElement(
+            transferData = { offset ->
+                val payload = DesktopPlaylistOrganizationDragRegistry.register(currentItem)
+                DragAndDropTransferData(
+                    transferable = DragAndDropTransferable(StringSelection(payload)),
+                    supportedActions = listOf(DragAndDropTransferAction.Move),
+                    dragDecorationOffset = offset,
+                    onTransferCompleted = { DesktopPlaylistOrganizationDragRegistry.discard(payload) },
+                )
+            },
+        ),
+    )
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private data class DesktopPlaylistOrganizationDragSourceElement(
+    val transferData: (Offset) -> DragAndDropTransferData?,
+) : ModifierNodeElement<DesktopPlaylistOrganizationDragSourceNode>() {
+    override fun create() = DesktopPlaylistOrganizationDragSourceNode(transferData)
+    override fun update(node: DesktopPlaylistOrganizationDragSourceNode) { node.update(transferData) }
+    override fun InspectorInfo.inspectableProperties() { name = "desktopPlaylistOrganizationDragSource" }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private class DesktopPlaylistOrganizationDragSourceNode(
+    private var transferData: (Offset) -> DragAndDropTransferData?,
+) : DelegatingNode(), LayoutAwareModifierNode {
+    private val sourceNode = delegate(
+        DragAndDropSourceModifierNode { offset ->
+            val data = transferData(offset)
+            if (data != null) {
+                startDragAndDropTransfer(
+                    transferData = data,
+                    decorationSize = Size(1f, 1f),
+                    drawDragDecoration = {},
+                )
+            }
+        },
+    )
+    private var pointerNode: SuspendingPointerInputModifierNode? = null
+
+    fun update(transferData: (Offset) -> DragAndDropTransferData?) {
+        this.transferData = transferData
+    }
+
+    override fun onAttach() {
+        if (sourceNode.isRequestDragAndDropTransferRequired) {
+            pointerNode = delegate(
+                SuspendingPointerInputModifierNode {
+                    detectDragGestures(
+                        onDragStart = { offset -> sourceNode.requestDragAndDropTransfer(offset) },
+                        onDrag = { change, _ -> change.consume() },
+                    )
+                },
+            )
+        }
+    }
+
+    override fun onDetach() {
+        pointerNode?.let(::undelegate)
+        pointerNode = null
+    }
+
+    override fun onPlaced(coordinates: androidx.compose.ui.layout.LayoutCoordinates) {
+        sourceNode.onPlaced(coordinates)
+    }
+
+    override fun onRemeasured(size: IntSize) {
+        sourceNode.onRemeasured(size)
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+internal fun Modifier.desktopPlaylistOrganizationDropTarget(
+    onDrop: (DesktopPlaylistOrganizationDragItem) -> Unit,
+): Modifier = composed {
+    val currentOnDrop by androidx.compose.runtime.rememberUpdatedState(onDrop)
+    val target = remember {
+        object : DragAndDropTarget {
+            override fun onDrop(event: DragAndDropEvent): Boolean {
+                val item = DesktopPlaylistOrganizationDragRegistry.take(event.awtTransferable) ?: return false
+                currentOnDrop(item)
+                return true
+            }
+        }
+    }
+    this.dragAndDropTarget(
+        shouldStartDragAndDrop = { event -> DesktopPlaylistOrganizationDragRegistry.accepts(event.awtTransferable) },
+        target = target,
+    )
+}
