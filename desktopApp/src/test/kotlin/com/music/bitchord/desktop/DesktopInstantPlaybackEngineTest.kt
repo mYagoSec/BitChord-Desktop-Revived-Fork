@@ -41,6 +41,7 @@ class DesktopInstantPlaybackEngineTest {
         val rates = CopyOnWriteArrayList<Int>()
         val writeStartedAtNanos = CopyOnWriteArrayList<Long>()
         @Volatile var writes = 0
+        @Volatile var lastSamples: FloatArray = FloatArray(0)
         @Volatile private var frames = 0L
         @Volatile var peak = 0f
         @Volatile var silentFrames = 0L
@@ -60,6 +61,7 @@ class DesktopInstantPlaybackEngineTest {
                 if (sample < 0.00001f) silentSamples++
             }
             peak = maximum
+            lastSamples = samples.copyOf(count)
             silentFrames += (silentSamples / format.channels).toLong()
             Thread.sleep((count.toLong() * 1000 / format.channels / format.sampleRate / acceleration).coerceAtLeast(1))
             frames += count / format.channels; writes++
@@ -316,6 +318,121 @@ class DesktopInstantPlaybackEngineTest {
             assertTrue(maxGapMs < 750L, "PCM submission gap during staged seek was " + maxGapMs + "ms")
         } finally {
             releaseTarget.countDown()
+            server.stop(0)
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun largeForwardSeekOutputsTargetWindowPcmInsteadOfOnlyMovingPlayhead() {
+        val sampleRate = 44_100
+        val seconds = 45
+        val switchAtSeconds = 30
+        val frames = sampleRate * seconds
+        val pcm = ByteBuffer.allocate(44 + frames * 4).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray())
+            putInt(36 + frames * 4)
+            put("WAVEfmt ".toByteArray())
+            putInt(16); putShort(1); putShort(2)
+            putInt(sampleRate); putInt(sampleRate * 4)
+            putShort(4); putShort(16)
+            put("data".toByteArray()); putInt(frames * 4)
+            for (frame in 0 until frames) {
+                val frequency = if (frame < sampleRate * switchAtSeconds) 220.0 else 880.0
+                val value = (kotlin.math.sin(2.0 * Math.PI * frequency * frame / sampleRate) * 19_000.0)
+                    .toInt().toShort()
+                putShort(value); putShort(value)
+            }
+        }.array()
+        val file = File.createTempFile("bitchord-seek-marker-", ".wav").also {
+            files += it
+            it.writeBytes(pcm)
+        }
+        val media = file.readBytes()
+        val windowBytes = DesktopRangeStream.DEFAULT_WINDOW.toLong()
+        val targetMs = 35_000L
+        val targetByteOffset = 44L + targetMs * sampleRate * 4L / 1_000L
+        val targetRangeStart = targetByteOffset - (targetByteOffset % windowBytes)
+        val requested = CopyOnWriteArrayList<Long>()
+        val targetRangeRequested = CountDownLatch(1)
+        val executor = java.util.concurrent.Executors.newCachedThreadPool()
+        val server = com.sun.net.httpserver.HttpServer.create(
+            java.net.InetSocketAddress("127.0.0.1", 0), 0,
+        ).apply { this.executor = executor }
+        server.createContext("/audio") { exchange ->
+            try {
+                val range = exchange.requestHeaders.getFirst("Range").orEmpty()
+                val match = Regex("""bytes=(\d+)-(\d+)""").find(range)
+                if (match == null) {
+                    exchange.sendResponseHeaders(400, -1)
+                    exchange.close()
+                    return@createContext
+                }
+                val from = match.groupValues[1].toLong()
+                val requestedEnd = match.groupValues[2].toLong()
+                requested += from
+                if (from == targetRangeStart) targetRangeRequested.countDown()
+                if (from >= media.size) {
+                    exchange.responseHeaders.set("Content-Range", "bytes */" + media.size)
+                    exchange.sendResponseHeaders(416, -1)
+                    exchange.close()
+                    return@createContext
+                }
+                val end = minOf(requestedEnd, media.lastIndex.toLong())
+                val slice = media.copyOfRange(from.toInt(), end.toInt() + 1)
+                exchange.responseHeaders.set("Accept-Ranges", "bytes")
+                exchange.responseHeaders.set("Content-Type", "audio/wav")
+                exchange.responseHeaders.set("Content-Range", "bytes " + from + "-" + end + "/" + media.size)
+                exchange.sendResponseHeaders(206, slice.size.toLong())
+                exchange.responseBody.use { it.write(slice) }
+            } finally {
+                exchange.close()
+            }
+        }
+        server.start()
+        val url = "http://127.0.0.1:" + server.address.port + "/audio"
+        val output = Output(acceleration = 2)
+        val player = engine(output) {
+            DesktopStream(url, sourceId = "youtube", windowedReads = true)
+        }
+        fun zeroCrossings(samples: FloatArray): Int {
+            if (samples.size < 8) return 0
+            var previous = samples[0]
+            var crossings = 0
+            for (index in 2 until samples.size step 2) {
+                val current = samples[index]
+                if ((previous < 0f && current >= 0f) || (previous >= 0f && current < 0f)) crossings++
+                previous = current
+            }
+            return crossings
+        }
+        try {
+            player.load(song("seek-marker"))
+            waitFor("initial low-frequency PCM") {
+                output.writes > 0 &&
+                    player.state.value.song?.videoId == "seek-marker" &&
+                    !player.state.value.awaitingAudio &&
+                    zeroCrossings(output.lastSamples) in 5..45
+            }
+            val seeksBefore = player.state.value.seeks
+            player.seekTo(targetMs)
+            assertTrue(
+                targetRangeRequested.await(8, TimeUnit.SECONDS),
+                "the large target byte window was not requested",
+            )
+            waitFor("seek installs and outputs target-frequency PCM") {
+                val state = player.state.value
+                state.seeks > seeksBefore &&
+                    state.positionMs >= targetMs &&
+                    !state.awaitingAudio &&
+                    zeroCrossings(output.lastSamples) > 55
+            }
+            assertTrue(
+                requested.contains(targetRangeStart),
+                "the healthy seek must fetch the target's actual HTTP Range window",
+            )
+            assertNull(player.state.value.error)
+        } finally {
             server.stop(0)
             executor.shutdownNow()
         }
