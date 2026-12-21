@@ -1,5 +1,7 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.desktop.icons.DesktopIcons
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -103,7 +105,7 @@ internal fun DesktopPlaylistFolderEditorDialog(
                             Modifier
                                 .size(28.dp)
                                 .clip(CircleShape)
-                                .background(Color(option))
+                                .background(Color(option.toInt()))
                                 .then(
                                     if (color == option) Modifier.border(2.dp, DesktopForeground, CircleShape)
                                     else Modifier.border(1.dp, DesktopForeground.copy(alpha = 0.18f), CircleShape)
@@ -151,7 +153,7 @@ internal fun DesktopPlaylistOrganizationContextMenu(
                 DropdownMenuItem(
                     text = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(9.dp).clip(CircleShape).background(Color(folder.colorArgb)))
+                            Box(Modifier.size(9.dp).clip(CircleShape).background(Color(folder.colorArgb.toInt())))
                             Spacer(Modifier.width(10.dp))
                             Text(folder.name)
                         }
@@ -251,7 +253,7 @@ internal fun DesktopPlaylistFolderPage(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.size(56.dp).clip(RoundedCornerShape(15.dp)).background(Color(folder.colorArgb)),
+                Modifier.size(56.dp).clip(RoundedCornerShape(15.dp)).background(Color(folder.colorArgb.toInt())),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(DesktopIcons.Actions.Folder, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
@@ -293,10 +295,10 @@ internal fun DesktopPlaylistFolderPage(
                         } else {
                             Box(
                                 Modifier.size(42.dp).clip(RoundedCornerShape(7.dp))
-                                    .background(Color(folder.colorArgb).copy(alpha = 0.22f)),
+                                    .background(Color(folder.colorArgb.toInt()).copy(alpha = 0.22f)),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(DesktopIcons.Actions.PlaylistPlay, null, tint = Color(folder.colorArgb))
+                                Icon(DesktopIcons.Actions.PlaylistPlay, null, tint = Color(folder.colorArgb.toInt()))
                             }
                         }
                         Spacer(Modifier.width(12.dp))

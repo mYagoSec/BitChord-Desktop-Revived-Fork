@@ -2078,7 +2078,6 @@ internal fun BitChordDesktopApp(
 
     fun openPlaylistFolder(folderId: String) {
         if (playlistOrganization.folders.none { it.id == folderId }) return
-        releaseShortcutTextFocus()
         openedArtist = null
         openedCollection = null
         openedBrowse = null
@@ -7071,7 +7070,7 @@ internal fun BitChordDesktopApp(
                             val folder = playlistOrganization.folders.firstOrNull { it.id == openedPlaylistFolderId }
                             if (folder == null) {
                                 DesktopPageScaffold(contentPadding) {
-                                    DesktopEmptyPage(DesktopIcons.Actions.Folder, "Folder unavailable", "This playlist folder no longer exists.")
+                                    DesktopEmptyPage(DesktopIcons.Settings.Folder, "Folder unavailable", "This playlist folder no longer exists.")
                                 }
                             } else {
                                 val accountEntries = sidebarAccountPlaylists.mapNotNull { item ->
@@ -8540,7 +8539,7 @@ private fun DesktopSidebar(
                         modifier = Modifier.size(26.dp),
                     ) {
                         Icon(
-                            DesktopIcons.Actions.Folder,
+                            DesktopIcons.Settings.Folder,
                             "Create playlist folder",
                             tint = DesktopSecondary,
                             modifier = Modifier.size(15.dp),
@@ -9083,7 +9082,7 @@ private fun DesktopSidebarFolderRow(
 ) {
     var menuOpen by remember(folder.id) { mutableStateOf(false) }
     DesktopSidebarItem(
-        icon = DesktopIcons.Actions.Folder,
+        icon = DesktopIcons.Settings.Folder,
         label = folder.name,
         selected = selected,
         modifier = Modifier.desktopPlaylistOrganizationDropTarget(onDropOrganization),
