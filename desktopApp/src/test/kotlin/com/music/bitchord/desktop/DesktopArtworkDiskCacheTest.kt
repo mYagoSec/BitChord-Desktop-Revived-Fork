@@ -63,6 +63,35 @@ class DesktopArtworkDiskCacheTest {
     }
 
     @Test
+    fun replacingAndRemovingEntriesKeepsTheIndexedSizeAccurate() = withDirectory { directory ->
+        val cache = DesktopArtworkDiskCache(directory, budgetBytes = 16)
+        assertTrue(cache.write("cover-a", byteArrayOf(1, 2, 3)))
+        assertTrue(cache.write("cover-b", byteArrayOf(4, 5)))
+        assertEquals(5L, cache.sizeBytes())
+
+        assertTrue(cache.write("cover-a", byteArrayOf(6, 7, 8, 9)))
+        assertEquals(6L, cache.sizeBytes())
+        cache.remove("cover-b")
+        assertEquals(4L, cache.sizeBytes())
+
+        assertTrue(cache.write("cover-c", byteArrayOf(10, 11)))
+        assertEquals(6L, cache.sizeBytes())
+        assertContentEquals(byteArrayOf(6, 7, 8, 9), cache.read("cover-a"))
+        assertContentEquals(byteArrayOf(10, 11), cache.read("cover-c"))
+        assertNull(cache.read("cover-b"))
+    }
+
+    @Test
+    fun clearingResetsTheIndexedSizeForLaterWrites() = withDirectory { directory ->
+        val cache = DesktopArtworkDiskCache(directory, budgetBytes = 16)
+        assertTrue(cache.write("cover-a", byteArrayOf(1, 2, 3)))
+        assertEquals(3L, cache.clear())
+        assertEquals(0L, cache.sizeBytes())
+        assertTrue(cache.write("cover-b", byteArrayOf(4, 5)))
+        assertEquals(2L, cache.sizeBytes())
+    }
+
+    @Test
     fun rejectsAnEntryLargerThanItsBudget() = withDirectory { directory ->
         val cache = DesktopArtworkDiskCache(directory, budgetBytes = 4)
         assertFalse(cache.write("large", byteArrayOf(1, 2, 3, 4, 5)))

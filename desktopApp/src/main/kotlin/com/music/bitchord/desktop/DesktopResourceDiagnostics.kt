@@ -37,6 +37,10 @@ internal data class DesktopResourceSample(
     val jvmHeapMaxBytes: Long,
     val artworkCacheUsedBytes: Long,
     val artworkCacheBudgetBytes: Long,
+    val coilArtworkCacheUsedBytes: Long?,
+    val coilArtworkCacheBudgetBytes: Long,
+    val artworkLoadsPending: Int,
+    val artworkDecodeConcurrencyLimit: Int,
     val artworkDiskCacheUsedBytes: Long?,
     val artworkDiskCacheBudgetBytes: Long,
     val motionCacheUsedBytes: Long?,
@@ -98,6 +102,10 @@ private fun readDesktopResourceSample(
         jvmHeapMaxBytes = runtime.maxMemory().coerceAtLeast(0L),
         artworkCacheUsedBytes = DesktopArtworkCache.heldBytes.coerceAtLeast(0L),
         artworkCacheBudgetBytes = DesktopArtworkCache.budgetBytes.coerceAtLeast(0L),
+        coilArtworkCacheUsedBytes = DesktopImageLoader.memoryCacheUsedBytes(),
+        coilArtworkCacheBudgetBytes = DesktopImageLoader.MAX_MEMORY_CACHE_BYTES,
+        artworkLoadsPending = DesktopArtworkCache.pendingLoads,
+        artworkDecodeConcurrencyLimit = DesktopArtworkCache.decodeConcurrencyLimit,
         artworkDiskCacheUsedBytes = if (refreshMotionCache) {
             DesktopArtworkCache.diskHeldBytes
         } else {
@@ -115,7 +123,7 @@ private fun readDesktopResourceSample(
 }
 
 /**
- * A read-only snapshot of the process and the two desktop artwork caches.
+ * A read-only snapshot of the process, both decoded artwork caches, and persistent artwork storage.
  *
  * Sampling (including the disk-cache size walk and native RSS query) runs on IO and
  * only while this Performance settings section is composed and the desktop presentation is visible.
@@ -199,9 +207,14 @@ internal fun DesktopResourceDiagnosticsPanel() {
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
             ResourceCacheRow(
-                label = "Decoded artwork cache",
+                label = "Decoded artwork cache (BitChord)",
                 used = current?.artworkCacheUsedBytes,
                 limit = current?.artworkCacheBudgetBytes,
+            )
+            ResourceCacheRow(
+                label = "Decoded artwork cache (Coil)",
+                used = current?.coilArtworkCacheUsedBytes,
+                limit = current?.coilArtworkCacheBudgetBytes,
             )
             ResourceCacheRow(
                 label = "Album artwork disk cache",
@@ -213,8 +226,12 @@ internal fun DesktopResourceDiagnosticsPanel() {
                 used = current?.motionCacheUsedBytes,
                 limit = current?.motionCacheLimitBytes,
             )
+            ResourceStatusRow(
+                label = "Artwork requests queued / in flight",
+                value = current?.let { "${it.artworkLoadsPending} · ${it.artworkDecodeConcurrencyLimit} max concurrent" } ?: "Measuring…",
+            )
             Text(
-                "CPU, RAM, heap and decoded-artwork cache update every 3 seconds; both disk-cache sizes update every 30 seconds. CPU is the BitChord process share of total logical-processor capacity.",
+                "CPU, RAM, heap, both decoded-artwork caches and pending cover requests update every 3 seconds; disk-cache sizes update every 30 seconds. CPU is BitChord's share of total logical-processor capacity.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -237,6 +254,28 @@ private fun ResourceMetric(
         Text(
             value,
             style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun ResourceStatusRow(
+    label: String,
+    value: String,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            value,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface,
         )
     }

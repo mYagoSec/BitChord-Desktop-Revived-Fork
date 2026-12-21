@@ -4338,8 +4338,9 @@ internal fun BitChordDesktopApp(
         }
     }
 
-    // Page composables are disposed on navigation. Under pressure, also trim native
-    // image caches even when only one page was visited, but never every five seconds.
+    // Page composables are disposed on navigation. Under pressure, release old page state
+    // and idle native runtimes, but retain the bounded artwork caches for smooth re-entry.
+    // Full decoded-cache/working-set trim is reserved for when the window is hidden.
     // Home itself is discarded separately on every departure, regardless of RSS.
     LaunchedEffect(Unit) {
         var lastActiveTrimNanos = System.nanoTime()
@@ -4351,7 +4352,7 @@ internal fun BitChordDesktopApp(
             if (evict == null) {
                 val now = System.nanoTime()
                 if (DesktopPageMemoryPolicy.shouldTrimActivePage(rss, now - lastActiveTrimNanos)) {
-                    withContext(Dispatchers.IO) { DesktopPageMemoryPolicy.trimNativeHeapOnly(rss) }
+                    withContext(Dispatchers.IO) { DesktopPageMemoryPolicy.trimNativeHeapOnly() }
                     lastActiveTrimNanos = System.nanoTime()
                     DesktopTrackLog.log("memory: trimmed native heap on the active page at ${rss / 1_048_576L} MiB RSS")
                 }
@@ -4373,15 +4374,19 @@ internal fun BitChordDesktopApp(
             }
             recentPageUsage.remove(evict)
             withContext(Dispatchers.IO) {
-                DesktopPageMemoryPolicy.trimProcessMemory()
+                // The page's Compose state has been released. Keep the two bounded decoded
+                // artwork caches warm so returning to the page does not trigger re-downloads.
+                DesktopPageMemoryPolicy.trimNativeHeapOnly()
             }
             DesktopTrackLog.log("memory: evicted inactive page ${evict.id} at ${rss / 1_048_576L} MiB RSS")
         }
     }
 
     // Category buttons carry no artwork of their own, so a few are resolved at a time from the
-    // shelves they open.
-    LaunchedEffect(exploreState) {
+    // shelves they open. Key on success rather than the Success data: each returned cover updates
+    // exploreState, but must not cancel and restart the remaining requests.
+    LaunchedEffect(destination, exploreReloads, searchCommitted, exploreState is UiState.Success) {
+        if (!shouldResolveExploreArtwork(destination, searchCommitted)) return@LaunchedEffect
         val sections = (exploreState as? UiState.Success)?.data ?: return@LaunchedEffect
         if (sections.all { section -> section.items.all { it.thumbnailUrl != null } }) return@LaunchedEffect
         val limiter = Semaphore(4)

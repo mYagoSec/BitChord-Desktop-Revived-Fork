@@ -21,6 +21,7 @@ internal class DesktopArtworkDiskCache(
     private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     private val lock = Any()
+    private var indexedEntryBytes: Long? = null
 
     init {
         require(budgetBytes >= 0L) { "Artwork disk-cache budget must be non-negative" }
@@ -33,14 +34,14 @@ internal class DesktopArtworkDiskCache(
         try {
             val size = Files.size(path)
             if (size <= 0L || size > MAX_ENTRY_BYTES || size > budgetBytes) {
-                Files.deleteIfExists(path)
+                deleteEntryLocked(path, size)
                 return@synchronized null
             }
             val bytes = Files.readAllBytes(path)
             runCatching { Files.setLastModifiedTime(path, FileTime.fromMillis(nowMillis())) }
             bytes
         } catch (_: Exception) {
-            runCatching { Files.deleteIfExists(path) }
+            deleteEntryLocked(path)
             null
         }
     }
@@ -52,12 +53,16 @@ internal class DesktopArtworkDiskCache(
             return@synchronized false
         }
 
+        val target = pathFor(key)
+        val totalBeforeWrite = currentEntryBytesLocked()
+        val previousTargetBytes = runCatching {
+            if (Files.isRegularFile(target)) Files.size(target) else 0L
+        }.getOrNull()
         var temporary: Path? = null
         try {
             Files.createDirectories(directory)
             temporary = Files.createTempFile(directory, ".artwork-", ".tmp")
             Files.write(temporary, bytes)
-            val target = pathFor(key)
             try {
                 Files.move(
                     temporary,
@@ -69,6 +74,9 @@ internal class DesktopArtworkDiskCache(
                 Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING)
             }
             temporary = null
+            indexedEntryBytes = previousTargetBytes?.let { oldBytes ->
+                (totalBeforeWrite - oldBytes + size).coerceAtLeast(0L)
+            }
             runCatching { Files.setLastModifiedTime(target, FileTime.fromMillis(nowMillis())) }
             trimLocked()
             true
@@ -80,24 +88,46 @@ internal class DesktopArtworkDiskCache(
     }
 
     fun remove(key: String) = synchronized(lock) {
-        runCatching { Files.deleteIfExists(pathFor(key)) }
+        deleteEntryLocked(pathFor(key))
     }
 
     /** Clears persistent entries as well as any stale temporary files, returning bytes freed. */
     fun clear(): Long = synchronized(lock) {
         val entries = filesLocked(includeTemporary = true)
         val freed = entries.sumOf { path -> runCatching { Files.size(path) }.getOrDefault(0L) }
-        entries.forEach { path -> runCatching { Files.deleteIfExists(path) } }
+        var persistedDeleteFailed = false
+        entries.forEach { path ->
+            val deleted = runCatching { Files.deleteIfExists(path) }.getOrDefault(false)
+            if (path.fileName.toString().endsWith(ENTRY_SUFFIX) && !deleted && Files.exists(path)) {
+                persistedDeleteFailed = true
+            }
+        }
+        indexedEntryBytes = if (persistedDeleteFailed) null else 0L
         freed
     }
 
     /** Current size of persisted artwork entries; temporary files are excluded. */
-    fun sizeBytes(): Long = synchronized(lock) {
-        filesLocked().sumOf { path -> runCatching { Files.size(path) }.getOrDefault(0L) }
+    fun sizeBytes(): Long = synchronized(lock) { currentEntryBytesLocked() }
+
+    private fun currentEntryBytesLocked(): Long = indexedEntryBytes ?: filesLocked()
+        .sumOf { path -> runCatching { Files.size(path) }.getOrDefault(0L) }
+        .also { indexedEntryBytes = it }
+
+    private fun deleteEntryLocked(path: Path, knownSize: Long? = null): Boolean {
+        val size = knownSize ?: runCatching {
+            if (Files.isRegularFile(path)) Files.size(path) else 0L
+        }.getOrNull()
+        val deleted = runCatching { Files.deleteIfExists(path) }.getOrDefault(false)
+        if (deleted && path.fileName.toString().endsWith(ENTRY_SUFFIX)) {
+            indexedEntryBytes = indexedEntryBytes?.let { current ->
+                size?.let { (current - it).coerceAtLeast(0L) }
+            }
+        }
+        return deleted
     }
 
     private fun trimLocked() {
-        var total = filesLocked().sumOf { path -> runCatching { Files.size(path) }.getOrDefault(0L) }
+        var total = currentEntryBytesLocked()
         if (total <= budgetBytes) return
 
         val oldestFirst = filesLocked().sortedBy { path ->
@@ -105,8 +135,11 @@ internal class DesktopArtworkDiskCache(
         }
         for (path in oldestFirst) {
             if (total <= budgetBytes) break
-            val size = runCatching { Files.size(path) }.getOrDefault(0L)
-            if (runCatching { Files.deleteIfExists(path) }.getOrDefault(false)) total -= size
+            val size = runCatching { Files.size(path) }.getOrNull() ?: continue
+            if (deleteEntryLocked(path, size)) {
+                total = (total - size).coerceAtLeast(0L)
+                indexedEntryBytes = total
+            }
         }
     }
 

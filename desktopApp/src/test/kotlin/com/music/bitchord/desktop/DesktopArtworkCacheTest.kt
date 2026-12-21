@@ -13,6 +13,17 @@ class DesktopArtworkCacheTest {
     private fun lru(budget: Long) = ByteBudgetCache<String, Long>(budget) { it }
 
     @Test
+    fun artworkDecodeConcurrencyScalesWithLogicalProcessors() {
+        assertEquals(1, desktopArtworkDecodeConcurrency(0))
+        assertEquals(1, desktopArtworkDecodeConcurrency(1))
+        assertEquals(2, desktopArtworkDecodeConcurrency(2))
+        assertEquals(2, desktopArtworkDecodeConcurrency(4))
+        assertEquals(4, desktopArtworkDecodeConcurrency(8))
+        assertEquals(8, desktopArtworkDecodeConcurrency(16))
+        assertEquals(8, desktopArtworkDecodeConcurrency(64))
+    }
+
+    @Test
     fun theBudgetIsAFractionOfTheHeapRatherThanEverything() {
         val budget = DesktopArtworkCache.budgetBytes
         assertTrue(budget >= 16L * 1024 * 1024, "a small heap should still retain a useful cover set: $budget")

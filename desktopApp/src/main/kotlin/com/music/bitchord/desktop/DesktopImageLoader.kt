@@ -51,6 +51,10 @@ internal object DesktopImageLoader {
             .build()
     }
 
+    fun memoryCacheUsedBytes(): Long? = runCatching {
+        SingletonImageLoader.get(PlatformContext.INSTANCE).memoryCache?.size
+    }.getOrNull()
+
     fun trimMemory() {
         runCatching {
             SingletonImageLoader.get(PlatformContext.INSTANCE).memoryCache?.clear()

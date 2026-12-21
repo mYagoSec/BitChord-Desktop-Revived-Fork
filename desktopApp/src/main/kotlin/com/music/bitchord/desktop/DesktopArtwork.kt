@@ -34,6 +34,15 @@ import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
 /**
+ * Leave CPU capacity for UI rendering and playback instead of flooding mid-range machines
+ * with simultaneous network/decode producers. The decoded cache remains capped separately.
+ */
+internal fun desktopArtworkDecodeConcurrency(logicalProcessorCount: Int): Int {
+    val processors = logicalProcessorCount.coerceAtLeast(1)
+    return if (processors <= 2) processors else ((processors + 1) / 2).coerceAtMost(8)
+}
+
+/**
  * Decoded artwork with a byte budget, shared producers and application ownership.
  * Native bitmap retention and decode concurrency are separate from the JVM heap limit.
  */
@@ -46,6 +55,7 @@ internal object DesktopArtworkCache {
      */
     internal val budgetBytes: Long =
         (Runtime.getRuntime().maxMemory() / 24).coerceIn(16L * 1024 * 1024, 32L * 1024 * 1024)
+    val decodeConcurrencyLimit: Int = desktopArtworkDecodeConcurrency(Runtime.getRuntime().availableProcessors())
 
     private val artworkHttp by lazy {
         Http.imageClient.newBuilder()
@@ -69,11 +79,12 @@ internal object DesktopArtworkCache {
         owner.own("artwork") {
             SharedLoadCache<String, ImageBitmap>(owner.scope, budgetBytes,
                 sizeOf = { it.width.toLong() * it.height.toLong() * 4L },
-                maxConcurrentLoads = 8)
+                maxConcurrentLoads = decodeConcurrencyLimit)
         }
     }
 
     val heldBytes: Long get() = if (images.isInitialized()) images.value.heldBytes else 0
+    val pendingLoads: Int get() = if (images.isInitialized()) images.value.pendingLoads else 0
     /** Fast, non-blocking lookup used to paint a warm cover on the first composition frame. */
     fun peek(url: String?): ImageBitmap? {
         if (url.isNullOrBlank() || !images.isInitialized()) return null
@@ -82,9 +93,14 @@ internal object DesktopArtworkCache {
     val diskHeldBytes: Long get() = diskCache.sizeBytes()
     val diskBudgetBytes: Long get() = DesktopArtworkDiskCache.DEFAULT_BUDGET_BYTES
 
-    /** Everything held, dropped — what the Storage settings' "Clear image cache" does. */
-    fun clear() {
+    /** Drop decoded bitmaps without deleting compressed artwork retained on disk. */
+    fun clearMemory() {
         if (images.isInitialized()) images.value.clear()
+    }
+
+    /** Everything held, dropped — the explicit Storage "Clear image cache" action. */
+    fun clear() {
+        clearMemory()
         diskCache.clear()
     }
 

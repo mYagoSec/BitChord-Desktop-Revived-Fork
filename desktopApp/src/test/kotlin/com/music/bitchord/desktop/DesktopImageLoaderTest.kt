@@ -26,6 +26,13 @@ class DesktopImageLoaderTest {
     }
 
     @Test
+    fun memoryUsageCanBeReadAndStaysWithinItsBudget() {
+        DesktopImageLoader.install()
+        val used = assertNotNull(DesktopImageLoader.memoryCacheUsedBytes())
+        assertTrue(used in 0L..DesktopImageLoader.MAX_MEMORY_CACHE_BYTES)
+    }
+
+    @Test
     fun installRegistersSingletonAndTrimCompletes() {
         DesktopImageLoader.install()
         val singleton = SingletonImageLoader.get(PlatformContext.INSTANCE)

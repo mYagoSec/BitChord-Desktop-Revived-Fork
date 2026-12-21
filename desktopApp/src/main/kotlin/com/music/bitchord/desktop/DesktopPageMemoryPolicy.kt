@@ -27,10 +27,10 @@ internal object DesktopPageMemoryPolicy {
             setOf(DesktopDestination.LISTEN_NOW, DesktopDestination.NEW,
                   DesktopDestination.SEARCH, DesktopDestination.EXPLORE))
 
-    const val WINDOWS_WORKING_SET_TRIM_THRESHOLD_BYTES = 700L * 1_024L * 1_024L
-
     fun trimProcessMemory() {
-        DesktopArtworkCache.clear()
+        // Release decoded bitmaps and Coil's decoded cache while the window is hidden,
+        // but keep compressed artwork on disk so the next visit does not re-download covers.
+        DesktopArtworkCache.clearMemory()
         DesktopImageLoader.trimMemory()
         // Rely on G1PeriodicGCInterval for incremental heap reclamation instead of forcing
         // a Stop-The-World System.gc() that can cause audio/video stutter.
@@ -41,10 +41,12 @@ internal object DesktopPageMemoryPolicy {
      * Reclaims idle native/WebView/ONNX memory on the active page without wiping
      * the already-capped artwork caches, preventing a re-decode RSS spike & black-thumbnail loop.
      */
-    fun trimNativeHeapOnly(rssBytes: Long = 0L) {
+    fun trimNativeHeapOnly() {
         DesktopPoTokenWebView.trimIfIdle(IDLE_POTOKEN_TRIM_MS)
         DesktopTrackAnalyzer.trimIdleSessions(IDLE_ONNX_TRIM_MS)
-        trimNativeMemory(trimWorkingSet = rssBytes >= WINDOWS_WORKING_SET_TRIM_THRESHOLD_BYTES)
+        // Never empty the active window's Working Set; faulting the just-used UI/artwork back
+        // in would turn a memory trim into a visible navigation hitch.
+        trimNativeMemory(trimWorkingSet = false)
     }
 
     private fun trimNativeMemory(trimWorkingSet: Boolean) {
