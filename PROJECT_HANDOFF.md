@@ -56,8 +56,8 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 ## 3. Current build / CI state — highest priority
 
 ### Immediate status (2026-12-21; supersedes older run numbers below)
-- **Latest application/test head:** `fbf0a60178e8f2936e123edfee58c76f51b347ef` on `test/integrated-windows-build`.
-- **Latest exact-head Windows CI:** #341, #342 and #343 all passed their full portable workflows. #343 validated `a8611d85f93946abd953b1067221ca054a6839c8`, including artist/album text-only click targets. Its artifact `17429304404` is traceability-only, wrapper size 280,211,474 bytes, SHA-256 `c8e99d16da30af0e6a514ee3694d4380fd77c02f745b7f5ea8c6da6c91cd9957`, expires `2026-12-28T10:56:03Z`. Current app/test head is insertion-marker commit `fbf0a60178e8f2936e123edfee58c76f51b347ef`; its exact-head Windows workflow was triggered by the branch update but had not appeared in the Actions list at the last check. Do not push another app commit until its CI completes.
+- **Latest application/test head:** `226bc37a3542fa544024331be7ff161686fb7a62` on `test/integrated-windows-build`.
+- **Latest completed exact-head Windows CI:** #341, #342, #343 and #344 all passed their complete Windows portable workflows. #344 validated insertion-marker commit `fbf0a60178e8f2936e123edfee58c76f51b347ef`, including desktop tests, portable build, Automix/model verification, ZIP packaging, real portable updater validation and artifact upload. Artifact `17431493691`: wrapper size 280,220,347 bytes, SHA-256 `54ad7bc65725f26183b3340193bf4d5abddbe1a59c97a365c7f343c4de19690a`, expires `2026-12-28T11:08:05Z`. Current app/test head is ambience refinement commit `226bc37a3542fa544024331be7ff161686fb7a62`; the exact-head workflow has been triggered by the branch update but was not yet visible in the Actions list at the last check. Do not push another app commit until its Windows CI completes.
 - **Previous attempt:** Windows Portable ZIP [#340](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50773137641), exact head `def4dd9bb983c272b6d24071728ce69552279d02`, failed only at `:desktopApp:compileKotlin`: `DesktopPlaylistOrganizationUi.kt` could not access `DesktopMenuRow` and `DesktopMenuDivider` because they were declared `private` in `DesktopSongMenuUi.kt`. Shared/UI tests and compilation before the desktopApp module passed; portable build/package steps were skipped.
 - **Compile fix:** commit `9fea7d38790fb47bde8cbef8a5a14e1adb8c6583` changes only the visibility of `DesktopMenuRow` and `DesktopMenuDivider` from private to internal so the sidebar can reuse the same menu surface components. No behavior or layout was changed in this correction. #341 is the exact validation of this fix.
 - **Sidebar organization/drag:** Windows Portable ZIP [#336](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50769788762), exact head `afc74dc1ce88c498d90caa66ec05fd0d766b87fa`, passed the full workflow. This validates whole-row playlist drag source, removal of the grip icon, row-sized drag decoration, pointer-relative offset, hover target state and visible insertion marker. The visual still needs manual acceptance in the final consolidated build.
@@ -66,7 +66,7 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 - **Auto-generated playlist label audit:** no visible "Automatic playlist"/"Auto-generated" label was found in `DesktopApp.kt`, `DesktopPlaylistUi.kt`, `DesktopSearchClient.kt`, the collection metadata formatter or relevant parser paths. The internal `RD` playlist prefix represents YouTube-generated radio mixes, and `QueueTier.AUTOPLAY` represents playback recommendations. These are not confirmed UI badges; preserve both behaviors while continuing to trace the exact visible label. Do not remove AutoPlay/radio playback or the Liked Music collection.
 - **Seek acceptance:** run #333 passed the healthy-range WAV PCM fixture (220Hz before the boundary, 880Hz after the requested seek) and the HTTP 500 fallback fixture. The real YouTube/live streaming far-seek symptom remains manually unverified; keep it open until the consolidated build is tested on the user's PC. A brief audio stall was reported and is explicitly deferred until the rest of the feature backlog is complete.
 - **Artifact gate:** #333 artifact ID `17423746705` and #336's artifact are intermediate only. Do not send either ZIP. The next user-facing build must contain the consolidated remaining UI changes, and the user-facing file must be the inner direct ZIP (one extraction only), not the Actions wrapper.
-- **Latest song-row interaction changes:** `a8611d8` constrains artist/album hitboxes to visible text only; `fbf0a60` adds a live insertion marker during manual playlist-song reorder. #343 passed the first change; the next exact-head Windows workflow must validate the marker commit. Continue one focused app commit per CI run.
+- **Latest song-row interaction changes:** `5a6baef` aligns the song drag preview with the pointer; `a8611d8` narrows artist/album click targets to visible text; `fbf0a60` adds a live marker during manual reorder. All three changes passed exact-head Windows CI in #342–#344.
 - **Release gate:** PR #11 remains open/draft/unmerged on `test/integrated-windows-build`; base `custom` remains `f297fab84d813a006634b9c2001931a5133c8900`. No upstream or `custom` changes; no merge without explicit approval.
 
 ### Approved Apple Music-inspired collection/profile/add-to-playlist work (2026-12-16)
@@ -3465,11 +3465,11 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Preserve actual AutoPlay recommendations, radio playback and the Liked Music collection. Continue tracing the exact UI element if an automatic-playlist label is still visible; remove only the text/badge, never the playback behavior.
 
 ### Next focused increments
-1. Check #342, which now validates the song drag-preview pointer-offset normalization and its geometry tests. Do not stack app changes until the Windows workflow passes.
-2. Restrict artist/album clickable hitboxes to the actual visible text while retaining their weighted layout columns.
-3. Add a live insertion gap/marker while manually reordering songs in a playlist.
-4. Finish the remaining cover/ambience/action-icon visual adjustments and identify the exact automatic-playlist label before removing text only.
-5. After the broad UI backlog, return to live YouTube large-seek manual acceptance and the deferred brief-stall investigation.
+1. Validate the raised/softer collection ambience commit `226bc37` on the next exact-head Windows portable workflow.
+2. Polish custom playlist artwork editing with preview-only crop guides and a Reset crop control; preserve original image bytes and upload quality.
+3. Refine Play/Shuffle/Download glyph size, sharpness and centering after locating the exact shared component.
+4. Finish the remaining sidebar context-menu parity and identify the exact visible automatic-playlist label before removing text only; preserve AutoPlay/radio and Liked Music.
+5. After the broader UI backlog, return to live YouTube far-seek manual acceptance and the deferred brief-stall investigation.
 
 ### Branch/PR guard
 - PR #11 remains open/draft/unmerged. Base `custom` is still `f297fab84d813a006634b9c2001931a5133c8900`.
@@ -3508,20 +3508,37 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Continue custom-cover, ambience and Play/Shuffle/Download glyph polish.
 - Then revisit live YouTube large-seek manual acceptance and deferred brief playback-stall investigation.
 
-## 71. Live insertion marker for manual playlist-song reorder — Windows CI pending (2026-12-21)
+## 71. Live insertion marker for manual playlist-song reorder — Windows CI #344 passed (2026-12-21)
 
 ### Implementation
 - Application commit: `fbf0a60178e8f2936e123edfee58c76f51b347ef` (`feat(playlists): show live insertion marker while reordering songs`).
-- `DesktopCollectionPage` retains a nullable active insertion index for the manual reorder gesture. A slim accent line is rendered immediately before the active song and follows its updated index as the gesture moves tracks.
-- `DesktopCollectionSongRow` reports the active index on long-press drag start and after each calculated move, then clears the marker on drag end or cancellation. Leaving reorder mode also clears stale marker state.
-- The marker is rendered outside the row-height measurement used by `advanceDesktopPlaylistReorder`, so its visual spacing does not change the reorder gesture's row-step calculation or movement thresholds. Playlist movement and save behavior are otherwise unchanged.
+- `DesktopCollectionPage` retains a nullable active insertion index for the manual reorder gesture. A slim accent line appears immediately before the active song and follows its updated index as the gesture moves tracks.
+- `DesktopCollectionSongRow` reports the active index on long-press drag start and after each calculated move, then clears the marker on drag end/cancel. Leaving reorder mode also clears stale marker state.
+- The marker sits outside the row-height measurement used by `advanceDesktopPlaylistReorder`, so it does not alter reorder thresholds or movement calculations.
 
 ### Windows validation
-- The exact-head workflow for `fbf0a60178e8f2936e123edfee58c76f51b347ef` was triggered by the branch update but was not visible in the Actions list at the last check. Confirm its run ID/status before another app commit.
-- #343 passed for the preceding artist/album hitbox change. Its intermediate artifact must not be sent; wait for the consolidated build after all approved work is complete.
+- Windows Portable ZIP [#344](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50785185197), run ID `50785185197`, passed every stage for exact app/test SHA `fbf0a60178e8f2936e123edfee58c76f51b347ef`: desktop tests, portable build, Automix/native/model check, ZIP packaging, real in-place updater validation and artifact upload.
+- Artifact ID `17431493691`, wrapper size `280,220,347` bytes, digest `sha256:54ad7bc65725f26183b3340193bf4d5abddbe1a59c97a365c7f343c4de19690a`, expires `2026-12-28T11:08:05Z`. Actions wrapper only; not user-facing delivery.
 
 ### Next
-- Confirm the exact-head Windows CI for `fbf0a60` passes.
-- Continue custom-cover polish, ambience placement/fade quality and Play/Shuffle/Download glyph sizing/centering.
-- Confirm the exact visible automatic-playlist label before removing text; preserve AutoPlay/radio behavior and Liked Music.
-- Then revisit live YouTube far-seek manual acceptance and the deferred brief playback stall.
+- Validate ambience refinement `226bc37` in exact-head Windows CI.
+- Then continue crop-editor polish and Play/Shuffle/Download glyph refinement.
+- Keep the sidebar context-menu parity and exact automatic-playlist label audit on the remaining list.
+
+## 72. Raised collection ambience and smoother artwork gradients — Windows CI pending (2026-12-21)
+
+### Implementation
+- Application commit: `226bc37a3542fa544024331be7ff161686fb7a62` (`polish(collections): raise ambience and soften artwork fades`).
+- `DesktopApp.kt` increases the release ambience bottom inset from 18dp to 36dp, raising the effect's lower boundary by 18dp without changing the measured header logic.
+- `DesktopCollectionAmbience.kt` begins the vertical surface fade at 42% of the gradient and uses gradual intermediate opacity stops through 0.58/0.72/0.86/0.95 to the page surface.
+- The horizontal artwork field now uses seven vector alpha stops, with a modestly stronger centre and smoother side roll-off in both dark and light themes. No raster blur or reduced artwork resolution is introduced.
+- `DesktopCollectionAmbienceTest` checks the updated measured/fallback extents, vertical alpha positions and dark/light horizontal stop profiles.
+
+### Windows validation
+- The exact-head Windows Portable ZIP workflow for `226bc37a3542fa544024331be7ff161686fb7a62` was triggered by the branch update but was not visible in the Actions listing at the last check. Verify its run ID/status and do not stack app changes until it completes.
+- #344 and its predecessor #341–#343 passed all stages. Do not send their intermediate ZIPs; the consolidated user build is still pending.
+
+### Next
+- Confirm the ambience change passes on Windows; then polish custom artwork editing with preview-only crop guides and a Reset crop control.
+- Refine the Play/Shuffle/Download glyph size/centering once the exact component source is located.
+- Preserve the sidebar context-menu parity requirement and identify the exact unwanted automatic-playlist wording without changing AutoPlay/radio behaviour.
