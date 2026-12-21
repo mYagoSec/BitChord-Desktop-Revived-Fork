@@ -52,6 +52,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
 import androidx.compose.ui.node.DelegatingNode
 import androidx.compose.ui.node.LayoutAwareModifierNode
@@ -357,15 +363,27 @@ internal object DesktopPlaylistOrganizationDragRegistry {
     }.getOrNull()
 }
 
-/** Adds a native drag source to the compact handle, leaving the row's ordinary click intact. */
+/**
+ * Makes the entire sidebar row draggable. The drag preview uses the measured row dimensions, so
+ * the pointer offset remains exact even when the drag begins near the far edge of a long row.
+ */
 @OptIn(ExperimentalComposeUiApi::class)
 internal fun Modifier.desktopPlaylistOrganizationDragSource(
     item: DesktopPlaylistOrganizationDragItem,
+    label: String,
 ): Modifier = composed {
     val currentItem by androidx.compose.runtime.rememberUpdatedState(item)
+    val currentLabel by androidx.compose.runtime.rememberUpdatedState(label)
+    val textMeasurer = rememberTextMeasurer()
+    val previewTextStyle = MaterialTheme.typography.bodyMedium.copy(
+        color = DesktopForeground,
+    )
+    val previewBackground = MaterialTheme.colorScheme.surface
+    val previewBorder = DesktopForeground.copy(alpha = 0.20f)
+    val previewAccent = DesktopTheme.palette.navAccent
     this.then(
         DesktopPlaylistOrganizationDragSourceElement(
-            transferData = { offset ->
+            transferData = { offset, _ ->
                 val payload = DesktopPlaylistOrganizationDragRegistry.register(currentItem)
                 DragAndDropTransferData(
                     transferable = DragAndDropTransferable(StringSelection(payload)),
@@ -374,39 +392,79 @@ internal fun Modifier.desktopPlaylistOrganizationDragSource(
                     onTransferCompleted = { DesktopPlaylistOrganizationDragRegistry.discard(payload) },
                 )
             },
+            drawDecoration = {
+                drawRoundRect(
+                    color = previewBackground,
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()),
+                )
+                drawRoundRect(
+                    color = previewBorder,
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()),
+                )
+                drawRoundRect(
+                    color = previewAccent,
+                    topLeft = Offset.Zero,
+                    size = Size(3.dp.toPx(), size.height),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
+                )
+                val textLayout = textMeasurer.measure(
+                    text = currentLabel,
+                    style = previewTextStyle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    constraints = Constraints(
+                        maxWidth = (size.width - 34.dp.toPx()).toInt().coerceAtLeast(1),
+                    ),
+                )
+                drawText(
+                    textLayout,
+                    topLeft = Offset(15.dp.toPx(), ((size.height - textLayout.size.height) / 2f).coerceAtLeast(0f)),
+                )
+            },
         ),
     )
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
 private data class DesktopPlaylistOrganizationDragSourceElement(
-    val transferData: (Offset) -> DragAndDropTransferData?,
+    val transferData: (Offset, IntSize) -> DragAndDropTransferData?,
+    val drawDecoration: DrawScope.() -> Unit,
 ) : ModifierNodeElement<DesktopPlaylistOrganizationDragSourceNode>() {
-    override fun create() = DesktopPlaylistOrganizationDragSourceNode(transferData)
-    override fun update(node: DesktopPlaylistOrganizationDragSourceNode) { node.update(transferData) }
+    override fun create() = DesktopPlaylistOrganizationDragSourceNode(transferData, drawDecoration)
+    override fun update(node: DesktopPlaylistOrganizationDragSourceNode) {
+        node.update(transferData, drawDecoration)
+    }
     override fun InspectorInfo.inspectableProperties() { name = "desktopPlaylistOrganizationDragSource" }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
 private class DesktopPlaylistOrganizationDragSourceNode(
-    private var transferData: (Offset) -> DragAndDropTransferData?,
+    private var transferData: (Offset, IntSize) -> DragAndDropTransferData?,
+    private var drawDecoration: DrawScope.() -> Unit,
 ) : DelegatingNode(), LayoutAwareModifierNode {
+    private var sourceSize = IntSize.Zero
     private val sourceNode = delegate(
         DragAndDropSourceModifierNode { offset ->
-            val data = transferData(offset)
-            if (data != null) {
+            val measured = sourceSize
+            val data = transferData(offset, measured)
+            if (data != null && measured.width > 0 && measured.height > 0) {
                 startDragAndDropTransfer(
                     transferData = data,
-                    decorationSize = Size(1f, 1f),
-                    drawDragDecoration = {},
+                    decorationSize = Size(measured.width.toFloat(), measured.height.toFloat()),
+                    drawDragDecoration = drawDecoration,
                 )
             }
         },
     )
     private var pointerNode: SuspendingPointerInputModifierNode? = null
 
-    fun update(transferData: (Offset) -> DragAndDropTransferData?) {
+    fun update(
+        transferData: (Offset, IntSize) -> DragAndDropTransferData?,
+        drawDecoration: DrawScope.() -> Unit,
+    ) {
         this.transferData = transferData
+        this.drawDecoration = drawDecoration
     }
 
     override fun onAttach() {
@@ -432,6 +490,7 @@ private class DesktopPlaylistOrganizationDragSourceNode(
     }
 
     override fun onRemeasured(size: IntSize) {
+        sourceSize = size
         sourceNode.onRemeasured(size)
     }
 }
@@ -439,11 +498,26 @@ private class DesktopPlaylistOrganizationDragSourceNode(
 @OptIn(ExperimentalComposeUiApi::class)
 internal fun Modifier.desktopPlaylistOrganizationDropTarget(
     onDrop: (DesktopPlaylistOrganizationDragItem) -> Unit,
+    onHoverChanged: (Boolean) -> Unit = {},
 ): Modifier = composed {
     val currentOnDrop by androidx.compose.runtime.rememberUpdatedState(onDrop)
+    val currentOnHoverChanged by androidx.compose.runtime.rememberUpdatedState(onHoverChanged)
     val target = remember {
         object : DragAndDropTarget {
+            override fun onEntered(event: DragAndDropEvent) {
+                currentOnHoverChanged(true)
+            }
+
+            override fun onExited(event: DragAndDropEvent) {
+                currentOnHoverChanged(false)
+            }
+
+            override fun onEnded(event: DragAndDropEvent) {
+                currentOnHoverChanged(false)
+            }
+
             override fun onDrop(event: DragAndDropEvent): Boolean {
+                currentOnHoverChanged(false)
                 val item = DesktopPlaylistOrganizationDragRegistry.take(event.awtTransferable) ?: return false
                 currentOnDrop(item)
                 return true
