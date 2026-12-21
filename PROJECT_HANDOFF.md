@@ -3252,3 +3252,40 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ### Branch and next application work
 - PR #11 remains open, draft, and unmerged on `test/integrated-windows-build`; base `custom` remains `f297fab84d813a006634b9c2001931a5133c8900`. The current PR head after documentation-only sections is separate from the application SHA tested by #322. No change to `custom` or upstream.
 - The next application-code cycle is the playback-continuity work from Sections 56–57. Treat the user's full stop around 00:30 and multi-second large-forward-seek stall as two separately measured regressions within one cohesive scope. First implement deterministic end-to-end tests and subsequent-range diagnostics; then make the narrowest architecture correction demonstrated by those tests. Preserve playback quality and the source-walk budget.
+
+
+## 61. Playback continuity: retry prefetched ranges and stage large forward seeks — Windows Portable ZIP #323 validating (2026-12-21)
+
+### Application commit and exact scope
+- Application commit: `a6fcd5cf3bd4b89d1d0179fbaf1d67de803b5115`, `fix(playback): prepare range retries and stage large seeks`.
+- Exactly four application/test files changed:
+  - `DesktopRangeStream.kt`
+  - `DesktopAudioEngine.kt`
+  - `DesktopRangeStreamTest.kt`
+  - `DesktopInstantPlaybackEngineTest.kt`
+- No UI, codec, bitrate/quality, sample-rate, resolver client-walk budget, or unrelated playlist/header code was changed.
+
+### Range-boundary continuity
+- The speculative next HTTP Range request now has two bounded asynchronous attempts. Transport failures and transient 502–504 responses retry before the current window is consumed. The prefetched future is published before issuing the request, and cancelling/replacing it cancels the active OkHttp call.
+- When the consumer reaches that boundary, it waits for both bounded prefetch attempts plus a small scheduling allowance. If the speculative future still times out/fails, it is cancelled before the existing bounded on-demand retry, so the same range is not downloaded concurrently by two readers.
+- Added URL-/account-/track-free range diagnostics: byte offset, cache hit/miss, prefetch or on-demand, elapsed milliseconds, attempt, status/error class, and cancellation/retry reason. Signed media URLs, cookies, headers, song titles and account identity are not logged.
+- New `DesktopRangeStreamTest.timedOutPrefetchedRangeIsRetriedBeforeTheCurrentWindowIsConsumed` uses a local range server whose first speculative body stalls beyond a short test timeout and whose retry succeeds. It asserts exactly two requests for that window, ready data at consumption, no duplicate on-demand fetch, and no stream failure.
+
+### Large forward-seek continuity
+- Large forward seeks (at least 3 seconds) on windowed media now prepare a separate decoder at the target. The existing deck continues feeding the output while the target Range request, FFmpeg seek and PCM decode complete.
+- The target must buffer actual decoded PCM (up to two seconds, adjusted for a short remaining tail) before it can be installed. Only then does the audio thread replace the old deck and move the published position. If the target fails/times out, the existing decoder remains active and the seek reports an error instead of flushing the current audio into silence.
+- Newer seek requests supersede the previous target generation. Pause, track load and shutdown cancel pending staged seeks; late/stale `SeekReady` commands close their replacement decoder instead of installing it. The background decoder's initial seek is now interruptible.
+- Small seeks, backward seeks, non-windowed sources and seeks during an active loop/crossfade retain the existing direct-seek behavior in this first cycle.
+- New `DesktopInstantPlaybackEngineTest.largeForwardSeekKeepsTheCurrentAudioPlayingUntilTargetPcmIsReady` uses a local HTTP range server that deliberately holds the target 512 KiB window. It asserts that the original deck continues writing PCM and remains in play state while the target is blocked, then that the target deck is installed at the requested position without an output-write gap above the test ceiling.
+
+### Buffer clarification
+- Do not treat the initial 4-second `aheadSamples` passed to `openTrack` for an ordinary non-Automix deck as the active playback reserve. `startTrack` calls `DesktopDecodeAhead.prepareForPlayback()`, which raises the active deck's queue to `AHEAD_SECONDS = 8`. The initial 4-second value is only the pre-promotion/opening setting; active playback was already using eight seconds. No global buffer-size increase was included in this commit.
+
+### Exact-head Windows validation
+- Windows Portable ZIP [#323](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50740001407), run ID `50740001407`, validates this exact application commit.
+- At this handoff update, setup/checkout/JDK/cache/version validation have passed and **Windows desktop tests are running**. Portable build, Automix runtime/model verification, ZIP packaging, in-place updater validation and artifact upload are pending. No artifact exists yet.
+- Do not stack another application-code change until #323 reaches a final result. If either new regression test fails, inspect the exact assertion/log and make only a focused correction before rerunning the full exact-head Windows Portable ZIP workflow.
+
+### Branch state and acceptance boundary
+- PR #11 remains open/draft/unmerged on `test/integrated-windows-build`; base `custom` remains `f297fab84d813a006634b9c2001931a5133c8900`. No changes to `custom` or upstream.
+- This commit addresses the two reported mechanisms in deterministic tests; it does **not** establish zero stalls on the user's real network/audio endpoint. After CI succeeds, the user still needs to verify a song through multiple ~30-second range boundaries and perform several large forward seeks. Do not claim the user-observed symptom is resolved until that real playback check is done.
