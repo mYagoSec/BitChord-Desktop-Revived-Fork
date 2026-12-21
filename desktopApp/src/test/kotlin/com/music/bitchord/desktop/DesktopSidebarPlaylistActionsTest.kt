@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class DesktopSidebarPlaylistActionsTest {
     @Test
@@ -47,7 +48,11 @@ class DesktopSidebarPlaylistActionsTest {
 
     @Test
     fun `local playlist menu omits remote download and share actions`() {
-        val menu = desktopSidebarPlaylistMenuActions(remote = false) {}
+        val menu = desktopSidebarPlaylistMenuActions(
+            remote = false,
+            canStartMix = false,
+            onRemovePlaylistDownload = {},
+        ) {}
 
         assertNull(menu.onDownloadAll)
         assertNull(menu.onShare)
@@ -55,8 +60,32 @@ class DesktopSidebarPlaylistActionsTest {
         assertNotNull(menu.onShuffle)
         assertNotNull(menu.onPlayNext)
         assertNotNull(menu.onAddToQueue)
-        assertNotNull(menu.onStartMix)
+        assertNull(menu.onStartMix)
+        assertNull(menu.onRemovePlaylistDownload)
         assertNotNull(menu.onExportJson)
         assertNotNull(menu.onExportCsv)
+    }
+    @Test
+    fun `local playlist exposes start mix when it has a YouTube seed`() {
+        val menu = desktopSidebarPlaylistMenuActions(remote = false, canStartMix = true) {}
+
+        assertNotNull(menu.onStartMix)
+    }
+
+    @Test
+    fun `remote playlist menu carries download state and removal action`() {
+        val progress = DesktopPlaylistDownloadProgress(total = 4, done = 2, active = 1)
+        var removed = false
+        val menu = desktopSidebarPlaylistMenuActions(
+            remote = true,
+            playlistProgress = progress,
+            playlistStale = true,
+            onRemovePlaylistDownload = { removed = true },
+        ) {}
+
+        assertEquals(progress, menu.playlistProgress)
+        assertTrue(menu.playlistStale)
+        menu.onRemovePlaylistDownload?.invoke()
+        assertTrue(removed)
     }
 }

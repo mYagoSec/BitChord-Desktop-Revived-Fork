@@ -294,7 +294,16 @@ fun findOnPath(tool: String): File? {
         .firstOrNull { it.isFile && (hostIsWindows || it.canExecute()) && runs(it) }
 }
 
-fun cmakeBinary(): String = findOnPath("cmake")?.absolutePath ?: "cmake"
+val configuredCmakePath = providers.gradleProperty("bitchord.cmakePath").orNull
+    ?.takeIf { it.isNotBlank() }
+
+fun cmakeFile(): File? = if (configuredCmakePath != null) {
+    File(configuredCmakePath).takeIf { it.isFile && runs(it) }
+} else {
+    findOnPath("cmake")
+}
+
+val requireNativeAnalysis = providers.gradleProperty("bitchord.requireNativeAnalysis").orNull == "true"
 
 val buildAnalysisNative by tasks.registering {
     val cmakeSource = project.file("native")
@@ -309,25 +318,26 @@ val buildAnalysisNative by tasks.registering {
     inputs.property("target", targetOs)
     outputs.dir(outputDir)
     onlyIf {
-        val cmake = findOnPath("cmake")
-        if (cmake == null) {
-            logger.lifecycle(
-                "no usable cmake — building without the Automix analyser. If cmake is installed, " +
-                    "a Gradle daemon started before it was on PATH may be in use: ./gradlew --stop",
-            )
-        }
+        val cmake = cmakeFile()
         val compilerName = if (crossing) "x86_64-w64-mingw32-g++" else "g++"
         val compiler = targetOs != "windows" || findOnPath(compilerName) != null
         val ninja = targetOs != "windows" || findOnPath("ninja") != null
-        if (cmake != null && (!compiler || !ninja)) {
-            logger.lifecycle(
-                "$compilerName or Ninja not found — the Windows build will have no Automix analyser. " +
-                    "Install a MinGW C++ compiler and Ninja, then rebuild.",
-            )
+        val missing = buildList {
+            if (cmake == null) add("CMake")
+            if (!compiler) add(compilerName)
+            if (!ninja) add("Ninja")
         }
-        cmake != null && compiler && ninja
+        if (missing.isNotEmpty()) {
+            val reason = "Automix native build prerequisites unavailable: ${missing.joinToString()}"
+            if (requireNativeAnalysis) error("Required $reason")
+            logger.lifecycle("$reason. Building without the optional Automix analyser.")
+            false
+        } else {
+            true
+        }
     }
     doLast {
+        val cmake = cmakeFile() ?: error("CMake disappeared while building the Automix analyser")
         val javaHome = System.getProperty("java.home")
         val compiler = if (targetOs == "windows") {
             findOnPath(if (crossing) "x86_64-w64-mingw32-g++" else "g++")
@@ -343,7 +353,7 @@ val buildAnalysisNative by tasks.registering {
         providers.exec {
             commandLine(
                 buildList {
-                    addAll(listOf(cmakeBinary(), "-S", cmakeSource.absolutePath, "-B", outputDir.absolutePath))
+                    addAll(listOf(cmake.absolutePath, "-S", cmakeSource.absolutePath, "-B", outputDir.absolutePath))
                     if (targetOs == "windows") {
                         // The host may not have Visual Studio/nmake. Select the MinGW toolchain we
                         // checked above and discard any generator cached by an earlier configure.
@@ -363,7 +373,7 @@ val buildAnalysisNative by tasks.registering {
             environment("JAVA_HOME", javaHome)
         }.result.get().assertNormalExitValue()
         providers.exec {
-            commandLine(cmakeBinary(), "--build", outputDir.absolutePath, "--config", "Release", "-j", "4")
+            commandLine(cmake.absolutePath, "--build", outputDir.absolutePath, "--config", "Release", "-j", "4")
             environment("JAVA_HOME", javaHome)
         }.result.get().assertNormalExitValue()
     }
@@ -384,7 +394,7 @@ val buildWindowNative by tasks.registering {
     outputs.dir(outputDir)
     onlyIf {
         if (targetOs != "windows") return@onlyIf false
-        val cmake = findOnPath("cmake")
+        val cmake = cmakeFile()
         val compiler = findOnPath(if (crossing) "x86_64-w64-mingw32-g++" else "g++")
         val ninja = findOnPath("ninja")
         if (cmake == null || compiler == null || ninja == null) {
@@ -397,6 +407,7 @@ val buildWindowNative by tasks.registering {
     }
     doLast {
         val javaHome = System.getProperty("java.home")
+        val cmake = cmakeFile() ?: error("CMake disappeared while building the Windows frame bridge")
         val compiler = findOnPath(if (crossing) "x86_64-w64-mingw32-g++" else "g++")
             ?: error("MinGW C++ compiler disappeared while building the Windows frame")
         val ninja = findOnPath("ninja")
@@ -406,7 +417,7 @@ val buildWindowNative by tasks.registering {
                 buildList {
                     addAll(
                         listOf(
-                            cmakeBinary(),
+                            cmake.absolutePath,
                             "-S", cmakeSource.absolutePath,
                             "-B", outputDir.absolutePath,
                             "-G", "Ninja",
@@ -421,7 +432,7 @@ val buildWindowNative by tasks.registering {
             environment("JAVA_HOME", javaHome)
         }.result.get().assertNormalExitValue()
         providers.exec {
-            commandLine(cmakeBinary(), "--build", outputDir.absolutePath, "-j", "4")
+            commandLine(cmake.absolutePath, "--build", outputDir.absolutePath, "-j", "4")
             environment("JAVA_HOME", javaHome)
         }.result.get().assertNormalExitValue()
     }
@@ -441,14 +452,14 @@ val buildSmtcNative by tasks.registering {
     outputs.dir(outputDir)
     onlyIf {
         if (targetOs != "windows" || !hostIsWindows) return@onlyIf false
-        val cmake = findOnPath("cmake")
+        val cmake = cmakeFile()
         if (cmake == null) {
             logger.lifecycle("cmake not found — Windows media controls will be unavailable in this build.")
         }
         cmake != null
     }
     doLast {
-        val cmake = findOnPath("cmake")
+        val cmake = cmakeFile()
             ?: error("CMake disappeared while building the Windows media-controls bridge")
         val javaHome = System.getProperty("java.home")
         exec {

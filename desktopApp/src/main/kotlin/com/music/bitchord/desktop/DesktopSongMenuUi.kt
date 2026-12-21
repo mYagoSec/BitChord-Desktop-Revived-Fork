@@ -591,7 +591,11 @@ internal fun DesktopCollectionContextMenuItems(
             progress == null -> DesktopMenuRow(DesktopIcons.Actions.Download, "Download all") { onDismiss(); download() }
             progress.downloading -> DesktopMenuRow(BitChordIcons.Clock, "Downloading · ${progress.done + progress.active} of ${progress.total}") { onDismiss(); download() }
             actions.playlistStale -> DesktopMenuRow(DesktopIcons.Actions.Refresh, "Update download") { onDismiss(); download() }
-            else -> DesktopMenuRow(BitChordIcons.Check, "Downloaded") { onDismiss(); download() }
+            progress.complete || progress.total == 0 -> DesktopMenuRow(BitChordIcons.Check, "Downloaded") { onDismiss(); download() }
+            else -> DesktopMenuRow(
+                BitChordIcons.Clock,
+                "Download remaining · ${progress.done} of ${progress.total}",
+            ) { onDismiss(); download() }
         }
     }
     actions.onRemovePlaylistDownload?.let { remove ->

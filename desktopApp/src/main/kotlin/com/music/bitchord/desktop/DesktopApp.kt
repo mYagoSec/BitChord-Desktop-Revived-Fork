@@ -701,6 +701,7 @@ internal fun BitChordDesktopApp(
     var localScanJob by remember { mutableStateOf<Job?>(null) }
     val downloadQueue by DesktopDownloadQueue.active.collectAsState()
     val downloadInProgress = downloadQueue.keys
+    val downloadedSongIds = remember(downloads) { downloads.mapTo(HashSet()) { it.videoId } }
     var playlists by remember { mutableStateOf(emptyList<DesktopPlaylist>()) }
     var localLibraryReady by remember { mutableStateOf(false) }
     val localLibrary = remember {
@@ -1780,7 +1781,9 @@ internal fun BitChordDesktopApp(
                 else enqueueSongs(collection.songs, next = false)
             }
             DesktopSidebarPlaylistAction.START_MIX -> {
-                val seed = collection.songs.firstOrNull { it.unresolvedSpotifyTrack() == null }
+                val seed = collection.songs.firstOrNull {
+                    DesktopSearchClient.isVideoId(it.videoId) && it.unresolvedSpotifyTrack() == null
+                }
                 if (seed == null) DesktopPlayerHost.showMessage("This playlist has no playable tracks.")
                 else startRadio(seed)
             }
@@ -1837,8 +1840,14 @@ internal fun BitChordDesktopApp(
 
         scope.launch {
             DesktopPlayerHost.showMessage("Loading “${title}”…")
-            val loaded = runCatching {
+            fun cancelForAccountSwitch(): Boolean {
+                if (activeAccount?.accountId == remote.accountId && youtubeSignedIn) return false
+                DesktopPlayerHost.showMessage("The active account changed. The playlist action was cancelled.")
+                return true
+            }
+            try {
                 var listing = DesktopSearchClient.browse(remote.browseId).getOrThrow()
+                if (cancelForAccountSwitch()) return@launch
                 check(listing.type == BrowseType.PLAYLIST) {
                     "The selected item is no longer a YouTube Music playlist."
                 }
@@ -1851,23 +1860,25 @@ internal fun BitChordDesktopApp(
                     val (nextSongs, nextToken) = DesktopSearchClient
                         .moreCollectionSongs(token, listing.songs.firstOrNull()?.artist)
                         .getOrThrow()
+                    if (cancelForAccountSwitch()) return@launch
                     listing = listing.copy(
                         songs = listing.songs + nextSongs,
                         continuation = nextToken,
                     )
                 }
-                listing.copy(title = listing.title.takeIf { it.isNotBlank() } ?: title)
-            }
-            if (activeAccount?.accountId != remote.accountId) {
-                DesktopPlayerHost.showMessage("The active account changed. The playlist action was cancelled.")
-                return@launch
-            }
-            loaded.onSuccess { collection ->
-                runSidebarPlaylistAction(collection, action)
-            }.onFailure { failure ->
-                DesktopPlayerHost.showMessage(
-                    "Could not load “${title}”: ${failure.message ?: "Unknown error"}",
+                if (cancelForAccountSwitch()) return@launch
+                val collection = listing.copy(
+                    title = listing.title.takeIf { it.isNotBlank() } ?: title,
                 )
+                runSidebarPlaylistAction(collection, action)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (!cancelForAccountSwitch()) {
+                    DesktopPlayerHost.showMessage(
+                        "Could not load “${title}”: ${failure.message ?: "Unknown error"}",
+                    )
+                }
             }
         }
     }
@@ -1899,6 +1910,30 @@ internal fun BitChordDesktopApp(
         DesktopTrackLog.log("removed offline playlist record '${record.title}' (audio files retained)")
     }
 
+    fun buildSidebarPlaylistMenuActions(
+        identity: DesktopPlaylistOrganizationIdentity,
+        title: String,
+        localPlaylist: DesktopPlaylist?,
+    ): DesktopCollectionMenuActions {
+        val remote = identity as? DesktopPlaylistOrganizationIdentity.Remote
+        val downloadRecord = remote?.let { remoteIdentity ->
+            playlistDownloadRecords.firstOrNull { it.id == remoteIdentity.browseId }
+        }
+        val canStartMix = remote != null || localPlaylist?.songs?.any { song ->
+            DesktopSearchClient.isVideoId(song.videoId) && song.unresolvedSpotifyTrack() == null
+        } == true
+        return desktopSidebarPlaylistMenuActions(
+            remote = remote != null,
+            canStartMix = canStartMix,
+            playlistProgress = downloadRecord?.let {
+                offlineProgress(it.songs, downloadedSongIds, downloadInProgress)
+            },
+            playlistStale = downloadRecord?.let { it.id in stalePlaylistDownloads } == true,
+            onRemovePlaylistDownload = downloadRecord?.let { record -> { removePlaylistDownload(record) } },
+        ) { action ->
+            handleSidebarPlaylistAction(identity, title, action)
+        }
+    }
     /** Keeps a station queued ahead of whatever is playing. */
 
     /**
@@ -5885,7 +5920,7 @@ internal fun BitChordDesktopApp(
                             dismissDrawer()
                             openShelfItem(it, PLAYLISTS_SHELF)
                         },
-                        onPlaylistAction = ::handleSidebarPlaylistAction,
+                        onBuildPlaylistMenuActions = ::buildSidebarPlaylistMenuActions,
                         onOpenLocalPlaylist = {
                             dismissDrawer()
                             openPlaylist(it)
@@ -8317,7 +8352,7 @@ private fun DesktopSidebar(
     onDestinationSelected: (DesktopDestination) -> Unit,
     onOpenAccountPlaylist: (ShelfItem) -> Unit,
     onOpenLocalPlaylist: (DesktopPlaylist) -> Unit,
-    onPlaylistAction: (DesktopPlaylistOrganizationIdentity, String, DesktopSidebarPlaylistAction) -> Unit,
+    onBuildPlaylistMenuActions: (DesktopPlaylistOrganizationIdentity, String, DesktopPlaylist?) -> DesktopCollectionMenuActions,
     onDropAccountPlaylist: (ShelfItem, DesktopSongDragPayload) -> Unit,
     onDropLocalPlaylist: (DesktopPlaylist, DesktopSongDragPayload) -> Unit,
     onOpenSettings: () -> Unit,
@@ -8888,7 +8923,7 @@ private fun DesktopSidebar(
                                                 currentFolderId = folder.id,
                                                 organization = organization,
                                                 showPlaylistCovers = showPlaylistCovers,
-                                                onPlaylistAction = onPlaylistAction,
+                                                onBuildPlaylistMenuActions = onBuildPlaylistMenuActions,
                                                 onCreateFolder = onCreateFolder,
                                                 onTogglePin = { togglePlaylistPin(identity) },
                                                 onMoveToFolder = { targetFolder -> movePlaylistToFolder(identity, targetFolder) },
@@ -8925,7 +8960,7 @@ private fun DesktopSidebar(
                                                 currentFolderId = DesktopPlaylistOrganizationStore.folderFor(organization, identity),
                                                 organization = organization,
                                                 showPlaylistCovers = showPlaylistCovers,
-                                                onPlaylistAction = onPlaylistAction,
+                                                onBuildPlaylistMenuActions = onBuildPlaylistMenuActions,
                                                 onCreateFolder = onCreateFolder,
                                                 onTogglePin = { DesktopAppUiHost.toggleRemotePin(pin.accountId, pin.browseId) },
                                                 onMoveToFolder = { targetFolder -> movePlaylistToFolder(identity, targetFolder) },
@@ -8960,7 +8995,7 @@ private fun DesktopSidebar(
                                                 currentFolderId = DesktopPlaylistOrganizationStore.folderFor(organization, identity),
                                                 organization = organization,
                                                 showPlaylistCovers = showPlaylistCovers,
-                                                onPlaylistAction = onPlaylistAction,
+                                                onBuildPlaylistMenuActions = onBuildPlaylistMenuActions,
                                                 onCreateFolder = onCreateFolder,
                                                 onTogglePin = { DesktopAppUiHost.toggleLocalPin(pin.localPlaylistId) },
                                                 onMoveToFolder = { targetFolder -> movePlaylistToFolder(identity, targetFolder) },
@@ -9034,7 +9069,7 @@ private fun DesktopSidebar(
                                     currentFolderId = folder.id,
                                     organization = organization,
                                     showPlaylistCovers = showPlaylistCovers,
-                                    onPlaylistAction = onPlaylistAction,
+                                    onBuildPlaylistMenuActions = onBuildPlaylistMenuActions,
                                     onCreateFolder = onCreateFolder,
                                     onTogglePin = { togglePlaylistPin(identity) },
                                     onMoveToFolder = { targetFolder -> movePlaylistToFolder(identity, targetFolder) },
@@ -9080,7 +9115,7 @@ private fun DesktopSidebar(
                             currentFolderId = null,
                             organization = organization,
                             showPlaylistCovers = showPlaylistCovers,
-                            onPlaylistAction = onPlaylistAction,
+                            onBuildPlaylistMenuActions = onBuildPlaylistMenuActions,
                             onCreateFolder = onCreateFolder,
                             onTogglePin = { togglePlaylistPin(identity) },
                             onMoveToFolder = { targetFolder -> movePlaylistToFolder(identity, targetFolder) },
@@ -9212,7 +9247,7 @@ private fun DesktopSidebarPlaylistRow(
     onTogglePin: () -> Unit,
     onMoveToFolder: (String?) -> Unit,
     onClick: () -> Unit,
-    onPlaylistAction: (DesktopPlaylistOrganizationIdentity, String, DesktopSidebarPlaylistAction) -> Unit,
+    onBuildPlaylistMenuActions: (DesktopPlaylistOrganizationIdentity, String, DesktopPlaylist?) -> DesktopCollectionMenuActions,
     onDropSongToAccount: (ShelfItem, DesktopSongDragPayload) -> Unit,
     onDropSongToLocal: (DesktopPlaylist, DesktopSongDragPayload) -> Unit,
     onDropOrganization: (DesktopPlaylistOrganizationDragItem) -> Unit,
@@ -9255,9 +9290,7 @@ private fun DesktopSidebarPlaylistRow(
         isPinned = pinned,
         folders = organization.folders,
         currentFolderId = currentFolderId,
-        collectionActions = desktopSidebarPlaylistMenuActions(remote = identity is DesktopPlaylistOrganizationIdentity.Remote) { action ->
-            onPlaylistAction(identity, title, action)
-        },
+        collectionActions = onBuildPlaylistMenuActions(identity, title, localPlaylist),
         onDismiss = { menuOpen = false },
         onOpenPlaylist = onClick,
         onTogglePin = onTogglePin,

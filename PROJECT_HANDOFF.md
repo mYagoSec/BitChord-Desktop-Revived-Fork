@@ -3665,3 +3665,32 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ### Branch / PR guard
 - PR #11 remains open, draft and unmerged; base `custom`, head `test/integrated-windows-build`.
 - Do not merge, retarget or modify `custom`; do not push to upstream.
+
+## 78. Sidebar menu state parity and Windows native-tool discovery — #350 failed; fix queued for #351 (2026-12-21)
+
+### #350 result and diagnosis
+- Windows Portable ZIP [#350](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50825647994) ran twice for application/test commit `11303819a3ff428a36800848d9187910d378bf18`; both attempts failed before packaging, and no artifact was produced.
+- Attempt 1 completed 1,199 tests with one failure: `DesktopRangeStreamTest.prefetch starts the next audio range before the current window is consumed` (`DesktopRangeStreamTest.kt:551`). The analyser native build ran in this attempt. Keep this separate RangeStream timing failure under observation; it is not a sidebar regression and must not be hidden by loosening the assertion without evidence.
+- Attempt 2 completed 1,199 tests with five failures across `DesktopAutomixTest`, `DesktopLoopRendererTest` (region decode, native renderer and vocal model), and `DesktopNativePcmTest`. Root cause in the log: `buildAnalysisNative` reported `no usable cmake` and was skipped, so `bitchord_analysis.dll` was absent. These tests require the native runtime; do not make them optional or weaken their assertions.
+- The Windows build workflow now locates and validates the CMake executable in PowerShell, passes its absolute path to Gradle with `-Pbitchord.cmakePath`, and sets `-Pbitchord.requireNativeAnalysis=true`. Gradle uses that explicit executable for analysis/window/SMTC native tasks and fails fast with a useful prerequisite message instead of silently skipping Automix in CI.
+
+### Sidebar action/state follow-up included with the native-tool fix
+- Remote sidebar pagination now rethrows coroutine cancellation and verifies the active YouTube account after the initial browse, after each continuation fetch and immediately before dispatch. An account switch stops paging without performing the selected action.
+- Sidebar Start mix is available for an on-device playlist only when it contains a YouTube-backed, non-unresolved track. The handler applies the same seed filter before calling `startRadio`.
+- Sidebar rows now build their menu actions from their exact identity and row data. Remote rows reuse the matching `DesktopPlaylistDownload` record to show progress, stale/update state and Remove download; local rows cannot expose remote download/share/removal actions.
+- Shared collection-menu download state now distinguishes a partial, idle playlist (`Download remaining · done of total`) from a fully downloaded one; the existing page menu uses the same corrected label.
+- Tests cover local Start mix eligibility, remote download state/removal, and the fact that local menus cannot remove a remote playlist-download record.
+
+### Exact-head Windows validation
+- This combined change is committed to `test/integrated-windows-build`; the resulting Windows Portable ZIP workflow #351 must run its full test/build/native verification/ZIP/updater/upload stages before this increment is considered validated.
+- No ZIP from #350 exists. The previous #349 artifact remains historical traceability only, not a build containing these fixes.
+
+### Next
+1. Check #351 logs and ensure `buildAnalysisNative` actually runs and `windows-automix-check.ps1` validates the packaged DLL/runtime/model layout.
+2. If #351 reaches tests and only the `DesktopRangeStreamTest` prefetch timing case fails, inspect timing/dispatch evidence separately; do not modify its timeout or make it flaky just to obtain green CI.
+3. If the portable ZIP pipeline passes, record artifact ID/hash and then continue the exact visible automatic-playlist label audit without changing AutoPlay/radio/Liked Music semantics.
+4. After the UI backlog, return to manual large-forward-seek acceptance and the deferred brief playback-stall investigation.
+
+### Branch / PR guard
+- PR #11 stays open, draft and unmerged; base `custom`, head `test/integrated-windows-build`.
+- Do not modify `custom`, merge without approval, or push to upstream.

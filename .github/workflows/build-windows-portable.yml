@@ -65,16 +65,28 @@ jobs:
           if ($version -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$') { throw 'Invalid build label' }
           "version=$version" >> $env:GITHUB_OUTPUT
 
+      - name: Locate CMake for Gradle native tasks
+        id: native-tools
+        shell: pwsh
+        run: |
+          $cmake = Get-Command cmake -CommandType Application -ErrorAction Stop | Select-Object -First 1
+          $cmakePath = $cmake.Source
+          if (-not $cmakePath -or -not (Test-Path -LiteralPath $cmakePath -PathType Leaf)) {
+            throw "CMake executable was not found on the Windows runner"
+          }
+          & $cmakePath --version
+          if ($LASTEXITCODE -ne 0) { throw "CMake executable is not usable: $cmakePath" }
+          "cmakePath=$cmakePath" >> $env:GITHUB_OUTPUT
       - name: Windows desktop tests
         shell: pwsh
         env:
           BUILD_VERSION: ${{ steps.meta.outputs.version }}
-        run: .\gradlew.bat :shared:jvmTest :desktopRuntime:test :desktopUi:jvmTest :desktopApp:test "-Pbitchord.version=$env:BUILD_VERSION"
+        run: .\gradlew.bat :shared:jvmTest :desktopRuntime:test :desktopUi:jvmTest :desktopApp:test "-Pbitchord.version=$env:BUILD_VERSION" "-Pbitchord.cmakePath=${{ steps.native-tools.outputs.cmakePath }}" -Pbitchord.requireNativeAnalysis=true
 
       - name: Build portable application only
         shell: pwsh
         run: |
-          .\gradlew.bat :desktopApp:createDistributable "-Pbitchord.version=${{ steps.meta.outputs.version }}" --build-cache
+          .\gradlew.bat :desktopApp:createDistributable "-Pbitchord.version=${{ steps.meta.outputs.version }}" "-Pbitchord.cmakePath=${{ steps.native-tools.outputs.cmakePath }}" -Pbitchord.requireNativeAnalysis=true --build-cache
 
       - name: Verify Automix native runtime and on-demand model packaging
         shell: pwsh
