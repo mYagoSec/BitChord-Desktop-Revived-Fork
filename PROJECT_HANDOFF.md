@@ -3607,9 +3607,10 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - `DesktopAccentModeTest.kt` adds focused size assertions for 32/36/50dp circle buttons and compact/regular/icon-only Play pills. The code change is limited to these three files.
 
 ### Windows validation
-- Windows Portable ZIP [#349](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50816746495), run ID `50816746495`, is running for the exact source/test SHA `56b7d69d076d692c402d3b2a2463e6f3eb9cc4c6`.
-- Last observed state: workflow/job `in_progress`; checkout, JDK 21, Gradle cache, local.properties and version validation steps succeeded. The Windows desktop test step had started/not yet reported a conclusion; portable build, Automix validation, packaging, in-place updater check and upload had not yet reported results.
-- No artifact had been uploaded at the last check. Do not treat the run as passed until every workflow stage is complete. Do not send any interim artifact; Actions artifacts are wrappers, not the directly extractable user ZIP.
+- Windows Portable ZIP [#349](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50816746495), run ID `50816746495`, completed successfully for the exact source/test SHA `56b7d69d076d692c402d3b2a2463e6f3eb9cc4c6`.
+- All 12 workflow stages passed: Windows desktop tests, portable application build, Automix native runtime/on-demand model verification, ZIP packaging, real portable in-place updater helper check and artifact upload.
+- Artifact `BitChord-Custom-Portable-dev-test`: ID `17445258640`, wrapper size 280,226,020 bytes, digest `sha256:c95c788d31b9610cee8cc0b79a10eafeaeca50b841a5ff6f1af821e519aa5b58`, expires `2026-12-28T14:11:44Z`. This is the Actions wrapper, not the directly extractable user-facing portable ZIP; retain for traceability only.
+- The successful run validates the action-glyph sizing helpers/tests at commit `56b7d69`. No manual Windows UI acceptance has been reported yet.
 - The preceding crop-editor import correction remains validated by Windows Portable ZIP #348: all 12 workflow stages passed for `14f866215c0720d27791e13ac79efdf0c10f1f60`. Artifact wrapper ID `17438558631`, size 280,225,392 bytes, digest `sha256:ea41e389964b8d6c674ef012a701f92111049246174d99b7b3d259bc9086f310`; retained only for traceability.
 
 ### Sidebar context-menu audit for the next increment
