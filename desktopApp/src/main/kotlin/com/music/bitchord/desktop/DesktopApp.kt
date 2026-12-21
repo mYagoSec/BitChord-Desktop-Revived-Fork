@@ -12127,7 +12127,7 @@ private fun DesktopCollectionPage(
     var collectionAmbienceEndPx by remember(collection.browseId) { mutableStateOf(0f) }
     // End the wash a little before the release header boundary so it does not wash the track list.
     val collectionAmbienceFallbackHeightPx = with(ambienceDensity) { 280.dp.toPx() }
-    val collectionAmbienceBottomInsetPx = with(ambienceDensity) { 14.dp.toPx() }
+    val collectionAmbienceBottomInsetPx = with(ambienceDensity) { 18.dp.toPx() }
     val collectionAmbienceHeightPx = collectionAmbienceEndPx.takeIf { it > 0f }
         ?: (collectionAmbienceFallbackHeightPx - collectionAmbienceBottomInsetPx).coerceAtLeast(1f)
     val collectionHeaderFadeColor = MaterialTheme.colorScheme.background
@@ -12219,12 +12219,7 @@ private fun DesktopCollectionPage(
                             // into the first tracks.
                             drawRect(
                                 Brush.verticalGradient(
-                                    colorStops = arrayOf(
-                                        0f to Color.Transparent,
-                                        0.76f to Color.Transparent,
-                                        0.91f to collectionHeaderFadeColor.copy(alpha = 0.62f),
-                                        1f to collectionHeaderFadeColor,
-                                    ),
+                                    colorStops = collectionAmbienceFadeStops(collectionHeaderFadeColor),
                                     startY = 0f,
                                     endY = size.height,
                                 ),

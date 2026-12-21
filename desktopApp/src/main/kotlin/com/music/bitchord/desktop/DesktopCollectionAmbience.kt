@@ -53,6 +53,18 @@ internal fun collectionReleaseAmbienceColor(
     } ?: fallback
 }
 
+/**
+ * A longer, gentler fade that blends the artwork wash into the page surface near the
+ * lower edge of the release header, without extending the wash into the track list.
+ */
+internal fun collectionAmbienceFadeStops(background: Color): Array<Pair<Float, Color>> = arrayOf(
+    0f to Color.Transparent,
+    0.68f to Color.Transparent,
+    0.86f to background.copy(alpha = 0.40f),
+    0.95f to background.copy(alpha = 0.78f),
+    1f to background,
+)
+
 internal fun collectionAmbienceContrastRatio(foreground: Color, background: Color): Float {
     val first = foreground.luminance()
     val second = background.luminance()

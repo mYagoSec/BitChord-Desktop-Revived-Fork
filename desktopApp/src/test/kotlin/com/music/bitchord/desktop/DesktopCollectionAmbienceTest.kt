@@ -85,14 +85,27 @@ class DesktopCollectionAmbienceTest {
     }
 
     @Test
+    fun releaseAmbienceUsesLongSoftFadeIntoThePageSurface() {
+        val background = Color(0xFF101014)
+        val stops = collectionAmbienceFadeStops(background)
+
+        assertEquals(listOf(0f, 0.68f, 0.86f, 0.95f, 1f), stops.map { it.first })
+        assertEquals(0f, stops[0].second.alpha, 0.001f)
+        assertEquals(0f, stops[1].second.alpha, 0.001f)
+        assertEquals(0.40f, stops[2].second.alpha, 0.001f)
+        assertEquals(0.78f, stops[3].second.alpha, 0.001f)
+        assertEquals(background, stops[4].second)
+    }
+
+    @Test
     fun releaseAmbienceEndsSlightlyBeforeHeaderBoundaryAndFollowsScrolling() {
         assertEquals(
-            516f,
+            512f,
             collectionAmbienceExtentPx(
                 headerBottomInPagePx = 430f,
                 scrollOffsetPx = 100,
                 fallbackHeightPx = 280f,
-                bottomInsetPx = 14f,
+                bottomInsetPx = 18f,
             ),
             0.001f,
         )
@@ -101,22 +114,22 @@ class DesktopCollectionAmbienceTest {
     @Test
     fun releaseAmbienceUsesCompactSafeFallbackBeforeLayoutMeasurement() {
         assertEquals(
-            266f,
+            262f,
             collectionAmbienceExtentPx(
                 headerBottomInPagePx = null,
                 scrollOffsetPx = 0,
                 fallbackHeightPx = 280f,
-                bottomInsetPx = 14f,
+                bottomInsetPx = 18f,
             ),
             0.001f,
         )
         assertEquals(
-            266f,
+            262f,
             collectionAmbienceExtentPx(
                 headerBottomInPagePx = Float.NaN,
                 scrollOffsetPx = 0,
                 fallbackHeightPx = 280f,
-                bottomInsetPx = 14f,
+                bottomInsetPx = 18f,
             ),
             0.001f,
         )
