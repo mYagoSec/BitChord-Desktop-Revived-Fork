@@ -145,6 +145,8 @@ class DesktopPlaybackEngine internal constructor(
     private var nextResolveJob: Job? = null
     private var recoveryJob: Job? = null
     private var proactiveRecoveryJob: Job? = null
+    @Volatile private var seekJob: Job? = null
+    private val seekGeneration = AtomicLong()
     private var modelRetryJob: Job? = null
 
     @Volatile private var playbackSpeed = 1f
@@ -273,7 +275,19 @@ class DesktopPlaybackEngine internal constructor(
         class Upcoming(val track: Track, val generation: Long) : Command
         /** A better copy of the incoming track, found after it was opened; see [upgradeIncoming]. */
         class ReplaceUpcoming(val track: Track) : Command
-        class SeekTo(val millis: Long) : Command
+        class SeekTo(val millis: Long, val generation: Long) : Command
+        class SeekReady(
+            val original: Track,
+            val replacement: Track,
+            val millis: Long,
+            val generation: Long,
+        ) : Command
+        class SeekFailed(
+            val original: Track,
+            val millis: Long,
+            val generation: Long,
+            val reason: String,
+        ) : Command
         data object ClearUpcoming : Command
         data object TransitionSettingsChanged : Command
         data object Reconfigure : Command
@@ -436,6 +450,9 @@ class DesktopPlaybackEngine internal constructor(
         trace?.mark("engine")
         requestedPlay = playWhenReady
         val requestGeneration = loadGeneration.incrementAndGet()
+        seekGeneration.incrementAndGet()
+        seekJob?.cancel()
+        seekJob = null
         nextGeneration.incrementAndGet()
         nextSong = null
         nextLocalStream = null
@@ -577,7 +594,7 @@ class DesktopPlaybackEngine internal constructor(
                     Result.failure(openFailure)
                 } else {
                     currentCoroutineContext().ensureActive()
-                    if (startAtMs > 0 && !decoder.seek(startAtMs * 1_000)) {
+                    if (startAtMs > 0 && !runInterruptible { decoder.seek(startAtMs * 1_000) }) {
                         error("could not seek reopened stream to ${startAtMs}ms")
                     }
                     currentCoroutineContext().ensureActive()
@@ -822,16 +839,18 @@ class DesktopPlaybackEngine internal constructor(
     fun pause() {
         requestedPlay = false
         paused = true
+        seekGeneration.incrementAndGet()
+        seekJob?.cancel()
+        seekJob = null
         _state.update { it.copy(isPlaying = false) }
     }
 
     fun seekTo(positionMs: Long) {
-        // TEMP seek diagnostics: who asked, so a seek undone by a second one shows up.
-        DesktopTrackLog.log(
-            "seek requested: ${positionMs}ms (at ${_state.value.positionMs}ms) from " +
-                Throwable().stackTrace.drop(1).take(6).joinToString(" < ") { "${it.fileName}:${it.lineNumber}" },
-        )
-        commands += Command.SeekTo(positionMs.coerceAtLeast(0))
+        val generation = seekGeneration.incrementAndGet()
+        // A newer request cancels an older target deck immediately, before the audio pump
+        // drains the newer command. Only the latest seek generation may be installed.
+        seekJob?.cancel()
+        commands += Command.SeekTo(positionMs.coerceAtLeast(0), generation)
     }
 
     fun setPlaybackSpeed(speed: Float) {
@@ -1090,6 +1109,9 @@ class DesktopPlaybackEngine internal constructor(
         waveformJob?.cancel()
         DesktopPlayerHost.mixViewOpen = {}
         analyzer.release()
+        seekGeneration.incrementAndGet()
+        seekJob?.cancel()
+        seekJob = null
         resolveJob?.cancel()
         nextResolveJob?.cancel()
         upgradeJob?.cancel()
@@ -2156,6 +2178,7 @@ class DesktopPlaybackEngine internal constructor(
             val wasLoop = loopRuntime != null
             val hadSwitched = displaySwitched
             if (command is Command.Select && command.generation != loadGeneration.get()) continue
+            if (command is Command.SeekTo && command.generation != seekGeneration.get()) continue
             if (command is Command.Start && command.generation != loadGeneration.get()) {
                 command.track.close(); continue
             }
@@ -2303,8 +2326,26 @@ class DesktopPlaybackEngine internal constructor(
                     }
                 }
                 is Command.SeekTo -> {
-                    performSeek(command.millis)
-                    if (wasLoop && !hadSwitched) endBlend()
+                    if (wasLoop) {
+                        performSeek(command.millis)
+                        if (!hadSwitched) endBlend()
+                    } else {
+                        prepareLargeSeek(command.millis, command.generation)
+                    }
+                }
+                is Command.SeekReady -> installPreparedSeek(command)
+                is Command.SeekFailed -> {
+                    if (command.generation == seekGeneration.get() && current === command.original) {
+                        seekJob = null
+                        DesktopTrackLog.log(
+                            "staged seek to " + command.millis + "ms failed; current decoder remains active: " + command.reason,
+                        )
+                        _state.update { state ->
+                            if (state.song?.videoId == command.original.song.videoId) {
+                                state.copy(error = "Seek failed: " + command.reason.take(120))
+                            } else state
+                        }
+                    }
                 }
                 Command.TransitionSettingsChanged -> {
                     visual.cancelArmed()
@@ -2476,6 +2517,101 @@ class DesktopPlaybackEngine internal constructor(
         requestAnalysis(track)
         next?.let(::requestAnalysis)
         held?.let { analyzer.request(it, nextLocalStream, it.durationText.durationSeconds()) }
+    }
+
+    /**
+     * Prepare a second decoder for a large forward seek. The current deck and output remain live
+     * until the requested position has produced real PCM.
+     */
+    private fun prepareLargeSeek(millis: Long, generation: Long) {
+        if (generation != seekGeneration.get()) return
+        val original = current ?: return
+        val currentPositionMs = _state.value.positionMs.coerceAtLeast(0L)
+        val shouldStage = original.stream.windowedReads &&
+            millis > currentPositionMs &&
+            millis - currentPositionMs >= SEEK_STAGING_THRESHOLD_MS &&
+            fadeRemaining <= 0 && loopRuntime == null && !displaySwitched
+        if (!shouldStage) {
+            seekJob?.cancel()
+            seekJob = null
+            performSeek(millis)
+            return
+        }
+
+        seekJob?.cancel()
+        DesktopTrackLog.log("large seek preparing target=" + millis + "ms while current audio remains active")
+        seekJob = scope.launch {
+            var candidate: Track? = null
+            try {
+                val opened = openTrack(
+                    song = original.song,
+                    stream = original.stream,
+                    startAtMs = millis,
+                    recoveryAttempt = original.recoveryAttempt,
+                ).getOrElse { throw it }
+                candidate = opened
+                val channels = opened.decoder.outputFormat.channels.coerceAtLeast(1)
+                val remainingSeconds = opened.decoder.durationUs?.let { durationUs ->
+                    ((durationUs - millis * 1_000L).coerceAtLeast(0L) / 1_000_000.0)
+                }
+                val primeSeconds = remainingSeconds?.coerceAtMost(SEEK_PRIME_SECONDS.toDouble())
+                    ?.coerceAtLeast(0.1) ?: SEEK_PRIME_SECONDS.toDouble()
+                val minSamples = (opened.decoder.outputFormat.sampleRate * channels * primeSeconds).toInt()
+                    .coerceAtLeast(1_024)
+                val ready = runInterruptible {
+                    opened.decoder.awaitBuffered(minSamples, SEEK_PRIME_TIMEOUT_MS)
+                }
+                currentCoroutineContext().ensureActive()
+                if (!ready) error("target decoder did not buffer enough audio")
+                if (generation != seekGeneration.get()) return@launch
+                commands += Command.SeekReady(original, opened, millis, generation)
+                candidate = null
+                java.util.concurrent.locks.LockSupport.unpark(thread)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                if (generation == seekGeneration.get() && running.get()) {
+                    commands += Command.SeekFailed(
+                        original,
+                        millis,
+                        generation,
+                        failure.message?.takeIf { it.isNotBlank() } ?: failure.javaClass.simpleName,
+                    )
+                    java.util.concurrent.locks.LockSupport.unpark(thread)
+                }
+            } finally {
+                candidate?.close()
+            }
+        }
+    }
+
+    /** Commit a staged target only if the old deck still owns the current song and seek generation. */
+    private fun installPreparedSeek(command: Command.SeekReady) {
+        if (
+            command.generation != seekGeneration.get() ||
+            current !== command.original ||
+            fadeRemaining > 0 ||
+            loopRuntime != null ||
+            displaySwitched
+        ) {
+            command.replacement.close()
+            return
+        }
+        seekJob = null
+        recoveryJob?.cancel()
+        recoveryJob = null
+        proactiveRecoveryJob?.cancel()
+        proactiveRecoveryJob = null
+        replaceCurrent(command.replacement, playWhenReady = !paused)
+        if (current === command.replacement) {
+            DesktopTrackLog.log("large seek committed at " + command.millis + "ms after target PCM was prepared")
+            _state.update { state ->
+                if (state.song?.videoId == command.replacement.song.videoId) state.copy(error = null, awaitingAudio = true)
+                else state
+            }
+        } else {
+            command.replacement.close()
+        }
     }
 
     private fun performSeek(millis: Long) {
@@ -3104,6 +3240,7 @@ class DesktopPlaybackEngine internal constructor(
                 }
                 is Command.ReplaceUpcoming -> command.track.close()
                 is Command.RecoverCurrent -> { command.replacement.close(); command.pendingSubstitute?.cancel() }
+                is Command.SeekReady -> command.replacement.close()
                 is Command.ProactiveRecoveryReady -> {
                     command.replacement.close()
                     command.pendingSubstitute?.cancel()
@@ -3202,13 +3339,16 @@ class DesktopPlaybackEngine internal constructor(
         private const val DECODE_POLL_SLEEP_MS = 10L
 
         /**
-         * Longer than both FFmpeg's 15s rw_timeout and the custom range reader's 20s request
-         * timeout: only a worker that outlived its own transport timeout is force-reopened.
+         * Longer than the custom range reader's two bounded 6s attempts: only a worker that
+         * outlives its transport budget is force-reopened.
          */
         private const val BUFFERING_NOTICE_MS = 600L
         private const val DECODE_STALL_RECOVERY_MS = 13_000L
         private const val RECOVERY_SOURCE_TIMEOUT_MS = 15_000L
         private const val MAX_DECODE_RECOVERY_ATTEMPTS = 2
+        private const val SEEK_STAGING_THRESHOLD_MS = 3_000L
+        private const val SEEK_PRIME_SECONDS = 2
+        private const val SEEK_PRIME_TIMEOUT_MS = 20_000L
 
         /** How many times a lossy substitute is asked to be beaten before the question is closed. */
         private const val LOSSLESS_FOLLOW_UPS = 2

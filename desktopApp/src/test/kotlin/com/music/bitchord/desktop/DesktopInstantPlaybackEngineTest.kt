@@ -218,6 +218,109 @@ class DesktopInstantPlaybackEngineTest {
         assertNull(engine.state.value.error)
     }
 
+    @Test
+    fun largeForwardSeekKeepsTheCurrentAudioPlayingUntilTargetPcmIsReady() {
+        val local = tone(seconds = 45)
+        val media = File(local.url).readBytes()
+        val windowBytes = DesktopRangeStream.DEFAULT_WINDOW.toLong()
+        val targetMs = 15_000L
+        val targetByteOffset = 44L + targetMs * 44_100L * 4L / 1_000L
+        val targetStart = targetByteOffset - (targetByteOffset % windowBytes)
+        val targetRequested = CountDownLatch(1)
+        val releaseTarget = CountDownLatch(1)
+        val targetRequests = AtomicInteger()
+        val executor = java.util.concurrent.Executors.newCachedThreadPool()
+        val server = com.sun.net.httpserver.HttpServer.create(
+            java.net.InetSocketAddress("127.0.0.1", 0), 0,
+        ).apply { this.executor = executor }
+        server.createContext("/audio") { exchange ->
+            try {
+                val range = exchange.requestHeaders.getFirst("Range").orEmpty()
+                val match = Regex("""bytes=(\d+)-(\d+)""").find(range)
+                if (match == null) {
+                    exchange.sendResponseHeaders(403, -1)
+                    exchange.close()
+                    return@createContext
+                }
+                val from = match.groupValues[1].toLong()
+                val requestedEnd = match.groupValues[2].toLong()
+                if (from == targetStart) {
+                    targetRequests.incrementAndGet()
+                    targetRequested.countDown()
+                    if (!releaseTarget.await(5, TimeUnit.SECONDS)) {
+                        exchange.sendResponseHeaders(503, -1)
+                        exchange.close()
+                        return@createContext
+                    }
+                }
+                if (from >= media.size) {
+                    exchange.responseHeaders.set("Content-Range", "bytes */" + media.size)
+                    exchange.sendResponseHeaders(416, -1)
+                    exchange.close()
+                    return@createContext
+                }
+                val end = minOf(requestedEnd, media.lastIndex.toLong())
+                val slice = media.copyOfRange(from.toInt(), end.toInt() + 1)
+                exchange.responseHeaders.set("Accept-Ranges", "bytes")
+                exchange.responseHeaders.set("Content-Type", "audio/wav")
+                exchange.responseHeaders.set("Content-Range", "bytes " + from + "-" + end + "/" + media.size)
+                exchange.sendResponseHeaders(206, slice.size.toLong())
+                exchange.responseBody.use { it.write(slice) }
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            } finally {
+                exchange.close()
+            }
+        }
+        server.start()
+        val url = "http://127.0.0.1:" + server.address.port + "/audio"
+        val output = Output(acceleration = 2)
+        val player = engine(output) {
+            DesktopStream(url, sourceId = "youtube", windowedReads = true)
+        }
+        try {
+            player.load(song("large-seek"))
+            waitFor("initial audio") {
+                output.writes > 0 &&
+                    player.state.value.song?.videoId == "large-seek" &&
+                    !player.state.value.awaitingAudio
+            }
+            val writesBeforeSeek = output.writes
+            val writeIndexBeforeSeek = output.writeStartedAtNanos.size
+            player.seekTo(targetMs)
+            assertTrue(targetRequested.await(6, TimeUnit.SECONDS), "the target byte range was not requested")
+
+            val writesAtTargetRequest = output.writes
+            Thread.sleep(900)
+            assertTrue(
+                output.writes > writesAtTargetRequest + 5,
+                "the current deck must keep submitting PCM while the target range is delayed",
+            )
+            assertTrue(player.state.value.isPlaying, "preparing a target must not pause the current deck")
+            assertFalse(player.state.value.awaitingAudio, "the active deck should not be reported as starved during seek preparation")
+            assertTrue(output.writes > writesBeforeSeek)
+
+            releaseTarget.countDown()
+            waitFor("prepared target deck installed") {
+                player.state.value.song?.videoId == "large-seek" &&
+                    player.state.value.seeks > 0 &&
+                    player.state.value.positionMs >= targetMs &&
+                    !player.state.value.awaitingAudio
+            }
+            assertEquals(1, targetRequests.get(), "the staged seek should request the target window once")
+            assertNull(player.state.value.error)
+            val laterWrites = output.writeStartedAtNanos.drop(writeIndexBeforeSeek.coerceAtMost(output.writeStartedAtNanos.size))
+            val maxGapMs = laterWrites.zipWithNext().maxOfOrNull { (before, after) ->
+                (after - before).coerceAtLeast(0L) / 1_000_000L
+            } ?: 0L
+            assertTrue(maxGapMs < 750L, "PCM submission gap during staged seek was " + maxGapMs + "ms")
+        } finally {
+            releaseTarget.countDown()
+            server.stop(0)
+            executor.shutdownNow()
+        }
+    }
+
     @Test fun `crossfade retains the incoming deck and advances queue once`() {
         val stream = tone(seconds = 3); val output = Output(); val handoffs = CopyOnWriteArrayList<String>()
         val engine = engine(output, handoff = { handoffs += it.videoId }) { stream }
