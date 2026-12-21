@@ -8192,6 +8192,7 @@ private fun DesktopSidebar(
         mutableStateOf(DesktopPlaylistSidebarFilter.ALL)
     }
     var playlistFilterMenuOpen by remember(accountIdentity) { mutableStateOf(false) }
+    var playlistSortMenuOpen by remember(accountIdentity) { mutableStateOf(false) }
     var ownedPlaylistIds by remember(accountIdentity) { mutableStateOf<Set<String>>(emptySet()) }
     var savedPlaylistIds by remember(accountIdentity) { mutableStateOf<Set<String>>(emptySet()) }
     var ownershipUnknownCount by remember(accountIdentity) { mutableStateOf(0) }
@@ -8346,6 +8347,7 @@ private fun DesktopSidebar(
                     DesktopAppUiHost.moveActivePinBefore(movingPin, playlistPin(target))
                 } else {
                     if (movingPin in activePins) togglePlaylistPin(moving)
+                    DesktopPlaylistOrganizationState.setUnfiledSortMode(DesktopPlaylistSidebarSortMode.MANUAL)
                     DesktopPlaylistOrganizationState.movePlaylist(moving, null, target)
                 }
             }
@@ -8551,6 +8553,45 @@ private fun DesktopSidebar(
                         )
                     }
                     Box {
+                        IconButton(
+                            onClick = { playlistSortMenuOpen = true },
+                            modifier = Modifier.size(26.dp),
+                        ) {
+                            Icon(
+                                DesktopIcons.Actions.Sort,
+                                "Sort playlists",
+                                tint = DesktopSecondary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = playlistSortMenuOpen,
+                            onDismissRequest = { playlistSortMenuOpen = false },
+                        ) {
+                            DesktopPlaylistSidebarSortMode.entries.forEach { option ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                option.label,
+                                                fontWeight = if (organization.unfiledSortMode == option) FontWeight.SemiBold else FontWeight.Medium,
+                                            )
+                                            Text(
+                                                option.description,
+                                                color = DesktopSecondary,
+                                                style = MaterialTheme.typography.labelSmall,
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        DesktopPlaylistOrganizationState.setUnfiledSortMode(option)
+                                        playlistSortMenuOpen = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    Box {
                         Surface(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(9.dp))
@@ -8680,7 +8721,9 @@ private fun DesktopSidebar(
                                             folder = folder,
                                             selected = openedPlaylistFolderId == folder.id,
                                             pinned = true,
-                                            onClick = { onOpenPlaylistFolder(folder.id) },
+                                            onClick = {
+                                                DesktopPlaylistOrganizationState.setFolderCollapsed(folder.id, !folder.collapsed)
+                                            },
                                             onEdit = { onEditFolder(folder) },
                                             onDelete = { onDeleteFolder(folder) },
                                             onTogglePin = { DesktopAppUiHost.toggleFolderPin(folder.id) },
@@ -8821,7 +8864,9 @@ private fun DesktopSidebar(
                                 folder = folder,
                                 selected = openedPlaylistFolderId == folder.id,
                                 pinned = false,
-                                onClick = { onOpenPlaylistFolder(folder.id) },
+                                onClick = {
+                                    DesktopPlaylistOrganizationState.setFolderCollapsed(folder.id, !folder.collapsed)
+                                },
                                 onEdit = { onEditFolder(folder) },
                                 onDelete = { onDeleteFolder(folder) },
                                 onTogglePin = { DesktopAppUiHost.toggleFolderPin(folder.id) },
@@ -9094,6 +9139,7 @@ private fun DesktopSidebarFolderRow(
         onContextMenu = { menuOpen = true },
         dragItem = DesktopPlaylistOrganizationDragItem.Folder(folder.id),
         pinned = pinned,
+        trailingIcon = if (folder.collapsed) DesktopIcons.Navigation.ChevronRight else DesktopIcons.Navigation.ExpandMore,
         onClick = onClick,
     )
     DesktopPlaylistFolderContextMenu(
@@ -9124,6 +9170,7 @@ private fun DesktopSidebarItem(
     onContextMenu: (() -> Unit)? = null,
     dragItem: DesktopPlaylistOrganizationDragItem? = null,
     pinned: Boolean = false,
+    trailingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     onClick: () -> Unit,
 ) {
     val navShape = RoundedCornerShape(8.dp)
@@ -9247,6 +9294,14 @@ private fun DesktopSidebarItem(
                     modifier = Modifier.size(14.dp),
                 )
             }
+        }
+        trailingIcon?.let { icon ->
+            Icon(
+                icon,
+                contentDescription = if (icon == DesktopIcons.Navigation.ExpandMore) "Collapse folder" else "Expand folder",
+                tint = DesktopSecondary,
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 }
