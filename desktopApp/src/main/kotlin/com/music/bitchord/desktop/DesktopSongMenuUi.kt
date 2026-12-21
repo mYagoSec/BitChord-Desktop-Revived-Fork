@@ -855,7 +855,7 @@ private fun DesktopMenuHeader(title: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun DesktopMenuDivider() {
+internal fun DesktopMenuDivider() {
     HorizontalDivider(
         Modifier.padding(horizontal = 14.dp, vertical = 3.dp),
         thickness = 0.5.dp,
@@ -900,7 +900,7 @@ private fun DesktopMenuQuickAction(
 
 /** One menu row. */
 @Composable
-private fun DesktopMenuRow(
+internal fun DesktopMenuRow(
     icon: ImageVector,
     label: String,
     tint: Color? = null,
