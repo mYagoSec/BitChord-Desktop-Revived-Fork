@@ -6089,6 +6089,7 @@ internal fun BitChordDesktopApp(
                                 queue = liveQueue.songs,
                                 queueIndex = liveQueue.index,
                                 autoplayEnabled = DesktopAutoplay.enabled(partyState, autoplay),
+                                showAutoplayHeading = false,
                                 onJumpTo = ::playQueueIndex,
                                 onRemove = ::removeFromQueue,
                                 onMove = ::moveInQueue,
@@ -6190,6 +6191,7 @@ internal fun BitChordDesktopApp(
                             },
                             shuffleEnabled = shuffle,
                             autoplayEnabled = DesktopAutoplay.enabled(partyState, autoplay),
+                            showAutoplayHeading = false,
                             signedIn = youtubeSignedIn,
                             accountName = activeAccount?.name?.takeIf(String::isNotBlank),
                             likeStatus = when (current.videoId) {

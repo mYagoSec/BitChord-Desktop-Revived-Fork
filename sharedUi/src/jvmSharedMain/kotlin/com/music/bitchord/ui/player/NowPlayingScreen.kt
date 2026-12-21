@@ -760,6 +760,8 @@ fun NowPlayingScreen(
     continuousLegacyBackdropMotionEnabled: Boolean = false,
     /** False while the expanded player is hidden, the window is unfocused, or a modal covers it. */
     legacyBackdropMotionVisible: Boolean = true,
+    /** Desktop opts out of the AutoPlay queue label without changing queue behavior. */
+    showAutoplayHeading: Boolean = true,
 ) {
     val density = LocalDensity.current
     val haptics = rememberHaptics()
@@ -1970,7 +1972,8 @@ fun NowPlayingScreen(
                         DesktopVideoQueue(queue, queueIndex, autoplayEnabled, controlsLocked,
                             onJumpTo, onRemoveFromQueue, onMoveInQueue, onClearQueue,
                             onDragActiveChange = onQueueDragActiveChange,
-                            modifier = Modifier.fillMaxSize())
+                            modifier = Modifier.fillMaxSize(),
+                            showAutoplayHeading = showAutoplayHeading)
                     },
                     panelActions = playerActions,
                 )
@@ -2281,6 +2284,7 @@ fun NowPlayingScreen(
                         onClear = onClearQueue,
                         onDragActiveChange = onQueueDragActiveChange,
                         modifier = Modifier.fillMaxSize(),
+                        showAutoplayHeading = showAutoplayHeading,
                     )
                 }
 
@@ -3993,6 +3997,7 @@ fun NowPlayingScreen(
                                     onRevealPlayer = { queueControlsOpen = true },
                                     onHidePlayer = { queueControlsOpen = false },
                                     modifier = Modifier.weight(1f),
+                                    showAutoplayHeading = showAutoplayHeading,
                                 )
                             }
                         }

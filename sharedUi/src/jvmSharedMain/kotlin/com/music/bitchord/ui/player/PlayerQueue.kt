@@ -228,9 +228,11 @@ fun DesktopVideoQueue(
     queue: List<Song>, currentIndex: Int, autoplayEnabled: Boolean, controlsLocked: Boolean,
     onJumpTo: (Int) -> Unit, onRemove: (Int) -> Unit, onMove: (Int, Int) -> Unit,
     onClear: () -> Unit, onDragActiveChange: (Boolean) -> Unit = {}, modifier: Modifier = Modifier,
+    showAutoplayHeading: Boolean = true,
 ) = InlineQueue(queue, currentIndex, autoplayEnabled, controlsLocked, onJumpTo, onRemove,
     onMove, onClear, onDragActiveChange = onDragActiveChange,
-    modifier = modifier.padding(horizontal = 18.dp), showTitle = false, edgeToEdge = false)
+    modifier = modifier.padding(horizontal = 18.dp), showTitle = false, edgeToEdge = false,
+    showAutoplayHeading = showAutoplayHeading)
 
 @Composable
 internal fun InlineQueue(
@@ -256,6 +258,8 @@ internal fun InlineQueue(
     /** The desktop side panel supplies the shared Lyrics / Queue / Now playing header. */
     showTitle: Boolean = true,
     edgeToEdge: Boolean = true,
+    /** Hide only the visual AutoPlay section label; queue tracks and playback are unchanged. */
+    showAutoplayHeading: Boolean = true,
 ) {
     val colors = LocalQueuePanelColors.current
     val listState = rememberLazyListState()
@@ -372,10 +376,12 @@ internal fun InlineQueue(
                     }
                     queueSection(tracks.context, QueueSection.CONTEXT, drag, controlsLocked, onJumpTo, onRemove)
                 }
-                if (autoplayEnabled || tracks.autoplay.isNotEmpty()) {
+                if (showAutoplayHeading && (autoplayEnabled || tracks.autoplay.isNotEmpty())) {
                     item(key = "autoplay-heading") {
                         AutoplayHeading(hasTracks = tracks.autoplay.isNotEmpty(), modifier = queueMotion())
                     }
+                }
+                if (tracks.autoplay.isNotEmpty()) {
                     queueSection(tracks.autoplay, QueueSection.AUTOPLAY, drag, controlsLocked, onJumpTo, onRemove)
                 }
             }
