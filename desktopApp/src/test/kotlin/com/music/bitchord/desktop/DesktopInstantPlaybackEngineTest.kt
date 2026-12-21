@@ -321,6 +321,98 @@ class DesktopInstantPlaybackEngineTest {
         }
     }
 
+    @Test
+    fun stagedSeekFailureFallsBackToCurrentDecoderAndReachesRequestedPosition() {
+        val local = tone(seconds = 45)
+        val media = File(local.url).readBytes()
+        val windowBytes = DesktopRangeStream.DEFAULT_WINDOW.toLong()
+        val targetMs = 15_000L
+        val targetByteOffset = 44L + targetMs * 44_100L * 4L / 1_000L
+        val targetStart = targetByteOffset - (targetByteOffset % windowBytes)
+        val targetRequests = AtomicInteger()
+        val firstTargetRefusal = CountDownLatch(1)
+        val successfulTargetRange = CountDownLatch(1)
+        val executor = java.util.concurrent.Executors.newCachedThreadPool()
+        val server = com.sun.net.httpserver.HttpServer.create(
+            java.net.InetSocketAddress("127.0.0.1", 0), 0,
+        ).apply { this.executor = executor }
+        server.createContext("/audio") { exchange ->
+            try {
+                val range = exchange.requestHeaders.getFirst("Range").orEmpty()
+                val match = Regex("""bytes=(\d+)-(\d+)""").find(range)
+                if (match == null) {
+                    exchange.sendResponseHeaders(400, -1)
+                    exchange.close()
+                    return@createContext
+                }
+                val from = match.groupValues[1].toLong()
+                val requestedEnd = match.groupValues[2].toLong()
+                if (from == targetStart) {
+                    if (targetRequests.incrementAndGet() == 1) {
+                        // The speculative decoder's first target-range read fails once.
+                        // The already-playing decoder must then be allowed to retry the seek.
+                        firstTargetRefusal.countDown()
+                        exchange.sendResponseHeaders(500, -1)
+                        exchange.close()
+                        return@createContext
+                    }
+                    successfulTargetRange.countDown()
+                }
+                if (from >= media.size) {
+                    exchange.responseHeaders.set("Content-Range", "bytes */" + media.size)
+                    exchange.sendResponseHeaders(416, -1)
+                    exchange.close()
+                    return@createContext
+                }
+                val end = minOf(requestedEnd, media.lastIndex.toLong())
+                val slice = media.copyOfRange(from.toInt(), end.toInt() + 1)
+                exchange.responseHeaders.set("Accept-Ranges", "bytes")
+                exchange.responseHeaders.set("Content-Type", "audio/wav")
+                exchange.responseHeaders.set("Content-Range", "bytes " + from + "-" + end + "/" + media.size)
+                exchange.sendResponseHeaders(206, slice.size.toLong())
+                exchange.responseBody.use { it.write(slice) }
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            } finally {
+                exchange.close()
+            }
+        }
+        server.start()
+        val url = "http://127.0.0.1:" + server.address.port + "/audio"
+        val output = Output(acceleration = 2)
+        val player = engine(output) {
+            DesktopStream(url, sourceId = "youtube", windowedReads = true)
+        }
+        try {
+            player.load(song("staged-seek-fallback"))
+            waitFor("initial PCM before the seek") {
+                output.writes > 0 &&
+                    player.state.value.song?.videoId == "staged-seek-fallback" &&
+                    !player.state.value.awaitingAudio
+            }
+            val previousSeekCount = player.state.value.seeks
+            player.seekTo(targetMs)
+            assertTrue(firstTargetRefusal.await(6, TimeUnit.SECONDS), "the speculative target range was not refused")
+            assertTrue(
+                successfulTargetRange.await(8, TimeUnit.SECONDS),
+                "the active decoder did not retry the refused target range",
+            )
+            waitFor("active decoder fallback reaches the requested position") {
+                val state = player.state.value
+                state.song?.videoId == "staged-seek-fallback" &&
+                    state.seeks > previousSeekCount &&
+                    state.positionMs >= targetMs &&
+                    !state.awaitingAudio &&
+                    output.writes > 0
+            }
+            assertTrue(targetRequests.get() >= 2, "the target range should be attempted by both decoder paths")
+            assertNull(player.state.value.error)
+        } finally {
+            server.stop(0)
+            executor.shutdownNow()
+        }
+    }
+
     @Test fun `crossfade retains the incoming deck and advances queue once`() {
         val stream = tone(seconds = 3); val output = Output(); val handoffs = CopyOnWriteArrayList<String>()
         val engine = engine(output, handoff = { handoffs += it.videoId }) { stream }
