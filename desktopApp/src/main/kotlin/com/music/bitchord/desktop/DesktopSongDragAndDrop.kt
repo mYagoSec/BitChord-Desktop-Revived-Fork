@@ -116,6 +116,30 @@ internal object DesktopSongDragRegistry {
     }.getOrNull()
 }
 
+internal fun desktopSongDragDecorationOffset(
+    offset: Offset,
+    sourceSize: IntSize,
+    decorationSize: Size,
+): Offset {
+    if (
+        sourceSize.width <= 0 ||
+        sourceSize.height <= 0 ||
+        decorationSize.width <= 0f ||
+        decorationSize.height <= 0f ||
+        !decorationSize.width.isFinite() ||
+        !decorationSize.height.isFinite() ||
+        !offset.x.isFinite() ||
+        !offset.y.isFinite()
+    ) {
+        return Offset.Zero
+    }
+
+    return Offset(
+        (offset.x / sourceSize.width.toFloat()).coerceIn(0f, 1f) * decorationSize.width,
+        (offset.y / sourceSize.height.toFloat()).coerceIn(0f, 1f) * decorationSize.height,
+    )
+}
+
 /**
  * A song row/handle remains the small interactive drag target, but its OS drag shadow is a
  * proper song card. This avoids turning the entire row into a draggable hit target just to get
@@ -172,6 +196,7 @@ internal fun Modifier.desktopSongDragSource(
         )
     }
     val decorationSize = with(density) { Size(252.dp.toPx(), 68.dp.toPx()) }
+
     val drawDecoration: DrawScope.() -> Unit = {
         val radius = 11.dp.toPx()
         drawRoundRect(
@@ -225,7 +250,7 @@ internal fun Modifier.desktopSongDragSource(
         DesktopSongDragSourceElement(
             decorationSize = decorationSize,
             drawDragDecoration = drawDecoration,
-            transferData = { offset ->
+            transferData = { offset, sourceSize ->
                 DesktopSongDragRegistry.setDragInProgress(true)
                 val payload = DesktopSongDragRegistry.register(currentSongs, currentSource)
                 DragAndDropTransferData(
@@ -235,7 +260,7 @@ internal fun Modifier.desktopSongDragSource(
                     } else {
                         listOf(DragAndDropTransferAction.Copy)
                     },
-                    dragDecorationOffset = offset,
+                    dragDecorationOffset = desktopSongDragDecorationOffset(offset, sourceSize, decorationSize),
                     onTransferCompleted = {
                         DesktopSongDragRegistry.discard(payload)
                         DesktopSongDragRegistry.setDragInProgress(false)
@@ -250,7 +275,7 @@ internal fun Modifier.desktopSongDragSource(
 private data class DesktopSongDragSourceElement(
     val decorationSize: Size,
     val drawDragDecoration: DrawScope.() -> Unit,
-    val transferData: (Offset) -> DragAndDropTransferData?,
+    val transferData: (Offset, IntSize) -> DragAndDropTransferData?,
 ) : ModifierNodeElement<DesktopSongDragSourceNode>() {
     override fun create() = DesktopSongDragSourceNode(decorationSize, drawDragDecoration, transferData)
 
@@ -267,11 +292,11 @@ private data class DesktopSongDragSourceElement(
 private class DesktopSongDragSourceNode(
     private var decorationSize: Size,
     private var drawDragDecoration: DrawScope.() -> Unit,
-    private var transferData: (Offset) -> DragAndDropTransferData?,
+    private var transferData: (Offset, IntSize) -> DragAndDropTransferData?,
 ) : DelegatingNode(), LayoutAwareModifierNode {
     private val sourceNode = delegate(
         DragAndDropSourceModifierNode { offset ->
-            val data = transferData(offset)
+            val data = transferData(offset, sourceSize)
             if (data != null) {
                 startDragAndDropTransfer(
                     transferData = data,
@@ -281,12 +306,13 @@ private class DesktopSongDragSourceNode(
             }
         },
     )
+    private var sourceSize: IntSize = IntSize.Zero
     private var pointerNode: SuspendingPointerInputModifierNode? = null
 
     fun update(
         decorationSize: Size,
         drawDragDecoration: DrawScope.() -> Unit,
-        transferData: (Offset) -> DragAndDropTransferData?,
+        transferData: (Offset, IntSize) -> DragAndDropTransferData?,
     ) {
         this.decorationSize = decorationSize
         this.drawDragDecoration = drawDragDecoration
@@ -316,6 +342,7 @@ private class DesktopSongDragSourceNode(
     }
 
     override fun onRemeasured(size: IntSize) {
+        sourceSize = size
         sourceNode.onRemeasured(size)
     }
 }
