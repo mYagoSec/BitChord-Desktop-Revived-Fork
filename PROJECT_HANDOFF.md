@@ -3100,7 +3100,7 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - This application commit changes exactly five files: `DesktopApp.kt`, `DesktopCollectionHeaderMetadata.kt`, `DesktopCollectionHeaderMetadataTest.kt`, new `DesktopPlaylistPrivacy.kt`, and new `DesktopPlaylistPrivacyTest.kt`. It does not change the API client, ambience selection, artwork caches, playlist organization, audio or unrelated UI.
 
 ### Exact-head validation
-- Windows Portable ZIP [#322](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50736868165), run ID `50736868165`, was created for application commit `484c86b4a84701d522bec86e3e82a9818418ec44`; current state: **in_progress**.
+- Windows Portable ZIP [#322](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50736868165), run ID `50736868165`, for application commit `484c86b4a84701d522bec86e3e82a9818418ec44`, completed with **success**. Full step and artifact details are recorded in Section 60.
 - Do not stack another application-code change until #322 completes all stages: Windows desktop tests, portable build, Automix runtime/model verification, ZIP packaging, in-place updater validation and artifact upload. Record the exact checkout merge ref, step results, artifact ID/digest/expiry, and inspect the downloaded ZIP before marking this cycle complete.
 - PR #11 remains open/draft/unmerged on `test/integrated-windows-build`, targeting `custom` at `f297fab84d813a006634b9c2001931a5133c8900`. No changes to `custom` or upstream; do not merge without the user's approval.
 - Visual confirmation in the Windows app that the status sits beside `Playlist` remains pending until the user tests the portable build. CI tests and packaging do not count as manual visual acceptance.
@@ -3142,7 +3142,7 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - No independent window-lifetime scope leak was established by this static review. This does not replace runtime validation of a live Listen Together session during window hide/minimize/shutdown.
 
 ### Current gate
-- Windows Portable ZIP #322 remains the active exact-head validation for application commit `484c86b4a84701d522bec86e3e82a9818418ec44`; see Section 54. No application-code change is being stacked during this run.
+- Windows Portable ZIP #322 for application commit `484c86b4a84701d522bec86e3e82a9818418ec44` is complete; see Section 60. The playback-continuity correction in Sections 56–57 may now begin as the next isolated application cycle.
 
 
 ## 56. New user report: complete playback stop near 30 seconds — investigate range-boundary starvation (2026-12-21)
@@ -3174,7 +3174,7 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 5. Run the exact-head Windows Portable ZIP workflow for the isolated playback fix, and inspect the resulting artifact. The user must later confirm whether playback gets beyond the previously observed 30-second point and through several range boundaries; CI is not proof of real-network continuity.
 
 ### Active workflow / repository gate at this handoff
-- Windows Portable ZIP #322 (run `50736868165`) remains active for playlist privacy application commit `484c86b4a84701d522bec86e3e82a9818418ec44`; at the last check, Windows desktop tests were still in progress and no artifact existed. See Section 54.
+- Windows Portable ZIP #322 for playlist privacy application commit `484c86b4a84701d522bec86e3e82a9818418ec44` completed successfully and its artifact was downloaded/inspected; see Section 60.
 - Do not push playback application code while #322 is active. Documentation-only updates are safe and use `[skip ci]`.
 - PR #11 remains open/draft/unmerged on `test/integrated-windows-build`, targeting `custom` at `f297fab84d813a006634b9c2001931a5133c8900`. Do not alter `custom`, upstream or merge without explicit approval.
 
@@ -3206,7 +3206,7 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 
 ### Validation and ordering
 - No application code was changed for this clarification. The next code change must be a deterministic regression-test/diagnostics cycle covering both cases, then one focused implementation correction if the test demonstrates the current gap.
-- First finish exact-head Windows Portable ZIP #322 for playlist privacy (application commit `484c86b4a84701d522bec86e3e82a9818418ec44`). No application changes are allowed to stack during that active run. Record its full result and inspect its ZIP before the playback cycle.
+- Windows Portable ZIP #322 for playlist privacy (application commit `484c86b4a84701d522bec86e3e82a9818418ec44`) is complete; see Section 60. The next application cycle is now the combined playback range-boundary + large-seek continuity correction.
 - Continue to keep PR #11 open/draft/unmerged on `test/integrated-windows-build`, base `custom` unchanged. Do not touch upstream or merge without explicit approval.
 
 
@@ -3230,3 +3230,25 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Real in-place updater exercise and artifact upload: pending. No artifact is available yet.
 - No app source changes were made after the tested application commit. Docs-only updates do not change the #322 checkout.
 - Once packaging, updater and upload finish, fetch the complete logs, capture artifact ID/digest/expiry, download and inspect the wrapper/inner ZIP, then record the exact result before beginning the combined range-boundary + large-seek playback-continuity work in Sections 56–57.
+
+
+## 60. Playlist privacy restoration — Windows Portable ZIP #322 passed and artifact inspected (2026-12-21)
+
+### Exact source / validation
+- Application commit: `484c86b4a84701d522bec86e3e82a9818418ec44`, `feat(playlist): restore verified privacy in collection metadata`.
+- Windows Portable ZIP [#322](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50736868165), run ID `50736868165`, completed with **success**. Exact PR merge checkout: `f2339b8365cf3b03fb0b78b610ad89741151cdd3` (application head `484c86b` merged into unchanged base `f297fab`).
+- All substantive workflow stages passed: Windows desktop tests; portable application build (`BUILD SUCCESSFUL in 9m 15s`); Automix native runtime/on-demand model verification; ZIP packaging (`BUILD SUCCESSFUL in 52s`); real in-place updater tests; artifact upload.
+- Automix verification loaded the JNI DLL on Windows, passed 120 BPM analysis/downbeat ordering/PCM resampling, and confirmed static runtime imports, target ONNX Runtime and on-demand models.
+- Updater PASS results: replace at same portable path; wait for jpackage parent to exit; retry transient Win32 file lock (success after 15 attempts); detect nested Gradle archive root; reject ambiguous executable roots without changing original; rollback simulated swap failure; reject ZIP traversal; install and verify actual generated portable ZIP. Artifact upload completed successfully.
+- The job log does not provide a trustworthy aggregate test count. Do not invent one.
+
+### Artifact downloaded and inspected
+- Artifact `BitChord-Custom-Portable-dev-test`; ID `17410444069`; outer wrapper size `280,194,780` bytes; GitHub SHA-256 `9ef0ff376e29513afbe42cb3dcb4a261c539ad9f756e922172644e31f2d5f674`; expires `2026-12-28T05:50:32Z`.
+- [Download artifact from workflow #322](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50736868165/artifacts/17410444069).
+- Downloaded wrapper path in this run: `/mnt/data/github-actions-artifact-17410444069.zip`. It contains exactly one inner file: `BitChord-dev-test-windows-x64-portable.zip` (280,194,582 bytes; SHA-256 `bf9bafe6d9b96f33520d73661e60cf7d50447fe21aec691fe88832d85caa3b73`).
+- Inner ZIP contains 384 entries, the only archive root `BitChord/`, `BitChord/BitChord.exe`, and `BitChord/.bitchord-portable`; no MSI exists.
+- This is a valid CI-produced portable ZIP for the privacy-restore application head. It has not been manually launched or visually accepted by the user; inline Public/Private/Unlisted appearance still awaits manual Windows confirmation.
+
+### Branch and next application work
+- PR #11 remains open, draft, and unmerged on `test/integrated-windows-build`; base `custom` remains `f297fab84d813a006634b9c2001931a5133c8900`. The current PR head after documentation-only sections is separate from the application SHA tested by #322. No change to `custom` or upstream.
+- The next application-code cycle is the playback-continuity work from Sections 56–57. Treat the user's full stop around 00:30 and multi-second large-forward-seek stall as two separately measured regressions within one cohesive scope. First implement deterministic end-to-end tests and subsequent-range diagnostics; then make the narrowest architecture correction demonstrated by those tests. Preserve playback quality and the source-walk budget.
