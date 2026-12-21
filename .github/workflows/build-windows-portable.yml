@@ -81,12 +81,12 @@ jobs:
         shell: pwsh
         env:
           BUILD_VERSION: ${{ steps.meta.outputs.version }}
-        run: .\gradlew.bat :shared:jvmTest :desktopRuntime:test :desktopUi:jvmTest :desktopApp:test "-Pbitchord.version=$env:BUILD_VERSION" "-Pbitchord.cmakePath=${{ steps.native-tools.outputs.cmakePath }}" -Pbitchord.requireNativeAnalysis=true
+        run: .\gradlew.bat :shared:jvmTest :desktopRuntime:test :desktopUi:jvmTest :desktopApp:test "-Pbitchord.version=$env:BUILD_VERSION" "-Pbitchord.cmakePath=${{ steps.native-tools.outputs.cmakePath }}" "-Pbitchord.requireNativeAnalysis=true"
 
       - name: Build portable application only
         shell: pwsh
         run: |
-          .\gradlew.bat :desktopApp:createDistributable "-Pbitchord.version=${{ steps.meta.outputs.version }}" "-Pbitchord.cmakePath=${{ steps.native-tools.outputs.cmakePath }}" -Pbitchord.requireNativeAnalysis=true --build-cache
+          .\gradlew.bat :desktopApp:createDistributable "-Pbitchord.version=${{ steps.meta.outputs.version }}" "-Pbitchord.cmakePath=${{ steps.native-tools.outputs.cmakePath }}" "-Pbitchord.requireNativeAnalysis=true" --build-cache
 
       - name: Verify Automix native runtime and on-demand model packaging
         shell: pwsh

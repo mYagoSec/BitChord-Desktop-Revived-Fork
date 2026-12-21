@@ -3694,3 +3694,25 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ### Branch / PR guard
 - PR #11 stays open, draft and unmerged; base `custom`, head `test/integrated-windows-build`.
 - Do not modify `custom`, merge without approval, or push to upstream.
+
+## 79. Windows CI #351 — quote the Gradle native-analysis property; #352 validating (2026-12-21)
+
+### #351 result and exact cause
+- Windows Portable ZIP [#351](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50834507075), exact head `18a70b8e61e29ab29d9b4ddb97ed0a5c136b0b79`, failed in the `Windows desktop tests` step before Gradle executed any tests or native build task.
+- The new `Locate CMake for Gradle native tasks` step passed and confirmed CMake 4.5.0 at `C:\Program Files\CMake\bin\cmake.exe`.
+- The test command failed with `Task '.requireNativeAnalysis=true' not found in root project 'BitChord' and its subprojects.` The unquoted `-Pbitchord.requireNativeAnalysis=true` argument was parsed as a task by the PowerShell/Gradle CLI invocation. This is a workflow argument-quoting error, not evidence of a CMake/native compilation failure.
+
+### Correction and validation
+- The workflow now quotes the entire `-Pbitchord.requireNativeAnalysis=true` argument in both the Windows desktop test and portable-build Gradle commands, matching the quoting already used for `bitchord.cmakePath`.
+- Windows Portable ZIP #352 is triggered for this workflow-only correction. The sidebar state/cancellation code and Gradle native-analysis requirement are unchanged from `18a70b8`; neither has yet passed exact-head tests.
+- No artifact was produced by #351. Do not claim that the native analyser was built until the #352 log shows `buildAnalysisNative` executed successfully and the Automix runtime check passes.
+
+### Next
+1. Verify the full Gradle command reaches project tasks and `buildAnalysisNative` runs rather than being skipped.
+2. Inspect all desktop test results; keep the previously observed `DesktopRangeStreamTest` prefetch-timing failure separate and diagnose it only if it recurs.
+3. Verify Automix DLL/runtime/model packaging, ZIP structure, the real in-place updater helper, and artifact upload.
+4. After the UI backlog is complete, return to the real successful-path large-forward-seek positioning test/acceptance. Keep the brief playback-stall investigation deferred as requested.
+
+### Branch / PR guard
+- PR #11 remains open, draft and unmerged; base `custom`, head `test/integrated-windows-build`.
+- Do not modify `custom`, merge without approval, or push to upstream.
