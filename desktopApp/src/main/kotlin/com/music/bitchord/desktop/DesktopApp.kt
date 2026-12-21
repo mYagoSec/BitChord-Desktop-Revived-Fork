@@ -14345,32 +14345,40 @@ private fun DesktopCollectionSongRow(
             ?: song.artists.firstOrNull { !it.browseId.isNullOrBlank() }?.browseId
         val artistDisplayName = song.artists.firstOrNull { it.browseId == artistBrowseId }?.name
             ?: song.artist
-        Text(
-            listOfNotNull(song.artist.takeIf(String::isNotBlank), song.viewCountText).joinToString(" · "),
+        Box(
             Modifier
                 .weight(0.20f)
-                .padding(horizontal = 8.dp)
-                .clickable(enabled = !reorderable && artistBrowseId != null) {
+                .padding(horizontal = 8.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(
+                listOfNotNull(song.artist.takeIf(String::isNotBlank), song.viewCountText).joinToString(" · "),
+                Modifier.clickable(enabled = !reorderable && artistBrowseId != null) {
                     artistBrowseId?.let { onOpenArtist(it, artistDisplayName) }
                 },
-            color = if (artistBrowseId != null && !reorderable) DesktopAccent else DesktopSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        // Every row of an album is on that album; the column would only repeat the page's title.
-        if (collectionType != BrowseType.ALBUM) {
-            Text(
-                song.albumName ?: "—",
-                Modifier
-                    .weight(0.25f)
-                    .padding(horizontal = 8.dp)
-                    .clickable(enabled = !reorderable && song.albumId != null) {
-                        song.albumId?.let(onOpenAlbum)
-                    },
-                color = if (song.albumId != null && !reorderable) DesktopAccent else DesktopSecondary,
+                color = if (artistBrowseId != null && !reorderable) DesktopAccent else DesktopSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        // Every row of an album is on that album; the column would only repeat the page's title.
+        if (collectionType != BrowseType.ALBUM) {
+            Box(
+                Modifier
+                    .weight(0.25f)
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    song.albumName ?: "—",
+                    Modifier.clickable(enabled = !reorderable && song.albumId != null) {
+                        song.albumId?.let(onOpenAlbum)
+                    },
+                    color = if (song.albumId != null && !reorderable) DesktopAccent else DesktopSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Text(
             song.durationText ?: "—",
