@@ -3083,3 +3083,24 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Next application change, in its own commit: restore Section 48's verified Public/Private/Unlisted playlist visibility beside `Playlist` on the same metadata line. Reuse the existing YouTube Data API method and OAuth identity safeguards; require the exact active account/OIDC subject to remain active when the lookup completes; omit unknown, failed, unconfigured or unverified results; never infer privacy from cookies, ownership or cached playlist metadata; never put playlist privacy on albums.
 - Add focused tests for the three API privacy statuses, lookup eligibility and same-line metadata formatting (including album exclusion). Then wait for its own exact-head Windows Portable ZIP workflow to complete every stage before another application-code commit.
 - Keep manual Windows acceptance pending for ambience visuals and cover/header appearance. Do not merge this PR or change `custom` without explicit user approval.
+
+
+## 54. Restore verified playlist privacy on the collection metadata line — Windows Portable ZIP #322 running (2026-12-21)
+
+### Application change
+- Application commit: `484c86b4a84701d522bec86e3e82a9818418ec44`, `feat(playlist): restore verified privacy in collection metadata`.
+- Restored `DesktopPlaylistPrivacy.kt` as a narrowly scoped Compose lookup and reused the existing `DesktopYouTubeDataApi.PlaylistPrivacyStatus` enum and `getPlaylistPrivacyStatus` implementation. No duplicate API client or request implementation was added.
+- Lookup runs only for a nonblank YouTube playlist ID when the page is a YouTube playlist (`BrowseType.PLAYLIST`, `VL` browse ID, not the Spotify namespace), the YouTube Data API OAuth client is configured, and the passed active BitChord account has a nonblank verified OIDC subject.
+- The OAuth grant is authorized for that OIDC subject. After the Data API response returns, the helper checks that the same BitChord account ID and same OIDC subject are still active before publishing the label. Coroutine cancellation is rethrown. Consent-required, unknown/missing status, API failure, account switch, and unconfigured/identity-less states all leave the label absent. No YouTube Music cookies, owner guesses, or cached playlist metadata are used.
+- `DesktopCollectionHeaderMetadata.kt` now accepts an optional privacy value and inserts its trimmed nonblank label directly after `Playlist` in that same metadata line. Non-playlist types, including albums, never receive the privacy label. The existing genre/year/song-count/duration order remains unchanged.
+
+### Focused tests
+- Restored `DesktopPlaylistPrivacyTest.kt`: covers the three Data API privacy values, unknown/null omission, and lookup eligibility. Additional checks reject a blank OIDC subject and blank account ID.
+- Updated `DesktopCollectionHeaderMetadataTest.kt`: a playlist renders `Playlist · Public · ...` on the same line; album metadata ignores a supplied `Private` value; blank privacy adds no empty separator. Existing album and empty-metadata coverage is retained.
+- This application commit changes exactly five files: `DesktopApp.kt`, `DesktopCollectionHeaderMetadata.kt`, `DesktopCollectionHeaderMetadataTest.kt`, new `DesktopPlaylistPrivacy.kt`, and new `DesktopPlaylistPrivacyTest.kt`. It does not change the API client, ambience selection, artwork caches, playlist organization, audio or unrelated UI.
+
+### Exact-head validation
+- Windows Portable ZIP [#322](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50736868165), run ID `50736868165`, was created for application commit `484c86b4a84701d522bec86e3e82a9818418ec44`; current state: **in_progress**.
+- Do not stack another application-code change until #322 completes all stages: Windows desktop tests, portable build, Automix runtime/model verification, ZIP packaging, in-place updater validation and artifact upload. Record the exact checkout merge ref, step results, artifact ID/digest/expiry, and inspect the downloaded ZIP before marking this cycle complete.
+- PR #11 remains open/draft/unmerged on `test/integrated-windows-build`, targeting `custom` at `f297fab84d813a006634b9c2001931a5133c8900`. No changes to `custom` or upstream; do not merge without the user's approval.
+- Visual confirmation in the Windows app that the status sits beside `Playlist` remains pending until the user tests the portable build. CI tests and packaging do not count as manual visual acceptance.
