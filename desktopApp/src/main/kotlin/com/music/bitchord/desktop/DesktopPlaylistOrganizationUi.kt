@@ -24,8 +24,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -138,47 +136,50 @@ internal fun DesktopPlaylistOrganizationContextMenu(
     folders: List<DesktopPlaylistFolder>,
     currentFolderId: String?,
     onDismiss: () -> Unit,
+    onOpenPlaylist: () -> Unit,
     onTogglePin: () -> Unit,
     onMoveToFolder: (String?) -> Unit,
     onCreateFolder: () -> Unit,
 ) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        DropdownMenuItem(
-            text = { Text(if (isPinned) "Unpin playlist" else "Pin playlist") },
-            onClick = { onTogglePin(); onDismiss() },
-        )
+    if (!expanded) return
+    DesktopMenuSurface(onDismiss = onDismiss) {
+        DesktopMenuRow(DesktopIcons.Player.Play, "Open playlist and actions") {
+            onDismiss()
+            onOpenPlaylist()
+        }
+        DesktopMenuDivider()
+        DesktopMenuRow(
+            icon = DesktopIcons.Actions.Pin,
+            label = if (isPinned) "Unpin playlist" else "Pin playlist",
+            selected = isPinned,
+        ) {
+            onDismiss()
+            onTogglePin()
+        }
         if (folders.isNotEmpty()) {
-            HorizontalDivider()
-            Text(
-                "Move to folder",
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                color = DesktopSecondary,
-                style = MaterialTheme.typography.labelSmall,
-            )
+            DesktopMenuDivider()
             folders.forEach { folder ->
-                DropdownMenuItem(
-                    text = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(9.dp).clip(CircleShape).background(Color(folder.colorArgb.toInt())))
-                            Spacer(Modifier.width(10.dp))
-                            Text(folder.name)
-                        }
-                    },
-                    onClick = { onMoveToFolder(folder.id); onDismiss() },
-                )
+                DesktopMenuRow(
+                    icon = DesktopIcons.Settings.Folder,
+                    label = "Move to ${folder.name}",
+                    selected = currentFolderId == folder.id,
+                ) {
+                    onDismiss()
+                    onMoveToFolder(folder.id)
+                }
             }
         }
         if (currentFolderId != null) {
-            DropdownMenuItem(
-                text = { Text("Move out of folder") },
-                onClick = { onMoveToFolder(null); onDismiss() },
-            )
+            DesktopMenuRow(DesktopIcons.Actions.RemoveCircle, "Move out of folder") {
+                onDismiss()
+                onMoveToFolder(null)
+            }
         }
-        HorizontalDivider()
-        DropdownMenuItem(
-            text = { Text("New folder…") },
-            onClick = { onCreateFolder(); onDismiss() },
-        )
+        DesktopMenuDivider()
+        DesktopMenuRow(DesktopIcons.Settings.Folder, "New folder…") {
+            onDismiss()
+            onCreateFolder()
+        }
     }
 }
 
@@ -194,22 +195,36 @@ internal fun DesktopPlaylistFolderContextMenu(
     onDelete: () -> Unit,
     onCreateFolder: () -> Unit,
 ) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        DropdownMenuItem(text = { Text("Rename / change colour") }, onClick = { onEdit(); onDismiss() })
-        DropdownMenuItem(
-            text = { Text(if (pinned) "Unpin folder" else "Pin folder") },
-            onClick = { onTogglePin(); onDismiss() },
-        )
-        DropdownMenuItem(
-            text = { Text(if (folder.collapsed) "Expand folder" else "Collapse folder") },
-            onClick = { onToggleCollapsed(); onDismiss() },
-        )
-        DropdownMenuItem(text = { Text("New folder…") }, onClick = { onCreateFolder(); onDismiss() })
-        HorizontalDivider()
-        DropdownMenuItem(
-            text = { Text("Delete folder") },
-            onClick = { onDelete(); onDismiss() },
-        )
+    if (!expanded) return
+    DesktopMenuSurface(onDismiss = onDismiss) {
+        DesktopMenuRow(DesktopIcons.Actions.Edit, "Rename / change colour") {
+            onDismiss()
+            onEdit()
+        }
+        DesktopMenuRow(
+            icon = DesktopIcons.Actions.Pin,
+            label = if (pinned) "Unpin folder" else "Pin folder",
+            selected = pinned,
+        ) {
+            onDismiss()
+            onTogglePin()
+        }
+        DesktopMenuRow(
+            icon = if (folder.collapsed) DesktopIcons.Navigation.ChevronRight else DesktopIcons.Window.ExpandMore,
+            label = if (folder.collapsed) "Expand folder" else "Collapse folder",
+        ) {
+            onDismiss()
+            onToggleCollapsed()
+        }
+        DesktopMenuRow(DesktopIcons.Settings.Folder, "New folder…") {
+            onDismiss()
+            onCreateFolder()
+        }
+        DesktopMenuDivider()
+        DesktopMenuRow(DesktopIcons.Actions.Delete, "Delete folder") {
+            onDismiss()
+            onDelete()
+        }
     }
 }
 
