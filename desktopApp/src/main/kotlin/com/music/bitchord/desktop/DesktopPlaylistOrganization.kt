@@ -35,12 +35,25 @@ internal data class DesktopPlaylistFolder(
 }
 
 @Serializable
+internal enum class DesktopPlaylistSidebarSortMode(
+    val label: String,
+    val description: String,
+) {
+    PROVIDER_ORDER("YouTube order", "Keep the order returned by YouTube Music"),
+    TITLE_ASC("A–Z", "Sort playlist names from A to Z"),
+    TITLE_DESC("Z–A", "Sort playlist names from Z to A"),
+    MANUAL("Manual", "Use the order you create by dragging playlists"),
+}
+
+@Serializable
 internal data class DesktopPlaylistOrganization(
     val folders: List<DesktopPlaylistFolder> = emptyList(),
     /** Order of playlists that are not assigned to a folder. Missing IDs remain stored. */
     val unfiledOrder: List<DesktopPlaylistOrganizationIdentity> = emptyList(),
     /** Order of unpinned folders. Pinned folders use the shared typed pin order. */
     val folderOrder: List<String> = emptyList(),
+    /** The default preserves the provider's sequence; manual order is opt-in. */
+    val unfiledSortMode: DesktopPlaylistSidebarSortMode = DesktopPlaylistSidebarSortMode.PROVIDER_ORDER,
 )
 
 internal object DesktopPlaylistOrganizationStore {
@@ -81,6 +94,7 @@ internal object DesktopPlaylistOrganizationStore {
                 .filterNot(seenMembers::contains),
             folderOrder = (value.folderOrder.filter { it in folderIds }.distinct() +
                 uniqueFolders.map(DesktopPlaylistFolder::id).filterNot(value.folderOrder::contains)),
+            unfiledSortMode = value.unfiledSortMode,
         )
     }
 
@@ -243,17 +257,25 @@ internal object DesktopPlaylistOrganizationStore {
         identity: DesktopPlaylistOrganizationIdentity,
     ): String? = value.folders.firstOrNull { identity in it.members }?.id
 
-    /** Stored order first, then newly discovered playlists alphabetically. */
+    /** Orders unfiled playlists using the selected view without mutating provider data. */
     fun orderedUnfiled(
         value: DesktopPlaylistOrganization,
         available: Map<DesktopPlaylistOrganizationIdentity, String>,
     ): List<DesktopPlaylistOrganizationIdentity> {
         val foldered = value.folders.flatMapTo(HashSet()) { it.members }
-        val eligible = available.keys.filterNot(foldered::contains).toSet()
-        val saved = value.unfiledOrder.filter { it in eligible }.distinct()
+        // LinkedHashMap-backed input maps preserve the provider's original sequence.
+        val providerOrder = available.keys.filterNot(foldered::contains)
+        val saved = value.unfiledOrder.filter { it in providerOrder }.distinct()
         val savedSet = saved.toSet()
-        return saved + eligible.filterNot(savedSet::contains)
-            .sortedBy { available[it].orEmpty().lowercase() }
+        return when (value.unfiledSortMode) {
+            DesktopPlaylistSidebarSortMode.PROVIDER_ORDER -> providerOrder
+            DesktopPlaylistSidebarSortMode.TITLE_ASC ->
+                providerOrder.sortedBy { available[it].orEmpty().lowercase() }
+            DesktopPlaylistSidebarSortMode.TITLE_DESC ->
+                providerOrder.sortedByDescending { available[it].orEmpty().lowercase() }
+            DesktopPlaylistSidebarSortMode.MANUAL ->
+                saved + providerOrder.filterNot(savedSet::contains)
+        }
     }
 
     /** Use the saved folder-member order; unavailable entries stay in storage but are not drawn. */
@@ -333,6 +355,9 @@ internal object DesktopPlaylistOrganizationState {
 
     fun moveFolderBefore(folderId: String, targetFolderId: String) =
         update { DesktopPlaylistOrganizationStore.moveFolderBefore(it, folderId, targetFolderId) }
+
+    fun setUnfiledSortMode(mode: DesktopPlaylistSidebarSortMode) =
+        update { it.copy(unfiledSortMode = mode) }
 }
 
 /** The native drag payload contains only a random token; identities remain in this process. */
