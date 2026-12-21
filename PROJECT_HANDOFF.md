@@ -3208,3 +3208,13 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - No application code was changed for this clarification. The next code change must be a deterministic regression-test/diagnostics cycle covering both cases, then one focused implementation correction if the test demonstrates the current gap.
 - First finish exact-head Windows Portable ZIP #322 for playlist privacy (application commit `484c86b4a84701d522bec86e3e82a9818418ec44`). No application changes are allowed to stack during that active run. Record its full result and inspect its ZIP before the playback cycle.
 - Continue to keep PR #11 open/draft/unmerged on `test/integrated-windows-build`, base `custom` unchanged. Do not touch upstream or merge without explicit approval.
+
+
+## 58. Windows Portable ZIP #322 progress refresh — tests passed, portable build running (2026-12-21)
+
+- At this check, workflow [#322](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50736868165), run ID `50736868165`, remains `in_progress` for exact application commit `484c86b4a84701d522bec86e3e82a9818418ec44`.
+- Setup, branch checkout, JDK 21, Gradle cache, local.properties, version validation and **Windows desktop tests all completed successfully**.
+- `Build portable application only` is now `in_progress`. Automix native runtime/on-demand model verification, ZIP packaging, in-place updater validation and artifact upload remain pending. There is not yet an artifact.
+- The user's additional report (large forward seek stalls several seconds) is documented in Section 57. The source review did not add any application code to the running workflow.
+- Current docs-only branch/PR head is `a39f4af37b88450539bfd034c18dae10c89f8c5e`; the source tested by #322 remains `484c86b`. PR #11 remains open/draft/unmerged, base `custom` at `f297fab84d813a006634b9c2001931a5133c8900`.
+- Do not start the playback fix until every remaining #322 stage passes or the failure is diagnosed and corrected. The next application cycle should cover both continuous range-boundary starvation and large-seek target-deck preparation as a single cohesive playback-continuity scope, with independent end-to-end PCM continuity assertions for each.
