@@ -3060,3 +3060,26 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ### Branch / next work
 - PR #11 remains open/draft/unmerged, head `test/integrated-windows-build`, base `custom` at `f297fab84d813a006634b9c2001931a5133c8900`. Do not merge or modify `custom`, and do not push to upstream.
 - After #321 succeeds, restore Section 48's verified Public/Private/Unlisted playlist metadata in a separate commit with account/identity safeguards and focused tests, then run a separate exact-head Windows Portable ZIP. Do not combine it with this ambience correction.
+
+
+## 53. Release ambience weighted-palette correction — exact-head Windows Portable ZIP #321 passed (2026-12-21)
+
+### Exact application source and workflow
+- Application commit validated: `a5a8818478061dad438b0d847033055eb026471a`, `fix(collection): balance warm preference with artwork palette`.
+- Windows Portable ZIP [#321](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50734574795), run ID `50734574795`; result **success**. The PR workflow checked out merge ref `41eccca0fbccfae46fde48fb13eeea031235934c`, which contains application head `a5a8818` against the unchanged `custom` base.
+- Every substantive workflow step passed: Windows desktop tests, portable application build, Automix native runtime/on-demand model verification, ZIP packaging, in-place updater exercise, and artifact upload. Application build logged `BUILD SUCCESSFUL in 9m 56s`; distributable task logged `BUILD SUCCESSFUL in 48s`. Do not infer an aggregate test count: the downloaded workflow log does not provide a reliable total.
+- Automix verification confirmed Windows JNI DLL load, static runtime imports, target ONNX Runtime and on-demand model packaging.
+- All updater checks passed: replacement at the same portable path; wait for the jpackage launcher parent; transient Win32 file-lock retry (succeeded after 15 attempts); nested Gradle archive-root detection; ambiguous executable-root rejection without touching the original; rollback after simulated swap failure; ZIP traversal rejection; and installation/verification of the actual generated portable ZIP.
+
+### Artifact downloaded and inspected
+- Artifact: `BitChord-Custom-Portable-dev-test`; ID `17410323611`; outer wrapper size `280,186,374` bytes; uploaded ZIP SHA-256 `8cf455867f3c31205489c4bc1ac8a4a19bfb9b632dd9eda52c372ba3a57f4564`; expires `2026-12-28T05:33:15Z`.
+- [Download artifact from workflow #321](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50734574795/artifacts/17410323611).
+- Downloaded the wrapper and inspected it locally. It contains exactly one file, `BitChord-dev-test-windows-x64-portable.zip` (inner size `280,186,176` bytes; SHA-256 `ea1038b25130d43107792a79bc82d0e12b479d79ea23a35b28a041dbe7ad3cb9`). The inner ZIP has 384 entries, exactly the `BitChord/` root, `BitChord/BitChord.exe` and `BitChord/.bitchord-portable`; no MSI is present.
+- This confirms a valid Windows portable ZIP was built and uploaded. It has not been manually launched/visually accepted by the user.
+
+### Branch state and next task
+- The source change is isolated to `DesktopCollectionAmbience.kt` and `DesktopCollectionAmbienceTest.kt`; the modest warm preference and stronger-cool-swatch test both passed as part of the exact-head Windows test task.
+- PR #11 remains open, draft, and unmerged. Head branch: `test/integrated-windows-build`; base: `custom` at `f297fab84d813a006634b9c2001931a5133c8900`. This cycle did not change `custom` or the upstream repository.
+- Next application change, in its own commit: restore Section 48's verified Public/Private/Unlisted playlist visibility beside `Playlist` on the same metadata line. Reuse the existing YouTube Data API method and OAuth identity safeguards; require the exact active account/OIDC subject to remain active when the lookup completes; omit unknown, failed, unconfigured or unverified results; never infer privacy from cookies, ownership or cached playlist metadata; never put playlist privacy on albums.
+- Add focused tests for the three API privacy statuses, lookup eligibility and same-line metadata formatting (including album exclusion). Then wait for its own exact-head Windows Portable ZIP workflow to complete every stage before another application-code commit.
+- Keep manual Windows acceptance pending for ambience visuals and cover/header appearance. Do not merge this PR or change `custom` without explicit user approval.
