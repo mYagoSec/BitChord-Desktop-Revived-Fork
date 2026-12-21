@@ -57,7 +57,7 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 
 ### Immediate status (2026-12-21; supersedes older run numbers below)
 - **Latest application/test head:** `118d5a4ecde5f2c1e64025a6c3b952c99d794b9e` on `test/integrated-windows-build`.
-- **Latest exact-head Windows CI:** #341–#344 passed their complete Windows portable workflows. #345 failed only at `:desktopApp:test` for ambience assertions: 1,195 tests completed, 2 failed, 6 skipped; no portable ZIP was produced. The exact failures were fallback extent arguments still using 18dp while expecting the 36dp/244dp result, and too-strict 0.001 alpha tolerances on sRGB-packed 0.08/0.46 stops. Correction commit `118d5a4ecde5f2c1e64025a6c3b952c99d794b9e` fixes both fallback insets to 36dp and changes those two alpha tolerances to 0.003. Exact-head Windows Portable ZIP [#346](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50789684594), run ID `50789684594`, is in progress; do not push another application commit until it completes.
+- **Latest exact-head Windows CI:** #341–#344 passed their complete Windows portable workflows. #345 initially failed only in two ambience assertions (1,195 tests completed, 2 failed, 6 skipped); correction `118d5a4ecde5f2c1e64025a6c3b952c99d794b9e` fixed both. Windows Portable ZIP [#346](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50789684594), run ID `50789684594`, then passed every stage for exact head `118d5a4ecde5f2c1e64025a6c3b952c99d794b9e`: desktop tests, portable build, Automix/runtime/model check, ZIP packaging, real portable in-place updater test and artifact upload. Artifact `17434010666`: wrapper size 280,221,068 bytes, SHA-256 `1c8d833b2f3c13240b808131d15ceb103493a186193358be3800c09a94cff54f`, expires `2026-12-28T11:35:50Z`. This is the Actions wrapper, not the direct user-facing ZIP. Next queued app change: crop-editor preview guides and Reset crop; do not stack more app changes until its own exact-head CI completes.
 - **Previous attempt:** Windows Portable ZIP [#340](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50773137641), exact head `def4dd9bb983c272b6d24071728ce69552279d02`, failed only at `:desktopApp:compileKotlin`: `DesktopPlaylistOrganizationUi.kt` could not access `DesktopMenuRow` and `DesktopMenuDivider` because they were declared `private` in `DesktopSongMenuUi.kt`. Shared/UI tests and compilation before the desktopApp module passed; portable build/package steps were skipped.
 - **Compile fix:** commit `9fea7d38790fb47bde8cbef8a5a14e1adb8c6583` changes only the visibility of `DesktopMenuRow` and `DesktopMenuDivider` from private to internal so the sidebar can reuse the same menu surface components. No behavior or layout was changed in this correction. #341 is the exact validation of this fix.
 - **Sidebar organization/drag:** Windows Portable ZIP [#336](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50769788762), exact head `afc74dc1ce88c498d90caa66ec05fd0d766b87fa`, passed the full workflow. This validates whole-row playlist drag source, removal of the grip icon, row-sized drag decoration, pointer-relative offset, hover target state and visible insertion marker. The visual still needs manual acceptance in the final consolidated build.
@@ -3525,7 +3525,7 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Then continue crop-editor polish and Play/Shuffle/Download glyph refinement.
 - Keep the sidebar context-menu parity and exact automatic-playlist label audit on the remaining list.
 
-## 72. Raised collection ambience and smoother artwork gradients — #345 test failures fixed in #346 (2026-12-21)
+## 72. Raised collection ambience and smoother artwork gradients — Windows CI #346 passed (2026-12-21)
 
 ### Implementation
 - Application commit: `226bc37a3542fa544024331be7ff161686fb7a62` (`polish(collections): raise ambience and soften artwork fades`).
@@ -3536,10 +3536,10 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 
 ### Windows validation
 - Windows Portable ZIP [#345](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50787253214), run ID `50787253214`, failed at `:desktopApp:test` for exact app/test SHA `226bc37a3542fa544024331be7ff161686fb7a62`. The log reports 1,195 tests completed, 2 failed, 6 skipped. No portable build or artifact was produced.
-- Failure 1: `releaseAmbienceUsesCompactSafeFallbackBeforeLayoutMeasurement` at `DesktopCollectionAmbienceTest.kt:134`; both fallback test calls passed 18dp, although the new expected value 244dp assumes the production 36dp inset.
-- Failure 2: `releaseAmbienceUsesLongSoftFadeIntoThePageSurface` at `DesktopCollectionAmbienceTest.kt:111`; 0.08 and 0.46 alpha comparisons used 0.001 tolerance, smaller than the sRGB packed-alpha quantization error.
-- Correction commit `118d5a4ecde5f2c1e64025a6c3b952c99d794b9e` updates both fallback arguments to 36dp and relaxes only those two alpha assertions to 0.003. Production ambience code is unchanged by the correction.
-- Windows Portable ZIP [#346](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50789684594), run ID `50789684594`, validates exact head `118d5a4ecde5f2c1e64025a6c3b952c99d794b9e`; it is currently running. Do not stack another app commit before it finishes.
+- Failure 1: fallback geometry test calls used 18dp while expecting the 244dp value for the new 36dp production inset. Failure 2: 0.08/0.46 alpha checks used a tolerance smaller than sRGB packed-alpha quantization.
+- Correction commit `118d5a4ecde5f2c1e64025a6c3b952c99d794b9e` changes both fallback test arguments to 36dp and relaxes only those alpha assertions to 0.003; production ambience values remain unchanged.
+- Windows Portable ZIP [#346](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50789684594), run ID `50789684594`, passed every stage for exact SHA `118d5a4ecde5f2c1e64025a6c3b952c99d794b9e`: Windows desktop tests, portable build, Automix/native/model validation, ZIP packaging, real in-place updater validation and artifact upload.
+- Artifact ID `17434010666`, wrapper size `280,221,068` bytes, digest `sha256:1c8d833b2f3c13240b808131d15ceb103493a186193358be3800c09a94cff54f`, expires `2026-12-28T11:35:50Z`. Actions wrapper only; do not send it as the user-facing package.
 ### Next
 - Confirm #346 passes the correction and ambience implementation.
 - Then push custom crop-editor polish (rule-of-thirds guide plus Reset crop; preview-only, original upload bytes unchanged) as a separate application commit.
@@ -3547,14 +3547,13 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Preserve the sidebar context-menu parity requirement and the automatic-playlist label audit without changing AutoPlay/radio behavior.
 
 
-## 73. Ambience test correction — Windows CI #346 pending (2026-12-21)
+## 73. Ambience test correction — Windows CI #346 passed (2026-12-21)
 
 ### Correction
 - Application implementation remains `226bc37a3542fa544024331be7ff161686fb7a62`; this commit changes only `DesktopCollectionAmbienceTest.kt`.
 - Both null/NaN fallback geometry calls now pass `bottomInsetPx = 36f`, matching the production inset and the expected 244dp fallback extent.
-- The 0.08 and 0.46 vertical fade alpha assertions now use a 0.003 absolute tolerance to account for Compose's packed sRGB alpha representation. No production alpha values or gradient stops changed.
+- The 0.08 and 0.46 vertical fade alpha assertions use 0.003 absolute tolerance to account for Compose's packed sRGB alpha representation. No production alpha values or gradient stops changed.
 
 ### Validation
-- Windows Portable ZIP [#346](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50789684594), run ID `50789684594`, is in progress for exact test correction SHA `118d5a4ecde5f2c1e64025a6c3b952c99d794b9e`.
-- Previous #345 evidence: `:desktopApp:test` ran 1,195 tests, 2 failed, 6 skipped; the failures were these two assertions. Other desktop tests completed.
-- Do not push the next UI increment until #346 completes.
+- Windows Portable ZIP [#346](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50789684594), run ID `50789684594`, passed all 16 job steps for exact correction SHA `118d5a4ecde5f2c1e64025a6c3b952c99d794b9e`, including the complete Windows desktop test suite and portable updater validation.
+- Artifact ID `17434010666` is an Actions wrapper only; the consolidated, directly extractable user ZIP remains gated on remaining UI work.
