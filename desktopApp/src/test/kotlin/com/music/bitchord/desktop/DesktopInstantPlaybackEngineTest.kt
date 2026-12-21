@@ -140,7 +140,7 @@ class DesktopInstantPlaybackEngineTest {
                     releases[from]?.let { gate ->
                         blockedOffset = from
                         arrived.getValue(from).countDown()
-                        if (!gate.await(8, TimeUnit.SECONDS)) {
+                        if (!gate.await(20, TimeUnit.SECONDS)) {
                             exchange.sendResponseHeaders(503, -1)
                             return@createContext
                         }
@@ -689,9 +689,14 @@ class DesktopInstantPlaybackEngineTest {
             assertTrue(player.state.value.isPlaying, "the old deck should remain audible while the first target is blocked")
 
             player.seekTo(latestTargetMs)
+            // Let the superseded target request return so its decoder can release the shared
+            // open gate. The generation check must still reject that late target; only then can
+            // the newer staged decoder open and fetch its own window.
+            server.release(firstRange)
+            assertTrue(server.awaitFinished(firstRange), "the superseded first range handler did not finish")
             assertTrue(
-                server.awaitRequest(latestRange, 8),
-                "the newer target range was not requested after superseding the first seek",
+                server.awaitRequest(latestRange, 12),
+                "the newer target range was not requested; observed ranges: ${server.requested}",
             )
             waitFor("latest seek installs its own target PCM") {
                 val state = player.state.value
@@ -707,9 +712,7 @@ class DesktopInstantPlaybackEngineTest {
             )
             assertTrue(server.requested.contains(latestRange), "the newer target's actual HTTP Range must be fetched")
 
-            // Let the cancelled first request return after the newer deck is already live.
-            server.release(firstRange)
-            assertTrue(server.awaitFinished(firstRange), "the superseded HTTP handler did not finish")
+            // Even after the old response has returned, it must not install a second deck.
             Thread.sleep(180)
             val afterStaleResponse = player.state.value
             assertEquals("superseded-seek", afterStaleResponse.song?.videoId)

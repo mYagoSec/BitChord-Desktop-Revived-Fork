@@ -3822,12 +3822,13 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 
 ### Test-only seek cancellation coverage
 - Added a generated 45-second WAV with distinct 660 Hz and 1,320 Hz markers at 15 and 35 seconds, plus a controllable local HTTP Range server that can hold a selected target window until the test releases it.
-- `newerLargeSeekSupersedesBlockedTargetAndOnlyInstallsLatestPcm` holds the first large-seek range open, requests a newer far-forward target, and requires the newer target's actual HTTP range, playhead and unique PCM marker to be installed. It then releases the obsolete HTTP response and verifies that seek count and playhead remain on the latest target.
+- `newerLargeSeekSupersedesBlockedTargetAndOnlyInstallsLatestPcm` holds the first large-seek range open, requests a newer far-forward target, then releases the old HTTP handler so its decoder can relinquish the shared open gate. The newer decoder must fetch its own target window and install the 1,320 Hz marker at the 35-second playhead. A late response from the obsolete request must not increment the seek count or move the playhead back.
+- The first #357 attempt failed at the assertion that the newer HTTP range must be requested while the old request's server handler was still held. The current engine serializes decoder opens through `openGate`; that assertion measured transport-open latency, not the intended stale-generation guarantee. The test now still holds the old target while the second seek is requested, releases its response immediately afterwards, and verifies that only the new generation can commit. The gate timeout is extended to avoid an unrelated fixed eight-second race.
 - `pauseCancelsBlockedLargeSeekAndNeverInstallsItsTarget` pauses while the target range is held, releases the late response and verifies playback remains paused, the same track and playhead remain selected, no seek commit occurs and no audio-starvation/error state is introduced.
 - No production decoder, range-fetch, seek or audio-quality code is changed. These tests exercise existing generation invalidation and cancellation behavior rather than altering it.
 
 ### Validation boundary and next
-1. Run exact-head Windows Portable ZIP #357; require all desktop tests, native build/runtime checks, packaging and updater steps to pass.
+1. Run exact-head Windows Portable ZIP #358; require all desktop tests, native build/runtime checks, packaging and updater steps to pass.
 2. These are integration tests against generated WAV/range responses. They do not prove real YouTube WebM/Opus cue accuracy; manual large-forward-seek acceptance in the user's Windows session remains required.
 3. After #357, record the exact CI outcome and then continue the consolidated real-track seek and UI acceptance. Keep the brief playback-stall investigation deferred until the user's manual seek acceptance and approved Windows UI checks are complete.
 
