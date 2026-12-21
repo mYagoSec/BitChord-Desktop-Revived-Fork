@@ -26,6 +26,7 @@ import com.music.bitchord.ui.components.ArtworkHoverMode
 import com.music.bitchord.ui.components.desktopShelfCardCount
 import com.music.bitchord.ui.components.desktopShelfCardWidth
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import com.music.bitchord.ui.components.trackColumnWidth
 import com.music.bitchord.ui.player.rememberArtworkColors
@@ -9081,6 +9082,7 @@ private fun DesktopSidebarPlaylistRow(
     val thumbnailUrl = accountPlaylist?.thumbnailUrl ?: localPlaylist?.songs?.firstOrNull()?.thumbnailUrl
     var menuOpen by remember(identity) { mutableStateOf(false) }
     var dropHovered by remember(identity) { mutableStateOf(false) }
+    var organizationDropHovered by remember(identity) { mutableStateOf(false) }
     val songDrop = when {
         accountPlaylist != null -> Modifier.desktopSongDropTarget(
             onDrop = { payload -> onDropSongToAccount(accountPlaylist, payload) },
@@ -9097,9 +9099,13 @@ private fun DesktopSidebarPlaylistRow(
         label = title,
         selected = selected,
         thumbnailUrl = thumbnailUrl.takeIf { showPlaylistCovers },
-        modifier = songDrop.desktopPlaylistOrganizationDropTarget(onDropOrganization),
+        modifier = songDrop.desktopPlaylistOrganizationDropTarget(
+            onDrop = onDropOrganization,
+            onHoverChanged = { organizationDropHovered = it },
+        ),
         dropTargetHovered = dropHovered,
         dropTargetActive = dropHovered,
+        dropInsertionBefore = organizationDropHovered,
         onContextMenu = { menuOpen = true },
         dragItem = DesktopPlaylistOrganizationDragItem.Playlist(identity),
         pinned = pinned,
@@ -9167,6 +9173,7 @@ private fun DesktopSidebarItem(
     modifier: Modifier = Modifier,
     dropTargetHovered: Boolean = false,
     dropTargetActive: Boolean = false,
+    dropInsertionBefore: Boolean = false,
     onContextMenu: (() -> Unit)? = null,
     dragItem: DesktopPlaylistOrganizationDragItem? = null,
     pinned: Boolean = false,
@@ -9221,6 +9228,7 @@ private fun DesktopSidebarItem(
     }
     Row(
         modifier
+            .padding(top = if (dropInsertionBefore) 8.dp else 0.dp)
             .fillMaxWidth()
             .contextClick(onContextMenu)
             .clip(navShape)
@@ -9237,6 +9245,19 @@ private fun DesktopSidebarItem(
                 else selectedRim,
             )
             .desktopHoverFill(alpha = if (selected || dropTargetHovered) 0.035f else 0.075f)
+            .then(dragItem?.let { Modifier.desktopPlaylistOrganizationDragSource(it, label) } ?: Modifier)
+            .drawWithContent {
+                drawContent()
+                if (dropInsertionBefore) {
+                    val inset = 10.dp.toPx()
+                    drawLine(
+                        color = DesktopTheme.palette.navAccent,
+                        start = androidx.compose.ui.geometry.Offset(inset, 1.dp.toPx()),
+                        end = androidx.compose.ui.geometry.Offset(size.width - inset, 1.dp.toPx()),
+                        strokeWidth = 2.dp.toPx(),
+                    )
+                }
+            }
             .clickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -9250,20 +9271,6 @@ private fun DesktopSidebarItem(
             Spacer(Modifier.width(3.dp))
         }
         Spacer(Modifier.width(6.dp))
-        dragItem?.let { item ->
-            Box(
-                Modifier.size(19.dp).desktopPlaylistOrganizationDragSource(item),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    DesktopIcons.Actions.DragHandle,
-                    "Drag to organize",
-                    tint = DesktopSecondary.copy(alpha = 0.82f),
-                    modifier = Modifier.size(14.dp),
-                )
-            }
-            Spacer(Modifier.width(5.dp))
-        }
         if (logo != null) {
             Icon(painterResource(logo), label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(18.dp))
         } else if (thumbnailUrl != null) {
