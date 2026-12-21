@@ -12,7 +12,7 @@
 - **Integration target branch:** `custom`
 - **Integration PR:** [#11 — Integration: custom desktop build with isolated data and playback improvements](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/pull/11)
 - **Current PR #11 state (2026-12-21):** open, unmerged, draft; base `custom` (base SHA `f297fab84d813a006634b9c2001931a5133c8900`). Development remains on `test/integrated-windows-build`; later branch commits after the application/test SHA are documentation-only handoff refreshes. Latest playback application commit is `a6fcd5cf3bd4b89d1d0179fbaf1d67de803b5115`; the isolated test-import correction is `f899fe92b4bb26129e753a27f3c5c2bf0156806c`. Keep PR #11 open/draft; never merge without explicit user approval.
-- **Latest successful Windows Portable ZIP:** run [#333](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50767073586) passed every workflow stage for exact source/test commit `aef9039ce2b69acb192fb3b90b38d7f5945d21d9`. This validates provider-order playlist sorting, explicit A–Z/Z–A/Manual sort modes, inline folder expansion, the large-seek fallback, and a healthy-range PCM regression fixture. Artifact `BitChord-Custom-Portable-dev-test`: wrapper size 280,215,247 bytes; ID `17423746705`; GitHub SHA-256 `42f8169cd1ec744a67d67b06bcdc35059ffc8d026002cb045a4204142222cbab`; expires `2026-12-28T09:23:42Z`. [Workflow artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50767073586/artifacts/17423746705). This remains an intermediate build and must not be sent before the remaining accepted UI work is complete.
+- **Latest successful Windows Portable ZIP:** run [#341](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50774165460) passed every workflow stage for exact source/test commit `9fea7d38790fb47bde8cbef8a5a14e1adb8c6583`. It validates the pointer-anchored sidebar menus, Library Default/A–Z/Z–A sort menu, privacy-label/API removal and all prior integrated behavior. Artifact `BitChord-Custom-Portable-dev-test`: wrapper size 280,208,362 bytes; ID `17426584155`; GitHub SHA-256 `880dcf87477e40fdc81bc1d3d1f412c58aaae6bf4eabfe901da926ea485ed5dd`; expires `2026-12-28T10:03:06Z`. [Workflow artifact](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50774165460/artifacts/17426584155). Intermediate only; do not send before the accepted UI backlog is complete.
 - **User-facing direct download:** test prerelease [BitChord Windows Portable Test — CI #324](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/releases/tag/portable-test-324); [direct ZIP asset](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/releases/download/portable-test-324/BitChord-dev-test-windows-x64-portable.zip). The release contains exactly one asset: `BitChord-dev-test-windows-x64-portable.zip`, 280,205,406 bytes, SHA-256 `8afeb5b769565a4efa9ff57e30fae76377e500ec29435137ce6aba43da6da773`. Share this direct Release asset, never the Actions wrapper or a ChatGPT sandbox path.
 - **Current acceptance boundary:** run #333 passed Windows tests/build/Automix/package/updater. In addition to the one-time HTTP 500 fallback test from #327, it includes a healthy-range large-forward-seek fixture whose generated WAV changes from 220Hz to 880Hz at the target boundary; the test checks that output PCM really changes after the seek, not just the reported playhead. This validates the successful seek path for that WAV fixture, but not every format/network case in the user's live YouTube playback. Keep the manual far-seek symptom open until a consolidated build is tested on the user's PC. The user explicitly asked to prioritize the rest of the feature backlog rather than keep blocking on this issue. One brief audio stall was also observed; defer that investigation until the other approved work is finished.
 - **Immediately preceding Windows CI failure:** run [#323](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50740001407) for `a6fcd5c` stopped at `:desktopApp:compileTestKotlin` because `DesktopRangeStreamTest.kt` omitted the `java.util.concurrent.TimeUnit` import. Production compilation succeeded; test execution and packaging were skipped. The isolated import correction `f899fe9` was validated by #324; see Sections 62–64.- **Windows CI #250:** [run #250](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50133653016) failed at `:shared:jvmTest`: one newly added test, `PoTokenGeneratorTest.blockingAvailabilityCheckRunsOffCallerThreadAndCanBeCancelled`, failed before packaging. The test used `async` on the same `runBlocking` event-loop thread, then synchronously waited on a `CountDownLatch`; it starved its own coroutine, so the availability probe never entered within the assertion window. The production `PoTokenGenerator` compiled; no artifact was produced. This is a test-harness bug, not evidence that the production cancellation change failed.
@@ -56,8 +56,8 @@ The integration branch is intentionally separate from `custom`. PR #11 is open a
 ## 3. Current build / CI state — highest priority
 
 ### Immediate status (2026-12-21; supersedes older run numbers below)
-- **Latest application/test head:** `9fea7d38790fb47bde8cbef8a5a14e1adb8c6583` on `test/integrated-windows-build`. PR #11 remains open/draft/unmerged against `custom` SHA `f297fab84d813a006634b9c2001931a5133c8900`.
-- **Latest exact-head CI:** Windows Portable ZIP [#341](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50774165460), run ID `50774165460`, is **in progress** for exact head `9fea7d38790fb47bde8cbef8a5a14e1adb8c6583`. Checkout/setup/JDK/cache/version steps succeeded; Windows desktop tests are running. Do not push another application commit while this job is active. No artifact exists yet.
+- **Latest application/test head:** `5a6baef4ebd066c9a1d6a4aa093006bcaf24366d` on `test/integrated-windows-build`. PR #11 remains open/draft/unmerged against `custom` SHA `f297fab84d813a006634b9c2001931a5133c8900`.
+- **Latest completed exact-head CI:** Windows Portable ZIP [#341](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50774165460), run ID `50774165460`, passed all workflow stages for `9fea7d38790fb47bde8cbef8a5a14e1adb8c6583`, including Windows desktop tests, portable build, Automix/model checks, ZIP packaging, the real portable in-place updater test and artifact upload. **Current validation:** Windows Portable ZIP [#342](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50781906224), run ID `50781906224`, is in progress for application/test commit `5a6baef4ebd066c9a1d6a4aa093006bcaf24366d`; setup/version steps passed and Windows desktop tests are running. Do not push another application commit until #342 completes.
 - **Previous attempt:** Windows Portable ZIP [#340](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50773137641), exact head `def4dd9bb983c272b6d24071728ce69552279d02`, failed only at `:desktopApp:compileKotlin`: `DesktopPlaylistOrganizationUi.kt` could not access `DesktopMenuRow` and `DesktopMenuDivider` because they were declared `private` in `DesktopSongMenuUi.kt`. Shared/UI tests and compilation before the desktopApp module passed; portable build/package steps were skipped.
 - **Compile fix:** commit `9fea7d38790fb47bde8cbef8a5a14e1adb8c6583` changes only the visibility of `DesktopMenuRow` and `DesktopMenuDivider` from private to internal so the sidebar can reuse the same menu surface components. No behavior or layout was changed in this correction. #341 is the exact validation of this fix.
 - **Sidebar organization/drag:** Windows Portable ZIP [#336](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50769788762), exact head `afc74dc1ce88c498d90caa66ec05fd0d766b87fa`, passed the full workflow. This validates whole-row playlist drag source, removal of the grip icon, row-sized drag decoration, pointer-relative offset, hover target state and visible insertion marker. The visual still needs manual acceptance in the final consolidated build.
@@ -3445,14 +3445,14 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - The change adds an active-decoder fallback on staged preparation failure and refuses to publish a target playhead when the active decoder explicitly rejects seek. The new local HTTP test proves the one-time failure fallback. It does not yet prove the user's healthy-range far-forward seek symptom is fixed.
 - PR #11 remains open/draft/unmerged with base `custom` SHA `f297fab84d813a006634b9c2001931a5133c8900`. No changes to `custom` or upstream.
 
-## 68. Pointer-anchored sidebar menus, Library sort, and privacy cleanup — Windows CI #341 pending (2026-12-21)
+## 68. Pointer-anchored sidebar menus, Library sort, and privacy cleanup — Windows CI #341 passed (2026-12-21)
 
 ### Implementation and validation state
 - The sidebar sort/folder increment (#333) and whole-row playlist drag increment (#336) have both passed exact-head Windows Portable ZIP workflows.
 - Library sort changed from click-to-cycle to an explicit menu with Default, A–Z and Z–A. Date-based Added first/last remains unavailable because the current `ShelfItem` metadata has no trusted added timestamp; don't invent date order.
 - The user explicitly asked to remove playlist visibility labels. The branch no longer performs the YouTube Data API privacy lookup when opening a playlist, no longer formats Public/Private/Unlisted into the metadata line, and no longer includes the privacy endpoint helper/tests. Keep account/OAuth artwork-upload authorization unaffected.
 - Playlist/folder sidebar menus now use the common desktop pointer-anchored `DesktopMenuSurface`, not Material3 `DropdownMenu`. The menu surface's row/divider components were exposed as internal so the organization UI file can reuse them. CI #340 found only this Kotlin visibility error; commit `9fea7d3` fixes it.
-- Exact Windows Portable ZIP #341 is currently in progress for `9fea7d38790fb47bde8cbef8a5a14e1adb8c6583`. Setup, checkout, JDK, cache and version validation passed; Windows tests are running. The portable build, Automix checks, ZIP packaging, real updater validation and artifact upload have not run yet.
+- Exact Windows Portable ZIP #341 completed successfully for `9fea7d38790fb47bde8cbef8a5a14e1adb8c6583`. All desktop tests, portable build, Automix/model checks, ZIP packaging, real updater validation and artifact upload passed. Its artifact is retained for traceability only, not user delivery.
 - Do not send a ZIP from #333/#336 or any new intermediate build. Wait for the consolidated backlog to be complete.
 
 ### Remaining context-menu parity
@@ -3465,13 +3465,31 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Preserve actual AutoPlay recommendations, radio playback and the Liked Music collection. Continue tracing the exact UI element if an automatic-playlist label is still visible; remove only the text/badge, never the playback behavior.
 
 ### Next focused increments
-1. Wait for #341 to pass all workflow stages. If it fails, fix the exact failing test/compiler issue before further app code.
-2. Fix music drag-preview offset: normalize the pointer offset by the measured source-row size, map it into the fixed 252×68dp decoration size, and add tests for center, far-edge, out-of-range and invalid dimensions.
-3. Restrict artist/album clickable hitboxes to the actual visible text while retaining their weighted layout columns.
-4. Add a live insertion gap/marker while manually reordering songs in a playlist.
-5. Finish the remaining cover/ambience/action-icon visual adjustments and confirm which automatic-playlist badge is visible before removing any label.
-6. After the broad UI backlog, return to live YouTube large-seek manual acceptance and the deferred brief-stall investigation.
+1. Check #342, which now validates the song drag-preview pointer-offset normalization and its geometry tests. Do not stack app changes until the Windows workflow passes.
+2. Restrict artist/album clickable hitboxes to the actual visible text while retaining their weighted layout columns.
+3. Add a live insertion gap/marker while manually reordering songs in a playlist.
+4. Finish the remaining cover/ambience/action-icon visual adjustments and identify the exact automatic-playlist label before removing text only.
+5. After the broad UI backlog, return to live YouTube large-seek manual acceptance and the deferred brief-stall investigation.
 
 ### Branch/PR guard
 - PR #11 remains open/draft/unmerged. Base `custom` is still `f297fab84d813a006634b9c2001931a5133c8900`.
 - Do not merge, retarget or modify `custom`, and do not push to upstream.
+
+
+## 69. Song drag-preview pointer alignment — Windows CI #342 pending (2026-12-21)
+
+### Implementation
+- Application/test commit: `5a6baef4ebd066c9a1d6a4aa093006bcaf24366d` (`fix(desktop): align song drag preview with pointer position`).
+- `DesktopSongDragSourceNode` now retains its measured source-row `IntSize`. When a drag starts, the cursor's x/y offset is normalized against that actual row and scaled into the compact `252×68dp` preview; a drag beginning near the far right of a long row therefore keeps the same relative pointer position inside the preview.
+- The pure helper safely returns `Offset.Zero` for invalid source/decoration dimensions or non-finite pointer coordinates, and clamps offsets outside the source bounds.
+- Added four unit tests covering proportional center mapping, both preview edges/out-of-range clamping, invalid dimensions, and non-finite coordinates. No playback, bitrate, sample-rate, codec or artwork-resolution settings changed.
+
+### Windows validation
+- Windows Portable ZIP [#342](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50781906224), run ID `50781906224`, validates exact application/test commit `5a6baef4ebd066c9a1d6a4aa093006bcaf24366d`.
+- At this handoff refresh, setup/JDK/cache/version steps passed and `Windows desktop tests` were still running. Portable build, Automix/model verification, ZIP packaging, updater validation and artifact upload were pending.
+- Do not send artifact #341 or any intermediate ZIP as the consolidated user build. Do not push another application commit until #342 has completed.
+
+### Next
+- After #342 passes, constrain artist/album click targets to their visible text while keeping their weighted columns for alignment.
+- Then add a visible insertion gap/marker during manual song reordering, and continue the remaining artwork/ambience/action-icon polish.
+- Keep live YouTube far-seek manual acceptance open and leave the brief audio-stall investigation deferred until the approved UI backlog is complete.
