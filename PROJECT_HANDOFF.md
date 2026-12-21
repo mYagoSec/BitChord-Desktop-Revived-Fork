@@ -3143,3 +3143,37 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 
 ### Current gate
 - Windows Portable ZIP #322 remains the active exact-head validation for application commit `484c86b4a84701d522bec86e3e82a9818418ec44`; see Section 54. No application-code change is being stacked during this run.
+
+
+## 56. New user report: complete playback stop near 30 seconds — investigate range-boundary starvation (2026-12-21)
+
+### User-observed symptom
+- The user reports that, in the latest BitChord version they are currently using, a song stopped again at approximately `00:30`. The user does not know whether it happens on every song, but a complete playback stop is unacceptable and should not be treated as a normal micro-stutter.
+- This is a **new user report**, more severe than the earlier roughly sub-second stutters. Do not assume it has the same cause, and do not claim this issue is resolved or reproducible yet.
+- No playback log, exact track, stream bitrate, network trace, output device or recovery duration was supplied with this report. Do not invent these details or infer that the song ended naturally.
+
+### Strong source-level lead: YouTube range boundary / decoder buffer
+- The current desktop YouTube path sets `windowedReads = true` and reads audio through `DesktopRangeStream` using bounded HTTP Range requests.
+- `DesktopRangeStream.DEFAULT_WINDOW = 512 * 1024` bytes (512 KiB). Its code schedules the following range in advance while the current window is playing. `DesktopDecodeAhead.kt` itself documents that a YouTube stream can need a new 512 KiB request roughly every half-minute; that timing is consistent with the user's observation, but it is **not proof** of causation.
+- The range client currently has `callTimeout(requestTimeoutMs)`, with `requestTimeoutMs = 6_000` ms by default. A non-prefetch `fetchRange` makes up to two attempts, including retrying timeout/transport failures and transient 502–504 responses. A prefetched range is also awaited with a 6-second bound; when that future has failed, reading the boundary falls back to `fetchRange`.
+- The current `DesktopDecodeAhead` reserves only `AHEAD_SECONDS = 8` seconds of decoded audio. A delayed/slow next-range request can therefore outlast the decoded reserve. After the worker reports a decode stall, the playback engine sets buffering state and currently waits for `DECODE_STALL_RECOVERY_MS = 13_000` before requesting recovery (unless the decoder has already entered FAILED/EOF). A new source recovery is separately bounded by 15 seconds and the replacement must produce PCM before installation.
+- The engine companion comment still describes the custom range reader timeout as 20 seconds, but the current `DesktopRangeStream` constructor default is 6 seconds. Treat the comment as stale; do not tune based on it.
+- Current decoder prefetch only triggers proactive alternate-source preparation when the future range returns a CDN refusal (403/404/410). A timeout/transport exception on the prefetched future does not pass through that refusal callback; normal playback can reach the boundary and retry the next range instead. This distinction needs a deterministic integration test.
+
+### Existing test coverage and concrete gap
+- `DesktopRangeStreamTest` covers a stalled response body that retries once and succeeds, persistent gateway errors, ordinary range traversal, successful next-window prefetch, and a prefetched CDN refusal that is surfaced once while the current window remains readable.
+- `DesktopDecodeAheadTest` covers synthetic worker stalls, bounded consumer waits, later recovery, and failure-versus-EOF distinction.
+- `DesktopInstantPlaybackEngineTest` covers proactive recovery after a prefetched CDN 403 and asserts a maximum PCM write gap below 3 seconds. That test uses an explicit refusal response and does not model a slow/timed-out next Range response after the current song has already been playing.
+- No existing test found in this audit combines the real `DesktopRangeStream` timeout/retry path, a primed decode-ahead queue, crossing the next 512 KiB boundary, and measured sink write continuity.
+
+### Next diagnostic/fix cycle — prioritized before unrelated playback polish
+1. After the active Windows Portable ZIP #322 finishes, make a focused playback test/diagnostic commit before proceeding to other application features. Keep the exact existing playback quality, codec, sample rate, bitrate and source-walk budget.
+2. Add a deterministic local HTTP server test that successfully serves the first window, then stalls or delays the following window so the prefetch timeout/retry path is exercised while the first decoded audio is still playing. Advance the real/fake sink clock through the boundary and measure the largest PCM submission gap, recovery count, retry count, decoder state, and whether the song remains the same without rewind or permanent pause. Cover both transient recovery and terminal failure; do not reduce this to a test that only checks HTTP requests or eventual completion.
+3. Add bounded, URL-/account-free diagnostics for **subsequent** range requests (start/end offset, elapsed duration, cache hit/miss, prefetched versus on-demand, status or timeout/error class, retry attempt, and cancellation), so a future user trace can show whether the ~30-second boundary was the cause. Existing `DesktopPlaybackDiagnostics` mostly logs first-output timing; its current trace does not establish later range-request health. Do not log signed media URLs, cookies, authorization headers, account IDs or song titles.
+4. Re-evaluate range-prefetch deadline, retry policy, decode reserve and proactive recovery together using the deterministic test. Any timing change must be justified by an end-to-end write-gap result rather than by increasing all timeouts or buffers speculatively. Ensure failed next-window reads do not silently become normal EOF or an indefinitely paused track.
+5. Run the exact-head Windows Portable ZIP workflow for the isolated playback fix, and inspect the resulting artifact. The user must later confirm whether playback gets beyond the previously observed 30-second point and through several range boundaries; CI is not proof of real-network continuity.
+
+### Active workflow / repository gate at this handoff
+- Windows Portable ZIP #322 (run `50736868165`) remains active for playlist privacy application commit `484c86b4a84701d522bec86e3e82a9818418ec44`; at the last check, Windows desktop tests were still in progress and no artifact existed. See Section 54.
+- Do not push playback application code while #322 is active. Documentation-only updates are safe and use `[skip ci]`.
+- PR #11 remains open/draft/unmerged on `test/integrated-windows-build`, targeting `custom` at `f297fab84d813a006634b9c2001931a5133c8900`. Do not alter `custom`, upstream or merge without explicit approval.
