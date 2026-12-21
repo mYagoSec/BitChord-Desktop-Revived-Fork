@@ -3632,3 +3632,36 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ### Branch / PR guard
 - PR #11 remains open, draft and unmerged; base `custom`, head `test/integrated-windows-build`.
 - Do not merge, retarget or modify `custom`; do not push to upstream.
+ 
+## 77. Sidebar playlist context-menu action parity — Windows Portable ZIP #350 running (2026-12-21)
+
+### Implementation
+- Application/test commit: `11303819a3ff428a36800848d9187910d378bf18` (`feat(playlists): expose applicable actions in sidebar menus`).
+- The collection-page action-row renderer was extracted as `DesktopCollectionContextMenuItems` and is now shared by the page menu and the sidebar's existing pointer-anchored `DesktopMenuSurface`. The page menu retains its original actions and labels; the shared `onFind` callback is now nullable so the sidebar does not display a non-functional Find item.
+- Sidebar playlist menus now add applicable actions alongside Open playlist and actions, Pin/Unpin and folder operations: Shuffle, Play next, Add to queue, Start mix and export JSON/CSV. Remote playlists also expose Download all and Share; these two are deliberately omitted for on-device playlists.
+- Local actions resolve the current playlist from the live local playlist store by its stable local ID at click time. Remote actions verify the account identity, browse the selected playlist and follow every continuation before acting. Repeated continuation tokens fail closed rather than applying an action to an incomplete listing.
+- Download uses the existing collection-download pipeline. Share copies the playlist URL based on the selected browse ID. Export writes the fully loaded rows. Playback and queue actions reuse the existing playback/queue functions.
+- New helper `DesktopSidebarPlaylistActions.kt` builds only actions appropriate to local vs remote identity; `DesktopSidebarPlaylistActionsTest.kt` tests the available action set and dispatch mapping.
+- Files changed: `DesktopApp.kt`, `DesktopPlaylistOrganizationUi.kt`, `DesktopSongMenuUi.kt`, new `DesktopSidebarPlaylistActions.kt`, and new `DesktopSidebarPlaylistActionsTest.kt`.
+- The sidebar still does not expose page-only Find/duplicate/history, Save to library, or rename/delete directly: those require the opened page's search/history/library state and/or verified ownership. The explicit Open playlist and actions entry remains the safe route for those operations.
+
+### Windows validation
+- Windows Portable ZIP [#350](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50825647994), run ID `50825647994`, is running for exact source/test SHA `11303819a3ff428a36800848d9187910d378bf18`.
+- Last observed state: checkout, JDK 21, Gradle cache, local.properties and version validation passed. The Windows desktop test step was in progress; build, Automix verification, ZIP packaging, in-place updater helper and upload were pending.
+- No artifact had been uploaded at the last check. Do not treat this increment as validated until every workflow stage completes. Any Actions artifact remains a wrapper, not the directly extractable user ZIP.
+- Previous exact-head Windows Portable ZIP #349 passed all 12 workflow stages for glyph commit `56b7d69d076d692c402d3b2a2463e6f3eb9cc4c6`. Wrapper artifact ID `17445258640`, 280,226,020 bytes, digest `sha256:c95c788d31b9610cee8cc0b79a10eafeaeca50b841a5ff6f1af821e519aa5b58`, expires `2026-12-28T14:11:44Z`; traceability only.
+
+### Remaining review notes
+- Check that cancellation is propagated if a remote sidebar action is cancelled while paging, and that account identity is checked during pagination rather than only after it completes.
+- Confirm the shared menu refactor preserves the collection page's existing menu contents and guards, and verify the new local/remote menu-action tests in #350.
+- Continue exact automatic-playlist wording audit without changing AutoPlay, radio or Liked Music behavior.
+
+### Next
+1. Confirm #350 passes; diagnose and fix any compiler/test failure before stacking unrelated work.
+2. Address any remaining sidebar action state parity, including the existing download record's progress/update/remove state, using the same playlist identity.
+3. Continue the exact automatic-playlist label audit without removing playback semantics.
+4. After the approved UI backlog, return to live large-forward-seek manual acceptance and the deferred brief playback-stall investigation.
+
+### Branch / PR guard
+- PR #11 remains open, draft and unmerged; base `custom`, head `test/integrated-windows-build`.
+- Do not merge, retarget or modify `custom`; do not push to upstream.
