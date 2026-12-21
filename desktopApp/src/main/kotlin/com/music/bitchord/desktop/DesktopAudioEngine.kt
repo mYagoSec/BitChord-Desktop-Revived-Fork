@@ -2338,12 +2338,16 @@ class DesktopPlaybackEngine internal constructor(
                     if (command.generation == seekGeneration.get() && current === command.original) {
                         seekJob = null
                         DesktopTrackLog.log(
-                            "staged seek to " + command.millis + "ms failed; current decoder remains active: " + command.reason,
+                            "staged seek to " + command.millis + "ms failed; falling back to the active decoder: " + command.reason,
                         )
-                        _state.update { state ->
-                            if (state.song?.videoId == command.original.song.videoId) {
-                                state.copy(error = "Seek failed: " + command.reason.take(120))
-                            } else state
+                        if (performSeek(command.millis)) {
+                            DesktopTrackLog.log("active decoder accepted fallback seek to " + command.millis + "ms")
+                        } else {
+                            _state.update { state ->
+                                if (state.song?.videoId == command.original.song.videoId) {
+                                    state.copy(error = "Seek failed: " + command.reason.take(120))
+                                } else state
+                            }
                         }
                     }
                 }
@@ -2614,11 +2618,21 @@ class DesktopPlaybackEngine internal constructor(
         }
     }
 
-    private fun performSeek(millis: Long) {
+    private fun performSeek(millis: Long): Boolean {
         // Past the midpoint the listener is looking at — and seeking in — the incoming song, so
         // the blend is finished on the spot and the seek lands on that one.
         if (displaySwitched && upcoming != null) promoteUpcoming()
-        val track = current ?: return
+        val track = current ?: return false
+        // Do not flush the current output or publish the requested playhead if the active decoder
+        // refuses the seek. In particular, a failed direct fallback must not masquerade as success.
+        if (!track.decoder.seek(millis * 1_000)) {
+            DesktopTrackLog.log("seek rejected by active decoder at ${millis}ms")
+            _state.update { state ->
+                if (state.song?.videoId == track.song.videoId) state.copy(error = "Seek failed: active decoder rejected target")
+                else state
+            }
+            return false
+        }
         upcoming?.let { incoming ->
             if (incoming.preparedTransition != null || fadeRemaining > 0) {
                 incoming.decoder.seek(0)
@@ -2635,9 +2649,7 @@ class DesktopPlaybackEngine internal constructor(
         outgoingFilter.open()
         incomingFilter.open()
         if (wasBlending) endBlend()
-        val landed = track.decoder.seek(millis * 1_000)
-        // TEMP seek diagnostics.
-        DesktopTrackLog.log("seek performed: ${millis}ms on '${track.song.title}' ${if (landed) "ok" else "FAILED"}")
+        DesktopTrackLog.log("seek accepted: ${millis}ms on '${track.song.title}'")
         // The stretcher still holds audio from before the seek, which would play first; and a
         // listener who has moved the playhead is past the handoff, so the ease ends here — as it
         // does on Android.
@@ -2659,11 +2671,13 @@ class DesktopPlaybackEngine internal constructor(
             it.copy(
                 positionMs = millis,
                 mixing = false,
+                error = null,
                 positionSampledAtNanos = System.nanoTime(),
                 seeks = it.seeks + 1,
                 awaitingAudio = true,
             )
         }
+        return true
     }
 
     /** The track a second look is running for, started as it began playing. */
