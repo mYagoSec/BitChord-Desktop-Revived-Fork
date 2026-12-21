@@ -3597,5 +3597,37 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Prepared glyph-size candidate: `2a4c868b41ecd75d720c9f7b601304cc085a7f32` (not pushed; based on the immediately preceding docs head `9c0b96a`, so it must be rebased onto the latest branch head after #348 passes). Diff is limited to `DesktopAccentMode.kt`, `DesktopSharedPages.kt` and `DesktopAccentModeTest.kt`; it enlarges the collection action glyphs while preserving button bounds/hitboxes and includes the required `dp` test import.
 - Continue sidebar context-menu parity and identify the exact visible automatic-playlist label without changing AutoPlay/radio/Liked Music semantics.
 
+## 76. Collection action glyph sizing — Windows Portable ZIP #349 running (2026-12-21)
 
+### Implementation
+- Application/test commit: `56b7d69d076d692c402d3b2a2463e6f3eb9cc4c6` (`polish(collections): enlarge and center primary action glyphs`), directly based on the prior branch head `3ec89548a4c9e4fa6f057b4a86392980788310ce`.
+- The prepared glyph candidate was reapplied on top of the current branch tip after confirming that the only intervening changes were handoff documentation. The current handoff content was preserved.
+- `DesktopAccentMode.kt` now owns shared glyph-size helpers: circle action glyphs use 52% of the existing button diameter; labelled Play glyphs use 17dp in compact mode and 20dp in regular mode; icon-only Play scales with the circle.
+- `DesktopSharedPages.kt` uses the helpers for `DesktopPlayPill` and `DesktopCircleButton`. The button bounds, layout dimensions and clickable hitboxes are unchanged.
+- `DesktopAccentModeTest.kt` adds focused size assertions for 32/36/50dp circle buttons and compact/regular/icon-only Play pills. The code change is limited to these three files.
 
+### Windows validation
+- Windows Portable ZIP [#349](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50816746495), run ID `50816746495`, is running for the exact source/test SHA `56b7d69d076d692c402d3b2a2463e6f3eb9cc4c6`.
+- Last observed state: workflow/job `in_progress`; checkout, JDK 21, Gradle cache, local.properties and version validation steps succeeded. The Windows desktop test step had started/not yet reported a conclusion; portable build, Automix validation, packaging, in-place updater check and upload had not yet reported results.
+- No artifact had been uploaded at the last check. Do not treat the run as passed until every workflow stage is complete. Do not send any interim artifact; Actions artifacts are wrappers, not the directly extractable user ZIP.
+- The preceding crop-editor import correction remains validated by Windows Portable ZIP #348: all 12 workflow stages passed for `14f866215c0720d27791e13ac79efdf0c10f1f60`. Artifact wrapper ID `17438558631`, size 280,225,392 bytes, digest `sha256:ea41e389964b8d6c674ef012a701f92111049246174d99b7b3d259bc9086f310`; retained only for traceability.
+
+### Sidebar context-menu audit for the next increment
+- `DesktopPlaylistOrganizationContextMenu` already uses the pointer-anchored `DesktopMenuSurface` and exposes Open playlist and actions, Pin/Unpin, Move to/out of folder and New folder. Folder context menu exposes Rename/change colour, Pin/Unpin, Expand/Collapse, New folder and Delete.
+- The full collection-page menu is backed by `DesktopCollectionMenuActions` and the opened `DesktopCollectionPage`: shuffle, find, duplicate scan, history, start mix, queue, download, save/remove from library, share, export JSON/CSV, rename and delete. These actions depend on loaded song data, playlist-download/history state, account context and/or confirmed ownership. The sidebar generally receives only a `ShelfItem` or local playlist summary.
+- Do not pass main-page rename/delete callbacks from the currently opened collection into an arbitrary sidebar row; that could act on the wrong playlist. Do not add remote shuffle/download/export actions until the target playlist data and actual callbacks are available. Preserve the explicit Open playlist and actions route as the safe path into the full action context. Continue identifying only additional sidebar actions that can be correctly scoped to the row's identity and have real backing data.
+- Folder actions are already functionally covered; keep the existing pointer anchor and do not reintroduce Material3 `DropdownMenu` for these context menus.
+
+### Automatic-playlist label audit
+- A targeted case-insensitive scan of `DesktopApp.kt`, `DesktopPlaylistUi.kt`, `DesktopSearchClient.kt`, `DesktopAutoplay.kt`, `DesktopStrings.kt`, `DesktopShelfBrowsePage.kt`, `DesktopCollectionHeaderMetadata.kt` and `DesktopPlaylistOrganization.kt` found no literal visible "Automatic playlist", "Auto-generated" or equivalent label.
+- The exact visible label/location is still unidentified. Do not remove `AUTOPLAY`, the `RD` radio-mix handling, AutoPlay recommendations, radio playback or Liked Music semantics. Continue the UI wording audit only with a concrete visible source/label; ask for a screenshot/location only if code inspection cannot identify it.
+
+### Next
+1. Confirm Windows Portable ZIP #349 completes all desktop tests, portable build, Automix/runtime/model checks, ZIP packaging, real in-place updater validation and artifact upload for the exact commit above. Diagnose any failure before stacking another application change.
+2. Continue the remaining sidebar context-menu parity work with per-row identity and data/ownership guards; keep the menu pointer-anchored and do not fabricate actions whose inputs are only available after opening the collection.
+3. Continue the exact automatic-playlist label audit without changing AutoPlay/radio/Liked Music behavior.
+4. After the approved UI backlog, return to manual live YouTube large-forward-seek acceptance and the deferred brief playback-stall investigation. Do not reduce audio quality to mask either issue.
+
+### Branch / PR guard
+- PR #11 remains open, draft and unmerged; base `custom`, head `test/integrated-windows-build`.
+- Do not merge, retarget or modify `custom`; do not push to upstream.
