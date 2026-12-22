@@ -252,10 +252,18 @@ class DesktopAudioDecoderTest {
             val validSamples = decoder.sampleCount
             assertTrue(validSamples > 0, "the decoder returned an empty PCM block")
             val crossings = zeroCrossings(firstPcm, validSamples)
+            // Opus may return a 10 ms frame (480 samples), which has only about 26
+            // zero crossings at 1,320 Hz. Estimate frequency from the actual sample count
+            // instead of applying a block-size-dependent raw crossing threshold.
+            val estimatedHz = crossings * 48_000.0 / (2.0 * validSamples)
+            println(
+                "WEBM_OPUS_SEEK target_us=$targetUs samples=$validSamples crossings=$crossings " +
+                    "estimated_hz=$estimatedHz decoder_position_us=${decoder.positionUs} ranges=$requestedRanges",
+            )
             assertTrue(
-                crossings > 30,
+                estimatedHz in 1_100.0..1_540.0,
                 "the first post-seek PCM should be the 1,320 Hz target marker, not the 440 Hz cue audio; " +
-                    "got $crossings zero crossings from $validSamples samples",
+                    "estimated ${estimatedHz} Hz from $crossings zero crossings over $validSamples samples",
             )
 
             val afterSeekRanges = requestedRanges.drop(rangesBeforeSeek)
