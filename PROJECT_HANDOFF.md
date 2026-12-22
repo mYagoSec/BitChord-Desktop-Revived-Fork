@@ -3900,3 +3900,27 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ### Branch / PR guard
 - PR #11 remains open, draft and unmerged, targeting `custom`; all work stays on `test/integrated-windows-build`.
 - Do not merge, retarget or modify `custom`; do not push to upstream.
+
+
+## 86. Playlist download updates now require a complete paginated listing (candidate prepared for #364, 2026-12-22)
+
+### Audit finding
+- The Downloads page's `Update download` action called `DesktopSearchClient.browse(...)` and immediately passed the first page into `rememberPlaylistDownload`. For a playlist with a continuation, this refreshed the record from only the first page, retained old stragglers as if they were still current and cleared the stale marker. Newly added tracks after page one could therefore remain absent while the item looked updated.
+- The collection page's `downloadCollection` loop had the opposite unsafe outcome: on a continuation error it logged the failure, converted it to an empty final page and still committed the partial snapshot. This could make an incomplete listing look like a successful whole-playlist download.
+- Neither issue changes audio decoding or playback; both affect the completeness of whole-collection offline snapshots.
+
+### Prepared correction
+- Add shared suspend helper `loadCompleteCollectionListing` and use it for both `Download all` and `Update download`. It follows every continuation, preserves order and deduplicates newly appended pages by video ID.
+- A failed page propagates as a failure; a repeated continuation fails closed instead of looping. Callers catch ordinary failures, report that the complete listing could not be obtained, and do not call `rememberPlaylistDownload`; cancellation is rethrown. An existing offline record is therefore kept intact when an update cannot finish.
+- Add four focused tests: multi-page order/deduplication, fetch failure, repeated-token rejection and no-continuation fast path.
+- This prepared commit is based on `740f993f70238eada098e0d15ae24077d766a405`, but is intentionally not attached to the branch while Windows Portable ZIP #363 is running. Pushing it during the current run would trigger the configured cancel-in-progress behavior. No CI result is claimed yet.
+
+### Validation gate and next
+1. Allow exact-head #363 for the WebM/Opus fixture correction to finish and inspect the new XML failure reporter if the test step fails.
+2. Only after #363 completes, advance the branch to this prepared playlist-pagination commit and run exact-head Windows Portable ZIP #364.
+3. Verify the full Windows tests, required native analysis, portable build, Automix runtime/model checks, ZIP structure, in-place updater checks and artifact upload. Keep the previous collection record on any pagination failure.
+4. Manual Windows UI acceptance and live YouTube seek remain open; this helper's tests do not replace either.
+
+### Branch / PR guard
+- All work remains on `test/integrated-windows-build`; PR #11 stays open/draft/unmerged and targets `custom`.
+- Do not alter `custom`, merge without explicit approval or push to upstream.

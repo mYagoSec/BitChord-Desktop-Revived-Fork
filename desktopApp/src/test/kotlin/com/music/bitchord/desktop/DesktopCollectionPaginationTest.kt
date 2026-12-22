@@ -1,0 +1,102 @@
+package com.music.bitchord.desktop
+
+import com.music.bitchord.data.model.BrowseType
+import com.music.bitchord.data.model.Song
+import kotlinx.coroutines.runBlocking
+import java.io.IOException
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+class DesktopCollectionPaginationTest {
+    private fun song(id: String) = Song(
+        videoId = id,
+        title = "Track $id",
+        artist = "Test Artist",
+        thumbnailUrl = null,
+    )
+
+    private fun collection(
+        songs: List<Song> = listOf(song("a")),
+        continuation: String? = "page-2",
+    ) = DesktopCollection(
+        browseId = "VLtest",
+        title = "Test playlist",
+        subtitle = "Playlist",
+        thumbnailUrl = null,
+        type = BrowseType.PLAYLIST,
+        songs = songs,
+        continuation = continuation,
+    )
+
+    @Test
+    fun `all continuation pages are loaded in order before the listing is returned`() = runBlocking {
+        val requested = mutableListOf<String>()
+        val loaded = loadCompleteCollectionListing(collection()) { token, artist ->
+            assertEquals("Test Artist", artist)
+            requested += token
+            when (token) {
+                "page-2" -> Result.success(listOf(song("b"), song("c")) to "page-3")
+                "page-3" -> Result.success(listOf(song("d"), song("c")) to null)
+                else -> error("Unexpected continuation: $token")
+            }
+        }
+
+        assertEquals(listOf("page-2", "page-3"), requested)
+        assertEquals(listOf("a", "b", "c", "d"), loaded.songs.map(Song::videoId))
+        assertNull(loaded.continuation)
+    }
+
+    @Test
+    fun `a failed continuation aborts instead of returning a partial listing`() {
+        val failure = IOException("temporary network failure")
+        var requested = 0
+
+        val thrown = assertFailsWith<IOException> {
+            runBlocking {
+                loadCompleteCollectionListing(collection()) { _, _ ->
+                    requested++
+                    Result.failure(failure)
+                }
+            }
+        }
+
+        assertSame(failure, thrown)
+        assertEquals(1, requested)
+    }
+
+    @Test
+    fun `a repeated continuation token aborts before fetching it twice`() {
+        var requested = 0
+
+        val thrown = assertFailsWith<IllegalStateException> {
+            runBlocking {
+                loadCompleteCollectionListing(collection()) { token, _ ->
+                    requested++
+                    assertEquals("page-2", token)
+                    Result.success(listOf(song("b")) to "page-2")
+                }
+            }
+        }
+
+        assertTrue(thrown.message.orEmpty().contains("repeated a continuation"))
+        assertEquals(1, requested)
+    }
+
+    @Test
+    fun `a listing with no continuation does not make a page request`() = runBlocking {
+        var requested = false
+        val initial = collection(continuation = null)
+
+        val loaded = loadCompleteCollectionListing(initial) { _, _ ->
+            requested = true
+            error("No continuation should be requested")
+        }
+
+        assertEquals(initial, loaded)
+        assertEquals(false, requested)
+    }
+}

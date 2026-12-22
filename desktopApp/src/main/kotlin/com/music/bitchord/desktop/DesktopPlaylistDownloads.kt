@@ -170,6 +170,31 @@ object DesktopPlaylistDownloads {
 }
 
 /**
+ * Follows every continuation before a collection is committed as a playlist-download snapshot.
+ *
+ * A failed page or repeated token is an error, not a shorter successful listing: callers must
+ * leave the prior record alone rather than quietly replacing it with a partial collection.
+ */
+internal suspend fun loadCompleteCollectionListing(
+    initial: DesktopCollection,
+    fetchPage: suspend (token: String, artistFallback: String?) -> Result<Pair<List<Song>, String?>>,
+): DesktopCollection {
+    var listing = initial
+    val seenContinuations = HashSet<String>()
+    while (true) {
+        val token = listing.continuation ?: return listing
+        check(seenContinuations.add(token)) {
+            "Playlist pagination repeated a continuation; refusing an incomplete download."
+        }
+        val (songs, next) = fetchPage(token, listing.songs.firstOrNull()?.artist).getOrThrow()
+        listing = listing.copy(
+            songs = (listing.songs + songs).distinctBy(Song::videoId),
+            continuation = next,
+        )
+    }
+}
+
+/**
  * The refreshed listing leads and the old snapshot's stragglers follow: a
  * re-download re-orders the record to how the page lists them now, and keeps
  * the songs it once held that the page has let go — they were downloaded and

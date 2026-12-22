@@ -1719,26 +1719,21 @@ internal fun BitChordDesktopApp(
         // freezing it into a download record would only let it go stale.
         if (playlists.any { it.id == collection.browseId }) return
         scope.launch {
-            var listing = collection
-            while (listing.continuation != null) {
-                val token = listing.continuation ?: break
-                val (songs, next) = DesktopSearchClient
-                    .moreCollectionSongs(token, listing.songs.firstOrNull()?.artist)
-                    .fold(
-                        onSuccess = { it },
-                        onFailure = {
-                            DesktopTrackLog.log(
-                                "playlist download: listing stopped at ${listing.songs.size} rows: ${it.message}",
-                            )
-                            emptyList<Song>() to null
-                        },
-                    )
-                listing = listing.copy(
-                    songs = (listing.songs + songs).distinctBy(Song::videoId),
-                    continuation = next,
+            try {
+                val completeListing = loadCompleteCollectionListing(collection) { token, artist ->
+                    DesktopSearchClient.moreCollectionSongs(token, artist)
+                }
+                rememberPlaylistDownload(completeListing)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                DesktopTrackLog.log(
+                    "playlist download: could not load the complete listing for '${collection.title}': ${failure.message}",
+                )
+                DesktopPlayerHost.showMessage(
+                    "Could not load the complete playlist. No partial download was started.",
                 )
             }
-            rememberPlaylistDownload(listing)
         }
     }
 
@@ -1891,11 +1886,24 @@ internal fun BitChordDesktopApp(
             return
         }
         scope.launch {
-            DesktopSearchClient.browse(browseId = record.id, fallback = record.toBrowseItem())
-                .onSuccess { rememberPlaylistDownload(it) }
-                .onFailure {
-                    DesktopTrackLog.log("playlist update: '${record.title}' could not be reached: ${it.message}")
+            try {
+                val firstPage = DesktopSearchClient
+                    .browse(browseId = record.id, fallback = record.toBrowseItem())
+                    .getOrThrow()
+                val completeListing = loadCompleteCollectionListing(firstPage) { token, artist ->
+                    DesktopSearchClient.moreCollectionSongs(token, artist)
                 }
+                rememberPlaylistDownload(completeListing)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                DesktopTrackLog.log(
+                    "playlist update: '${record.title}' could not be completed: ${failure.message}",
+                )
+                DesktopPlayerHost.showMessage(
+                    "Could not update “${record.title}”: ${failure.message ?: "Unknown error"}. The existing download was kept.",
+                )
+            }
         }
     }
 
