@@ -4449,3 +4449,21 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ### Branch / PR guard
 - PR #11 remains open, draft and unmerged, targeting `custom`. The #373 run's head SHA was `88453668245dae3e88ee8ab7dd8aa7d74e4c54e4`; subsequent handoff-only commits do not change the validated code tree.
 - Continue only on `test/integrated-windows-build`. Do not change `custom`, retarget/merge without explicit approval, or push to upstream.
+
+
+## 114. Automated coverage audit for the remaining Windows acceptance pass (2026-12-22)
+
+### Existing automated coverage confirmed
+- Global menus and blur: `DesktopPanelMenuTest` exercises anchor placement, menu blur sampling, bottom-edge flipping, Escape restoration, outside-click dismissal, compact-menu scrolling, and a 1.5x Compose density case. `DesktopMenuPortalPlacementTest` separately covers root-coordinate conversion, adjacent-height selection, horizontal bias and viewport clamping. These are Compose/JVM tests, not a full native Windows right-click/mixed-DPI run.
+- Display scaling and blur policy: `DesktopDisplayScalingTest` covers controlled densities from 1x through 2x and pointer hit-testing under live test-density changes; `DesktopUiScaleSettingsTest` covers persisted app zoom presets; `DesktopBlurCustomizationTest` covers the single authoritative blur policy. The real Windows AWT monitor-DPI path still needs a native session check at 100% and 150%.
+- Playlist/folder ordering: `DesktopPlaylistReorderGestureTest`, `DesktopPlaylistOrganizationTest` and `DesktopPlaylistOrganizationDragRegistryTest` cover adjacent-swap math, boundaries, persistence, account-safe identities, opaque native tokens, single-consume/discard lifecycle. `DesktopSongDragAndDropTest` confirms that both song and organization payloads are accepted by shared sidebar auto-scroll targets. Actual Windows native drag movement, folder drop placement and wheel/edge scrolling while dragging remain manual.
+- Large seek and lyrics: `DesktopInstantPlaybackEngineTest` uses real FFmpeg decoding and local HTTP Range fixtures to check that a large forward seek keeps old audio flowing while target PCM loads, lands on the exact target-time audio marker, handles staged failures, lets the newest seek supersede old ones, and cancels a staged seek on pause. `DesktopRangeStreamTest` covers ranged-window behavior; `DesktopPlaybackPositionSyncTest` covers sampled playhead ownership; `DesktopLyricsSessionTest` prevents a late cancelled lyrics provider from publishing the prior song. None of these replaces a real YouTube live-stream seek with simultaneous audible-segment, visible playhead and lyric verification.
+- Spotify: `DesktopSpotifyLibraryAuthTest` covers single-flight token harvest and success after a caller is cancelled. `DesktopSpotifyPlaylistSnapshotTest` covers incremental updates, bounded write batches, cancellation propagation, session changes and rejection of partial snapshots after failures. The import dialog blocks its own dismissal while busy, rethrows cancellation and resets busy/progress in `finally`; navigation away while a real import is in flight is still a native/UI acceptance item.
+
+### Decision
+- This audit found no justified source change without the results of the remaining native acceptance pass. Do not add speculative interaction work or mark these checks complete based on JVM/Compose CI.
+- Run the manual checks in Section 109 together on the #373 portable candidate. Record pass/fail and concrete symptoms before changing code. Keep the brief playback-stall investigation deferred until live seek is verified.
+
+### Branch / PR guard
+- This section is documentation-only. PR #11 remains open/draft/unmerged and targets `custom`; the validated code tree remains `88453668245dae3e88ee8ab7dd8aa7d74e4c54e4`.
+- Continue only on `test/integrated-windows-build`; do not modify `custom`, retarget/merge without explicit approval, or push to upstream.
