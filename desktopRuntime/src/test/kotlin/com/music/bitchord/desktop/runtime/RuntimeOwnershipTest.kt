@@ -14,6 +14,11 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.Test
 import kotlin.test.*
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class RuntimeOwnershipTest {
@@ -163,5 +168,51 @@ class RuntimeOwnershipTest {
         assertEquals(listOf("last", "first"), order)
         assertTrue(worker.isCancelled)
         assertFailsWith<IllegalStateException> { owner.own("later") { AutoCloseable {} } }
+    }
+    @Test fun closingDuringResourceCreationClosesTheJustRegisteredResource() {
+        val owner = DesktopResourceOwner()
+        val creationEntered = CountDownLatch(1)
+        val releaseCreation = CountDownLatch(1)
+        val closeStarted = CountDownLatch(1)
+        val closeCount = AtomicInteger()
+        val registrationFailure = AtomicReference<Throwable?>(null)
+        val registration = thread(name = "resource-owner-register") {
+            try {
+                owner.own("racing") {
+                    creationEntered.countDown()
+                    check(releaseCreation.await(5, TimeUnit.SECONDS)) { "resource creation was not released" }
+                    AutoCloseable { closeCount.incrementAndGet() }
+                }
+            } catch (failure: Throwable) {
+                registrationFailure.set(failure)
+            }
+        }
+        var closer: Thread? = null
+        var closeWaitedForRegistration = false
+        try {
+            assertTrue(creationEntered.await(5, TimeUnit.SECONDS))
+            closer = thread(name = "resource-owner-close") {
+                closeStarted.countDown()
+                owner.close()
+            }
+            assertTrue(closeStarted.await(5, TimeUnit.SECONDS))
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (closer.state != Thread.State.BLOCKED && System.nanoTime() < deadline) {
+                Thread.yield()
+            }
+            closeWaitedForRegistration = closer.state == Thread.State.BLOCKED
+        } finally {
+            releaseCreation.countDown()
+            registration.join(5_000)
+            closer?.join(5_000)
+            owner.close()
+        }
+
+        assertTrue(closeWaitedForRegistration, "close must wait for a resource factory already holding the owner lock")
+        assertFalse(registration.isAlive, "resource registration thread must finish")
+        assertFalse(closer?.isAlive == true, "resource close thread must finish")
+        assertNull(registrationFailure.get())
+        assertEquals(1, closeCount.get(), "a resource registered concurrently with close must still close exactly once")
+        assertFailsWith<IllegalStateException> { owner.own("after-close") { AutoCloseable {} } }
     }
 }

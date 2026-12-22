@@ -43,14 +43,6 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
- * The desktop's answers to the shared player's [PlayerHost].
- *
- * The player itself is the phone's, line for line; this is only what sits
- * under it here — the desktop's settings, its FFmpeg Canvas decoder, its mixers
- * as outputs, its party, its translation client. The window keeps the few
- * pieces of live state it owns ([volumeLevel], [pipelineDialog]) up to date.
- */
-/**
  * Window-owned callbacks exposed by the process-wide player host.
  *
  * The player host outlives a hidden or disposed window, so these references must be
@@ -73,6 +65,13 @@ internal class DesktopPlayerHostWindowCallbacks {
     }
 }
 
+/**
+ * The desktop's process-wide implementation of the shared player's [PlayerHost].
+ *
+ * The shared player remains the common implementation; this object supplies desktop settings,
+ * FFmpeg Canvas decoding, audio outputs, party integration and translation. Window-scoped
+ * callbacks are grouped in [DesktopPlayerHostWindowCallbacks] and cleared on window disposal.
+ */
 internal object DesktopPlayerHost : PlayerHost {
     // This host is process-wide, so its flows must share the application lifetime.
     private val scope = DesktopApplicationResources.owner.scope
