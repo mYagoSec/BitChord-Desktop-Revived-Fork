@@ -7,6 +7,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
@@ -59,6 +60,23 @@ class DesktopSpotifyPlaylistSnapshotTest {
         assertEquals(listOf("matched-a", "matched-b", "matched-c"), loaded.songs.map(Song::videoId))
         assertEquals("Spotify test playlist", loaded.title)
         assertEquals(false, loaded.loading)
+    }
+
+    @Test
+    fun `an ordinary Spotify match failure remains an unresolved track`() = runBlocking {
+        val failure = spotifyMatchOrNull<Song> { throw IOException("match unavailable") }
+        assertEquals(null, failure)
+    }
+
+    @Test
+    fun `Spotify matching propagates coroutine cancellation`() = runBlocking {
+        val cancelled = CancellationException("matching cancelled")
+        val thrown = assertFailsWith<CancellationException> {
+            runBlocking {
+                spotifyMatchOrNull<Song> { throw cancelled }
+            }
+        }
+        assertSame(cancelled, thrown)
     }
 
     @Test

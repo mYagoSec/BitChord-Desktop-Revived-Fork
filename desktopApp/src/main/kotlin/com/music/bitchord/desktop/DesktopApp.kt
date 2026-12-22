@@ -1708,21 +1708,45 @@ internal fun BitChordDesktopApp(
     }
 
     /** Snapshot the listing into a record and ask for everything not yet in hand. */
-    fun rememberPlaylistDownload(listing: DesktopCollection) {
-        if (deferUntilLibraryRestored { rememberPlaylistDownload(listing) }) return
-        val record = DesktopPlaylistDownloads.remember(
-            listing.copy(songs = listing.songs.filter { it.unresolvedSpotifyTrack() == null }),
-            downloads,
-        )
-        stalePlaylistDownloads = stalePlaylistDownloads - record.id
-        val missing = tracksMissingOffline(
-            record.songs,
-            downloads.map(Song::videoId).toSet(),
-            downloadInProgress,
-        )
-        if (missing.isNotEmpty()) DesktopDownloadQueue.enqueueAll(missing)
-        DesktopTrackLog.log(
-            "playlist download: '${record.title}' — ${record.songs.size - missing.size} of ${record.songs.size} in hand",
+    fun rememberPlaylistDownload(
+        listing: DesktopCollection,
+        verifyBeforeCommit: (() -> Unit)? = null,
+    ) {
+        val commitSnapshot = {
+            val record = DesktopPlaylistDownloads.remember(
+                listing.copy(songs = listing.songs.filter { it.unresolvedSpotifyTrack() == null }),
+                downloads,
+            )
+            stalePlaylistDownloads = stalePlaylistDownloads - record.id
+            val missing = tracksMissingOffline(
+                record.songs,
+                downloads.map(Song::videoId).toSet(),
+                downloadInProgress,
+            )
+            if (missing.isNotEmpty()) DesktopDownloadQueue.enqueueAll(missing)
+            DesktopTrackLog.log(
+                "playlist download: '${record.title}' — ${record.songs.size - missing.size} of ${record.songs.size} in hand",
+            )
+        }
+
+        if (verifyBeforeCommit == null) {
+            if (deferUntilLibraryRestored { rememberPlaylistDownload(listing) }) return
+            commitSnapshot()
+            return
+        }
+
+        commitPlaylistDownloadWhenReady(
+            deferUntilLibraryRestored = { action -> deferUntilLibraryRestored(action) },
+            verifyContext = verifyBeforeCommit,
+            onContextRejected = { failure ->
+                DesktopTrackLog.log(
+                    "playlist download: discarded '${listing.title}' because its account context changed: ${failure.message}",
+                )
+                DesktopPlayerHost.showMessage(
+                    "The active YouTube Music account or profile changed. The existing offline playlist was kept.",
+                )
+            },
+            commit = commitSnapshot,
         )
     }
 
@@ -1749,7 +1773,7 @@ internal fun BitChordDesktopApp(
                     DesktopSearchClient.moreCollectionSongs(token, artist)
                 }
                 verifyPlaylistAccountContext(accountContext)
-                rememberPlaylistDownload(completeListing)
+                rememberPlaylistDownload(completeListing) { verifyPlaylistAccountContext(accountContext) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -1929,7 +1953,7 @@ internal fun BitChordDesktopApp(
                         }
                     }
                     verifyPlaylistAccountContext(accountContext)
-                    rememberPlaylistDownload(completeListing)
+                    rememberPlaylistDownload(completeListing) { verifyPlaylistAccountContext(accountContext) }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -1957,7 +1981,7 @@ internal fun BitChordDesktopApp(
                     DesktopSearchClient.moreCollectionSongs(token, artist)
                 }
                 verifyPlaylistAccountContext(accountContext)
-                rememberPlaylistDownload(completeListing)
+                rememberPlaylistDownload(completeListing) { verifyPlaylistAccountContext(accountContext) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {

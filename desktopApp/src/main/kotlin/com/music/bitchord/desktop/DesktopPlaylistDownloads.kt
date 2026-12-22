@@ -6,6 +6,7 @@ import com.music.bitchord.data.model.Song
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.CancellationException
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 import java.util.prefs.Preferences
@@ -181,6 +182,39 @@ internal fun desktopPlaylistAccountContextMatches(
     expected: DesktopPlaylistAccountContext,
     current: DesktopPlaylistAccountContext,
 ): Boolean = expected == current
+
+
+/**
+ * Defers an offline playlist snapshot until the local library is restored, then validates the
+ * captured account/profile context immediately before committing. The verifier must run here,
+ * not only before queuing the callback: the selected account can change while restoration waits.
+ */
+internal fun commitPlaylistDownloadWhenReady(
+    deferUntilLibraryRestored: (() -> Unit) -> Boolean,
+    verifyContext: () -> Unit,
+    onContextRejected: (Exception) -> Unit,
+    commit: () -> Unit,
+) {
+    if (deferUntilLibraryRestored {
+            commitPlaylistDownloadWhenReady(
+                deferUntilLibraryRestored = deferUntilLibraryRestored,
+                verifyContext = verifyContext,
+                onContextRejected = onContextRejected,
+                commit = commit,
+            )
+        }
+    ) return
+
+    try {
+        verifyContext()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        onContextRejected(failure)
+        return
+    }
+    commit()
+}
 
 /**
  * Follows every continuation before a collection is committed as a playlist-download snapshot.

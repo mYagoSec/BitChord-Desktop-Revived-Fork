@@ -1,4 +1,5 @@
 package com.music.bitchord.desktop
+import kotlinx.coroutines.CancellationException
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -115,6 +116,17 @@ internal fun Song.unresolvedSpotifyTrack(): SpotifyTrack? {
  * page of them arrives, then every row swapped in place for its YouTube Music match, or marked as
  * having none. [update] applies a change to the page if it is still the one open.
  */
+
+/** Return null for an ordinary unavailable match, but never swallow coroutine cancellation. */
+internal suspend fun spotifyMatchOrNull(match: suspend () -> Song?): Song? =
+    try {
+        match()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
 internal suspend fun loadSpotifyPlaylist(
     playlistId: String,
     isOpen: () -> Boolean,
@@ -151,7 +163,7 @@ internal suspend fun loadSpotifyPlaylist(
         launch {
             gate.withPermit {
                 if (!isOpen()) return@withPermit
-                val match = runCatching { SpotifyImporter.matchTrack(track) }.getOrNull()
+                val match = spotifyMatchOrNull { SpotifyImporter.matchTrack(track) }
                 val row = match?.copy(thumbnailUrl = match.thumbnailUrl ?: track.imageUrl)
                     ?: track.asPendingSong().copy(videoId = SPOTIFY_MISSING_PREFIX + track.id)
                 update { page ->
@@ -403,8 +415,8 @@ internal suspend fun loadSpotifyPlaylistSnapshot(
     val lock = Any()
     var latest = initial
     load { transform ->
-        verifyContext()
         synchronized(lock) {
+            verifyContext()
             latest = transform(latest)
         }
     }
