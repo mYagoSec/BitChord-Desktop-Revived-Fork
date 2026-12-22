@@ -195,6 +195,17 @@ internal suspend fun loadCompleteCollectionListing(
 }
 
 /**
+ * A refreshed offline collection deliberately keeps removed tracks as a suffix, so those files
+ * remain accessible until the listener removes the collection record. The live listing is in
+ * sync when it matches the beginning of that snapshot; only missing or reordered live tracks
+ * should make the record stale again.
+ */
+internal fun playlistDownloadMatchesLiveListing(
+    liveSongIds: List<String>,
+    snapshot: List<Song>,
+): Boolean = liveSongIds == snapshot.take(liveSongIds.size).map(Song::videoId)
+
+/**
  * The refreshed listing leads and the old snapshot's stragglers follow: a
  * re-download re-orders the record to how the page lists them now, and keeps
  * the songs it once held that the page has let go — they were downloaded and

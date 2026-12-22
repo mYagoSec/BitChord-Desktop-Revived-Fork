@@ -3938,3 +3938,26 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Extended the pagination regression suite with a failure on page three after page two has already succeeded. The helper must propagate the exact failure and never return the two-page partial listing as a completed result.
 - This complements the first-page failure test, repeated-token rejection and full-order/deduplication test. The prepared pagination candidate now has five focused test cases plus two drag-token lifecycle tests.
 - The changes remain unattached while Windows Portable ZIP #363 runs. They will be included with the prepared candidate sequence only after that run completes; no CI result is claimed for this prepared follow-up.
+
+
+## 89. Playlist download freshness comparison respects preserved offline suffixes (candidate prepared, 2026-12-22)
+
+### Audit finding
+- `DesktopPlaylistDownloads.remember` intentionally stores the refreshed live listing first, then keeps songs from the previous offline snapshot that were removed from the live playlist. That makes already-downloaded files remain reachable until the whole collection record is removed.
+- `notePlaylistDownloadState` compared the live listing against the *entire* stored snapshot. Consequently, any intentionally preserved removed-track suffix made the collection look stale again the next time its live page was opened, even after a successful update.
+- The stale state should instead compare the live ordered IDs to the beginning of the stored snapshot. A live addition missing from the snapshot, or a changed live order, still marks it stale; a suffix of preserved removed songs does not.
+
+### Prepared correction and tests
+- Replace the full-list equality with `playlistDownloadMatchesLiveListing(liveSongIds, snapshot)`, which requires the exact live sequence to match the snapshot prefix of the same length.
+- Add four pure tests covering an exact match, retained removed-track suffix, a new live track missing from the snapshot and a changed live order.
+- This is independent of the pagination fix in Sections 86–88 and preserves the existing offline snapshot format and data. It does not delete any audio or rewrite stored records.
+- The candidate is based on `a07fb3b7f1d888b75d3a8a7d9c02130806132bc3` and is not attached to the active branch while Windows Portable ZIP #363 is still running.
+
+### Validation gate
+1. Validate #363 through the portable build, Automix verification, ZIP/updater exercise and artifact upload.
+2. After #363 completes, include this change with the prepared pagination/drag-registry tests on the working branch and validate all of them in the next exact-head Windows Portable ZIP run.
+3. Keep live YouTube seek and manual Windows UI acceptance open; this pure comparison test does not replace those checks.
+
+### Branch / PR guard
+- Work remains on `test/integrated-windows-build`; PR #11 stays open, draft and unmerged, targeting `custom`.
+- Do not modify `custom`, merge without explicit approval or push to upstream.

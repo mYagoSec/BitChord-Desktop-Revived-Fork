@@ -1499,7 +1499,7 @@ internal fun BitChordDesktopApp(
     fun notePlaylistDownloadState(loaded: DesktopCollection) {
         val record = DesktopPlaylistDownloads.recordOf(loaded.browseId) ?: return
         val fresh = loaded.songs.filter { it.unresolvedSpotifyTrack() == null }.map(Song::videoId)
-        stalePlaylistDownloads = if (fresh == record.songs.map(Song::videoId)) {
+        stalePlaylistDownloads = if (playlistDownloadMatchesLiveListing(fresh, record.songs)) {
             stalePlaylistDownloads - loaded.browseId
         } else {
             stalePlaylistDownloads + loaded.browseId
