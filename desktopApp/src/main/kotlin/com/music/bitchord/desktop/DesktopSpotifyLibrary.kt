@@ -396,14 +396,18 @@ internal fun DesktopSpotifyImportDialog(
  */
 internal suspend fun loadSpotifyPlaylistSnapshot(
     initial: DesktopCollection,
+    verifyContext: () -> Unit = {},
     load: suspend (applyUpdate: (((DesktopCollection) -> DesktopCollection) -> Unit)) -> Unit,
 ): DesktopCollection {
+    verifyContext()
     val lock = Any()
     var latest = initial
     load { transform ->
+        verifyContext()
         synchronized(lock) {
             latest = transform(latest)
         }
     }
+    verifyContext()
     return synchronized(lock) { latest }
 }

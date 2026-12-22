@@ -127,6 +127,28 @@ class DesktopCollectionPaginationTest {
     }
 
     @Test
+    fun `an account switch between pages aborts before appending the fetched page`() {
+        var sameAccount = true
+        var fetches = 0
+
+        val thrown = assertFailsWith<IllegalStateException> {
+            runBlocking {
+                loadCompleteCollectionListing(
+                    initial = collection(),
+                    verifyContext = { check(sameAccount) { "account changed" } },
+                ) { _, _ ->
+                    fetches++
+                    sameAccount = false
+                    Result.success(listOf(song("b")) to null)
+                }
+            }
+        }
+
+        assertEquals("account changed", thrown.message)
+        assertEquals(1, fetches)
+    }
+
+    @Test
     fun `a listing with no continuation does not make a page request`() = runBlocking {
         var requested = false
         val initial = collection(continuation = null)

@@ -4076,7 +4076,7 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ### Prepared correction
 - Reuse the existing `loadSpotifyPlaylist` resolver without requiring the collection page to remain visible. A new `loadSpotifyPlaylistSnapshot` accumulator applies incremental page and concurrent per-track transforms under a small lock, returning the complete resolved `DesktopCollection`.
 - The Spotify Update action now calls `rememberPlaylistDownload` only after that resolver returns successfully. Existing unresolved Spotify rows are filtered by the established snapshot path, and tracks no longer in the live list remain preserved by `mergedSnapshot`. If Spotify retrieval or matching fails, the prior offline record is kept and an error is reported. Cancellation is rethrown.
-- Add focused tests proving page increments plus concurrent per-track matches are all preserved, and a failure after a partial page propagates rather than returning a committable partial snapshot.
+- Add focused tests proving page increments plus concurrent per-track matches are all preserved, and a failure after a partial page propagates rather than returning a committable partial snapshot. Section 96 adds the separate account/profile context checks required before the resulting snapshot is committed.
 
 ### Validation gate
 1. Exact-head Windows Portable ZIP #365 is currently validating the sidebar playlist/folder drag auto-scroll and repeated playlist-entry identity follow-up. Do not push this change while #365 is active.
@@ -4086,3 +4086,26 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ### Branch / PR guard
 - Work remains on `test/integrated-windows-build`; PR #11 stays open, draft and unmerged, targeting `custom`.
 - Do not modify `custom`, merge without explicit approval or push upstream.
+
+
+## 96. Playlist refreshes are bound to the live account/profile context (prepared for #367, 2026-12-22)
+
+### Audit finding
+- The YTM sidebar action already attempted to cancel when the account changed, but compared a derived `activeAccount` value captured by the coroutine. Switching to the delegated live account ID is required so the guard observes the current selection, and the selected YouTube profile must also remain stable.
+- Whole-playlist downloads and offline updates could otherwise continue fetching continuation pages after an account/profile switch. Spotify playlist matching also uses the active YouTube Music session for its YTM matches, so a Spotify offline refresh must not commit results assembled under two different match contexts.
+- A successful first page from one account followed by a continuation or match from another must never be committed to the existing offline record.
+
+### Prepared correction
+- Add a small immutable `DesktopPlaylistAccountContext` snapshot (account ID, profile ID and signed-in state) and compare it with live delegated state during an operation.
+- Add optional `verifyContext` checks to both complete-listing accumulators. YTM pagination checks before and after every page fetch and before returning; Spotify snapshot accumulation checks before load, before every incremental page/track transform, and after the resolver completes.
+- Apply the same live-state check to `Download all`, `Update download` for YTM/Spotify, and remote sidebar playlist actions. On a mismatch the operation fails before `rememberPlaylistDownload`, leaving the previous offline record unchanged.
+- Add five tests: account/profile/sign-in identity matching, YTM switch between continuation pages, and Spotify session switch during a per-track match update.
+
+### Validation gate
+1. Exact-head Windows Portable ZIP #365 is still validating the sidebar auto-scroll and repeated-entry fixes. Do not push this prepared follow-up while #365 remains active.
+2. After #365 completes, attach this context-bound refresh work and the Spotify Update fix, then validate them together in exact-head Windows Portable ZIP #366 or #367 depending on candidate batching.
+3. Manual live YouTube seek and actual Windows sidebar drag/wheel behavior remain open.
+
+### Branch / PR guard
+- PR #11 remains open, draft and unmerged, targeting `custom`; all work remains on `test/integrated-windows-build`.
+- Do not modify `custom`, merge without explicit approval or push to upstream.

@@ -62,6 +62,24 @@ class DesktopSpotifyPlaylistSnapshotTest {
     }
 
     @Test
+    fun `a session switch during Spotify matching aborts the partial snapshot`() {
+        var sameSession = true
+        val thrown = assertFailsWith<IllegalStateException> {
+            runBlocking {
+                loadSpotifyPlaylistSnapshot(
+                    initial = initial(),
+                    verifyContext = { check(sameSession) { "session changed" } },
+                ) { applyUpdate ->
+                    applyUpdate { it.copy(songs = listOf(song("pending-a")), loading = false) }
+                    sameSession = false
+                    applyUpdate { it.copy(songs = listOf(song("matched-a"))) }
+                }
+            }
+        }
+        assertEquals("session changed", thrown.message)
+    }
+
+    @Test
     fun `failed Spotify resolution never returns a partial collection snapshot`() {
         val failure = IOException("Spotify match service unavailable")
         val thrown = assertFailsWith<IOException> {

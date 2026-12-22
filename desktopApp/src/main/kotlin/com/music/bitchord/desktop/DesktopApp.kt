@@ -1686,6 +1686,18 @@ internal fun BitChordDesktopApp(
         }
     }
 
+    /** Fail closed if the listener switches YouTube account/profile while a listing is resolving. */
+    fun verifyPlaylistAccountContext(expected: DesktopPlaylistAccountContext) {
+        check(
+            desktopPlaylistAccountContextMatches(
+                expected,
+                DesktopPlaylistAccountContext(activeAccountId, activeProfileId, youtubeSignedIn),
+            ),
+        ) {
+            "The active YouTube Music account or profile changed during playlist refresh."
+        }
+    }
+
     /** Snapshot the listing into a record and ask for everything not yet in hand. */
     fun rememberPlaylistDownload(listing: DesktopCollection) {
         if (deferUntilLibraryRestored { rememberPlaylistDownload(listing) }) return
@@ -1718,11 +1730,16 @@ internal fun BitChordDesktopApp(
         // The account's own in-app playlist is already a first-class local list;
         // freezing it into a download record would only let it go stale.
         if (playlists.any { it.id == collection.browseId }) return
+        val accountContext = DesktopPlaylistAccountContext(activeAccountId, activeProfileId, youtubeSignedIn)
         scope.launch {
             try {
-                val completeListing = loadCompleteCollectionListing(collection) { token, artist ->
+                val completeListing = loadCompleteCollectionListing(
+                    initial = collection,
+                    verifyContext = { verifyPlaylistAccountContext(accountContext) },
+                ) { token, artist ->
                     DesktopSearchClient.moreCollectionSongs(token, artist)
                 }
+                verifyPlaylistAccountContext(accountContext)
                 rememberPlaylistDownload(completeListing)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1731,7 +1748,7 @@ internal fun BitChordDesktopApp(
                     "playlist download: could not load the complete listing for '${collection.title}': ${failure.message}",
                 )
                 DesktopPlayerHost.showMessage(
-                    "Could not load the complete playlist. No partial download was started.",
+                    "Could not load the complete playlist. No partial download was started. ${failure.message ?: ""}",
                 )
             }
         }
@@ -1815,10 +1832,11 @@ internal fun BitChordDesktopApp(
         }
 
         val remote = identity as DesktopPlaylistOrganizationIdentity.Remote
-        if (activeAccount?.accountId != remote.accountId || !youtubeSignedIn) {
+        if (activeAccountId != remote.accountId || !youtubeSignedIn) {
             DesktopPlayerHost.showMessage("Switch to the account that contains this playlist to use its actions.")
             return
         }
+        val profileIdAtStart = activeProfileId
         if (action == DesktopSidebarPlaylistAction.SHARE) {
             shareCollection(
                 DesktopCollection(
@@ -1836,8 +1854,12 @@ internal fun BitChordDesktopApp(
         scope.launch {
             DesktopPlayerHost.showMessage("Loading “${title}”…")
             fun cancelForAccountSwitch(): Boolean {
-                if (activeAccount?.accountId == remote.accountId && youtubeSignedIn) return false
-                DesktopPlayerHost.showMessage("The active account changed. The playlist action was cancelled.")
+                if (
+                    activeAccountId == remote.accountId &&
+                    activeProfileId == profileIdAtStart &&
+                    youtubeSignedIn
+                ) return false
+                DesktopPlayerHost.showMessage("The active account or profile changed. The playlist action was cancelled.")
                 return true
             }
             try {
@@ -1880,12 +1902,16 @@ internal fun BitChordDesktopApp(
 
     /** The Update action on a stale record: fetch the live listing fresh, then merge. */
     fun updatePlaylistDownload(record: DesktopPlaylistDownload) {
+        val accountContext = DesktopPlaylistAccountContext(activeAccountId, activeProfileId, youtubeSignedIn)
         if (record.id.startsWith("spotify:playlist:")) {
             // Resolve every Spotify page and its YouTube Music matches before replacing the
-            // offline snapshot. Keep the prior record intact if any part of the refresh fails.
+            // offline snapshot. Keep the prior record intact if the YouTube match context changes.
             scope.launch {
                 try {
-                    val completeListing = loadSpotifyPlaylistSnapshot(record.toCollection()) { applyUpdate ->
+                    val completeListing = loadSpotifyPlaylistSnapshot(
+                        initial = record.toCollection(),
+                        verifyContext = { verifyPlaylistAccountContext(accountContext) },
+                    ) { applyUpdate ->
                         loadSpotifyPlaylist(
                             playlistId = record.id.removePrefix("spotify:playlist:"),
                             isOpen = { true },
@@ -1893,6 +1919,7 @@ internal fun BitChordDesktopApp(
                             applyUpdate(transform)
                         }
                     }
+                    verifyPlaylistAccountContext(accountContext)
                     rememberPlaylistDownload(completeListing)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -1909,12 +1936,18 @@ internal fun BitChordDesktopApp(
         }
         scope.launch {
             try {
+                verifyPlaylistAccountContext(accountContext)
                 val firstPage = DesktopSearchClient
                     .browse(browseId = record.id, fallback = record.toBrowseItem())
                     .getOrThrow()
-                val completeListing = loadCompleteCollectionListing(firstPage) { token, artist ->
+                verifyPlaylistAccountContext(accountContext)
+                val completeListing = loadCompleteCollectionListing(
+                    initial = firstPage,
+                    verifyContext = { verifyPlaylistAccountContext(accountContext) },
+                ) { token, artist ->
                     DesktopSearchClient.moreCollectionSongs(token, artist)
                 }
+                verifyPlaylistAccountContext(accountContext)
                 rememberPlaylistDownload(completeListing)
             } catch (cancelled: CancellationException) {
                 throw cancelled

@@ -169,6 +169,19 @@ object DesktopPlaylistDownloads {
     }
 }
 
+
+/** A YouTube session identity that must remain stable while a paginated playlist is refreshed. */
+internal data class DesktopPlaylistAccountContext(
+    val accountId: String?,
+    val profileId: String?,
+    val signedIn: Boolean,
+)
+
+internal fun desktopPlaylistAccountContextMatches(
+    expected: DesktopPlaylistAccountContext,
+    current: DesktopPlaylistAccountContext,
+): Boolean = expected == current
+
 /**
  * Follows every continuation before a collection is committed as a playlist-download snapshot.
  *
@@ -177,16 +190,23 @@ object DesktopPlaylistDownloads {
  */
 internal suspend fun loadCompleteCollectionListing(
     initial: DesktopCollection,
+    verifyContext: () -> Unit = {},
     fetchPage: suspend (token: String, artistFallback: String?) -> Result<Pair<List<Song>, String?>>,
 ): DesktopCollection {
+    verifyContext()
     var listing = initial
     val seenContinuations = HashSet<String>()
     while (true) {
-        val token = listing.continuation ?: return listing
+        val token = listing.continuation ?: run {
+            verifyContext()
+            return listing
+        }
         check(seenContinuations.add(token)) {
             "Playlist pagination repeated a continuation; refusing an incomplete download."
         }
+        verifyContext()
         val (songs, next) = fetchPage(token, listing.songs.firstOrNull()?.artist).getOrThrow()
+        verifyContext()
         listing = listing.copy(
             songs = (listing.songs + songs).distinctBy { it.setVideoId ?: it.videoId },
             continuation = next,
