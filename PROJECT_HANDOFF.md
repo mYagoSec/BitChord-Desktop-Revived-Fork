@@ -11,7 +11,7 @@
 - **Working branch:** `test/integrated-windows-build`
 - **Integration target branch:** `custom`
 - **Integration PR:** [#11 — Integration: custom desktop build with isolated data and playback improvements](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/pull/11)
-- **Current PR #11 state (2026-12-22):** open, unmerged, draft; base `custom` (base SHA `f297fab84d813a006634b9c2001931a5133c8900`). Exact application commit `23956ed1a6358c7c98318909cae3b4b1da890b68` adds deterministic regression coverage for `DesktopResourceOwner.close()` racing an in-flight resource factory; exact-head Windows Portable ZIP #374 passed all 14 workflow stages, with full details and artifact verification in Section 116. Earlier #373 remains the green validation of player-host callback lifetime and Listen Together cancellation preservation (Sections 110–113). The preceding #369-validated code commit `5dffe86c7d65e841932c08bd795a320919630562` consolidates remote sidebar playlist pagination and global-menu portal anchor/geometry coverage. PR #11 remains open/draft; never merge without explicit user approval.
+- **Current PR #11 state (2026-12-22):** open, unmerged, draft; base `custom` (base SHA `f297fab84d813a006634b9c2001931a5133c8900`). Exact application candidate `a3e04ca8bf2108e06bbdb80f81989a7f3c4dcc9c` replaces one-coroutine-per-Spotify-track scheduling with a fixed four-worker pool; focused concurrency/order/cancellation tests are in `7e4958a095f8606dcfc19a805b18fab67262dc94`. Exact-head Windows Portable ZIP #375 is running for that PR head; #374 remains the latest green pipeline (Section 116). Earlier player-host lifecycle and Listen Together cancellation fixes remain validated in #373. PR #11 remains open/draft; never merge without explicit user approval.
 - **Latest successful Windows Portable ZIP:** run [#374](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51194124976) passed for exact application commit `23956ed1a6358c7c98318909cae3b4b1da890b68`. All 14 workflow stages passed: Windows desktop tests (`:shared:jvmTest`, `:desktopRuntime:test`, `:desktopUi:jvmTest`, `:desktopApp:test`; `BUILD SUCCESSFUL in 9m 31s`), portable app build (`BUILD SUCCESSFUL in 1m 6s`), Automix native runtime, ZIP packaging, real updater checks and artifact upload. Artifact details and independent archive inspection are recorded in Section 116. No aggregate test count is claimed.
 - **User-facing direct download status:** no direct GitHub Release asset has been published for CI #374. Actions artifact `BitChord-Custom-Portable-dev-test` (ID `17604872641`) is a wrapper ZIP containing exactly one inner portable ZIP; do not present the wrapper as the user's directly extractable app. Its wrapper SHA-256 is `f7509b4d0b092837944542a1a377c64ca33493f60b45ab48dc7335c54f1581d1`; inner ZIP details are in Section 116. Artifact expires `2026-12-29T23:20:23Z`. The available GitHub connector exposes no Release-asset upload operation; do not invent a direct download URL.
 - **Current acceptance boundary (2026-12-22):** #374 validates the resource-owner concurrent-registration regression in addition to the full Windows portable pipeline. Manual Windows acceptance remains open for actual right-click/menu anchor placement, blur and input behavior at display scales 100% and 150%, playlist/folder drag and wheel scrolling, live YouTube far-forward seek (audible segment, playhead and lyrics together), and Spotify navigation/import cancellation. Synthetic fixtures and JVM/Compose CI do not prove live Windows/CDN behavior. Keep the brief playback-stall investigation deferred until live seek and UI acceptance are complete.
@@ -4505,4 +4505,27 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 
 ### Branch / PR guard
 - PR #11 remains open, draft, unmerged and based on `custom`; the validated application commit is `23956ed1a6358c7c98318909cae3b4b1da890b68`. This section is handoff-only documentation.
+- Continue only on `test/integrated-windows-build`; do not modify `custom`, retarget/merge without explicit approval, or push to upstream.
+
+
+## 117. Spotify playlist matching now uses a fixed worker pool (Windows Portable ZIP #375 running, 2026-12-22)
+
+### Audit finding and correction
+- Desktop Spotify playlist loading used `tracks.forEachIndexed { launch { gate.withPermit { ... } } }`. The semaphore capped simultaneous YouTube Music searches at four, but still created and retained one coroutine/job per Spotify track. A long playlist therefore created hundreds or thousands of suspended jobs while only four searches could run.
+- Added `forEachIndexedBounded`: it starts at most `min(parallelism, items.size)` worker coroutines, claims indexes atomically, checks caller cancellation between items, and joins the workers. It inherits the caller context so UI state updates continue on the same Compose dispatcher after each suspending lookup.
+- `loadSpotifyPlaylist` now uses that helper with the existing `MATCH_PARALLELISM = 4`. Source indexes are retained, so a slow match updates its original row and results remain in playlist order. Search matching, fallback placeholders, error handling, request concurrency and visible UI behavior are otherwise unchanged.
+- Added tests proving the fixed four-worker limit, stable original index/order despite out-of-order completion, and cancellation stopping queued tracks before workers claim them.
+
+### Validation status
+- Exact-head Windows Portable ZIP [#375](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51197381947) is validating PR head `7e4958a095f8606dcfc19a805b18fab67262dc94` (application change `a3e04ca8bf2108e06bbdb80f81989a7f3c4dcc9c`).
+- Until #375 completes, #374 (Section 116) remains the latest successful full Windows portable/native/updater pipeline. Do not treat #375 as green or publish its artifact before all stages pass.
+- This is a bounded-task/memory improvement inferred from the code structure; no measured RAM or speed benchmark is claimed.
+
+### Next
+- Confirm #375 exact-head Windows tests, portable build, Automix checks, real updater exercise and artifact upload. Correct any failure before proceeding.
+- A separate follow-up audit identified that Spotify playlist-page snapshots are cumulative full-list copies currently queued through an unbounded channel. Consider switching only that snapshot stream to conflation after #375 completes, because each newer snapshot subsumes the prior one. Preserve the latest snapshot and verify incremental loading semantics.
+- Native manual acceptance from Section 109 remains open; do not treat CI as verification of Windows UI, live YouTube seek or real Spotify navigation/import behavior.
+
+### Branch / PR guard
+- PR #11 remains open, draft, unmerged and based on `custom`; the application candidate under #375 is `a3e04ca8bf2108e06bbdb80f81989a7f3c4dcc9c`.
 - Continue only on `test/integrated-windows-build`; do not modify `custom`, retarget/merge without explicit approval, or push to upstream.
