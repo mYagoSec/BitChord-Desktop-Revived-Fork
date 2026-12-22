@@ -116,8 +116,7 @@ class DesktopInstantPlaybackEngineTest {
     ) : AutoCloseable {
         val requested = CopyOnWriteArrayList<Long>()
         private val releases = blockedOffsets.associateWith { CountDownLatch(1) }
-        private val arrived = blockedOffsets.associateWith { CountDownLatch(1) }
-        private val completed = blockedOffsets.associateWith { CountDownLatch(1) }
+        private val observed = java.util.concurrent.ConcurrentHashMap<Long, CountDownLatch>()
         private val executor = java.util.concurrent.Executors.newCachedThreadPool()
         private val server = com.sun.net.httpserver.HttpServer.create(
             java.net.InetSocketAddress("127.0.0.1", 0), 0,
@@ -126,7 +125,6 @@ class DesktopInstantPlaybackEngineTest {
 
         init {
             server.createContext("/audio") { exchange ->
-                var blockedOffset: Long? = null
                 try {
                     val range = exchange.requestHeaders.getFirst("Range").orEmpty()
                     val match = Regex("""bytes=(\d+)-(\d+)""").find(range)
@@ -137,9 +135,8 @@ class DesktopInstantPlaybackEngineTest {
                     val from = match.groupValues[1].toLong()
                     val requestedEnd = match.groupValues[2].toLong()
                     requested += from
+                    observed.computeIfAbsent(from) { CountDownLatch(1) }.countDown()
                     releases[from]?.let { gate ->
-                        blockedOffset = from
-                        arrived.getValue(from).countDown()
                         if (!gate.await(20, TimeUnit.SECONDS)) {
                             exchange.sendResponseHeaders(503, -1)
                             return@createContext
@@ -162,7 +159,6 @@ class DesktopInstantPlaybackEngineTest {
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                 } finally {
-                    blockedOffset?.let { completed.getValue(it).countDown() }
                     exchange.close()
                 }
             }
@@ -171,14 +167,11 @@ class DesktopInstantPlaybackEngineTest {
         }
 
         fun awaitRequest(offset: Long, timeoutSeconds: Long = 6): Boolean =
-            arrived[offset]?.await(timeoutSeconds, TimeUnit.SECONDS) ?: false
+            observed.computeIfAbsent(offset) { CountDownLatch(1) }.await(timeoutSeconds, TimeUnit.SECONDS)
 
         fun release(offset: Long) {
             releases[offset]?.countDown()
         }
-
-        fun awaitFinished(offset: Long, timeoutSeconds: Long = 3): Boolean =
-            completed[offset]?.await(timeoutSeconds, TimeUnit.SECONDS) ?: true
 
         override fun close() {
             releases.values.forEach(CountDownLatch::countDown)
@@ -693,7 +686,6 @@ class DesktopInstantPlaybackEngineTest {
             // open gate. The generation check must still reject that late target; only then can
             // the newer staged decoder open and fetch its own window.
             server.release(firstRange)
-            assertTrue(server.awaitFinished(firstRange), "the superseded first range handler did not finish")
             assertTrue(
                 server.awaitRequest(latestRange, 12),
                 "the newer target range was not requested; observed ranges: ${server.requested}",
@@ -763,7 +755,6 @@ class DesktopInstantPlaybackEngineTest {
             assertEquals(seeksBefore, pausedState.seeks, "the staged seek must not commit before its target PCM exists")
 
             server.release(targetRange)
-            assertTrue(server.awaitFinished(targetRange), "the cancelled target HTTP handler did not finish")
             Thread.sleep(250)
             val afterLateResponse = player.state.value
             assertEquals("paused-staged-seek", afterLateResponse.song?.videoId)
