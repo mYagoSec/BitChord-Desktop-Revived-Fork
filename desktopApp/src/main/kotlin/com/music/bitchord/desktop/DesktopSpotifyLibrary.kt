@@ -52,9 +52,11 @@ import com.music.bitchord.data.spotify.SpotifyPlaylist
 import com.music.bitchord.data.spotify.SpotifyTrack
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
+import java.util.concurrent.atomic.AtomicInteger
 
 /** The Library row that opens the Spotify account's playlists; the phone's browse id. */
 internal const val SPOTIFY_LIBRARY_ID = "app:spotify"
@@ -116,6 +118,32 @@ internal fun Song.unresolvedSpotifyTrack(): SpotifyTrack? {
  * having none. [update] applies a change to the page if it is still the one open.
  */
 
+
+/**
+ * Processes a collection with a fixed number of workers rather than creating one suspended
+ * coroutine per item. The action receives the original index so callers can publish out-of-order
+ * completions without changing the source ordering. Workers inherit the caller context.
+ */
+internal suspend fun <T> forEachIndexedBounded(
+    items: List<T>,
+    parallelism: Int,
+    action: suspend (index: Int, item: T) -> Unit,
+) = coroutineScope {
+    require(parallelism > 0) { "Parallelism must be positive." }
+    if (items.isEmpty()) return@coroutineScope
+
+    val nextIndex = AtomicInteger()
+    List(minOf(parallelism, items.size)) {
+        launch {
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val index = nextIndex.getAndIncrement()
+                if (index >= items.size) break
+                action(index, items[index])
+            }
+        }
+    }.joinAll()
+}
 
 /** Convert ordinary Spotify API errors into Result without swallowing coroutine cancellation. */
 internal suspend fun <T> spotifyResult(request: suspend () -> T): Result<T> =
@@ -197,21 +225,16 @@ internal suspend fun loadSpotifyPlaylist(
         pageConsumer.join()
     }
     check(tracks.isNotEmpty()) { "This Spotify playlist has no tracks." }
-    val gate = Semaphore(MATCH_PARALLELISM)
-    tracks.forEachIndexed { index, track ->
-        launch {
-            gate.withPermit {
-                if (!isOpen()) return@withPermit
-                val match = spotifyValueOrNull { SpotifyImporter.matchTrack(track) }
-                val row = match?.copy(thumbnailUrl = match.thumbnailUrl ?: track.imageUrl)
-                    ?: track.asPendingSong().copy(videoId = SPOTIFY_MISSING_PREFIX + track.id)
-                update { page ->
-                    if (index < page.songs.size) {
-                        page.copy(songs = page.songs.toMutableList().also { it[index] = row })
-                    } else {
-                        page
-                    }
-                }
+    forEachIndexedBounded(tracks, MATCH_PARALLELISM) { index, track ->
+        if (!isOpen()) return@forEachIndexedBounded
+        val match = spotifyValueOrNull { SpotifyImporter.matchTrack(track) }
+        val row = match?.copy(thumbnailUrl = match.thumbnailUrl ?: track.imageUrl)
+            ?: track.asPendingSong().copy(videoId = SPOTIFY_MISSING_PREFIX + track.id)
+        update { page ->
+            if (index < page.songs.size) {
+                page.copy(songs = page.songs.toMutableList().also { it[index] = row })
+            } else {
+                page
             }
         }
     }
