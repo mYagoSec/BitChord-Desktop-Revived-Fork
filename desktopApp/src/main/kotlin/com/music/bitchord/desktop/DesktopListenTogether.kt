@@ -699,7 +699,7 @@ internal object DesktopListenTogether {
                 // Older self-hosted servers did not expose previews. The confirmation step still
                 // works there; it simply cannot show members until the join completes.
                 if (problem.statusCode == 404 && problem.code == "http_404") {
-                    return@runCatching PartyPreview(code = cleaned)
+                    return@runCatchingPreservingCancellation PartyPreview(code = cleaned)
                 }
                 throw problem
             }
