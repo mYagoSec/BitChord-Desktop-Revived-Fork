@@ -3912,7 +3912,7 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ### Prepared correction
 - Add shared suspend helper `loadCompleteCollectionListing` and use it for both `Download all` and `Update download`. It follows every continuation, preserves order and deduplicates newly appended pages by video ID.
 - A failed page propagates as a failure; a repeated continuation fails closed instead of looping. Callers catch ordinary failures, report that the complete listing could not be obtained, and do not call `rememberPlaylistDownload`; cancellation is rethrown. An existing offline record is therefore kept intact when an update cannot finish.
-- Add four focused tests: multi-page order/deduplication, fetch failure, repeated-token rejection and no-continuation fast path.
+- Add five focused tests: multi-page order/deduplication, immediate and later-page fetch failure, repeated-token rejection and no-continuation fast path.
 - This prepared commit is based on `740f993f70238eada098e0d15ae24077d766a405`, but is intentionally not attached to the branch while Windows Portable ZIP #363 is running. Pushing it during the current run would trigger the configured cancel-in-progress behavior. No CI result is claimed yet.
 
 ### Validation gate and next
@@ -3931,3 +3931,10 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Added focused coverage for the sidebar drag registry: the AWT payload contains only its opaque process-local token (not account or private playlist identifiers), a successful drop consumes the token exactly once, and an abandoned transfer's completion callback can discard it so it cannot be replayed.
 - This complements the existing pure reorder-step tests, folder/order persistence tests and account-scoped pin tests. It does not validate actual Compose pointer routing, window-edge behavior or mouse-wheel scrolling while dragging; those remain manual Windows acceptance.
 - The two tests are prepared as a child of the playlist-pagination candidate commit. They will be attached to `test/integrated-windows-build` only after #363 finishes, then validated together in the next exact-head Windows Portable ZIP run. No CI result is claimed for this prepared follow-up.
+
+
+## 88. Late-page pagination failure is explicitly covered (prepared follow-up, 2026-12-22)
+
+- Extended the pagination regression suite with a failure on page three after page two has already succeeded. The helper must propagate the exact failure and never return the two-page partial listing as a completed result.
+- This complements the first-page failure test, repeated-token rejection and full-order/deduplication test. The prepared pagination candidate now has five focused test cases plus two drag-token lifecycle tests.
+- The changes remain unattached while Windows Portable ZIP #363 runs. They will be included with the prepared candidate sequence only after that run completes; no CI result is claimed for this prepared follow-up.

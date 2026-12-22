@@ -69,6 +69,28 @@ class DesktopCollectionPaginationTest {
     }
 
     @Test
+    fun `a later failed page aborts after earlier pages without returning a partial listing`() {
+        val failure = IOException("third-page network failure")
+        val requested = mutableListOf<String>()
+
+        val thrown = assertFailsWith<IOException> {
+            runBlocking {
+                loadCompleteCollectionListing(collection()) { token, _ ->
+                    requested += token
+                    when (token) {
+                        "page-2" -> Result.success(listOf(song("b")) to "page-3")
+                        "page-3" -> Result.failure(failure)
+                        else -> error("Unexpected continuation: $token")
+                    }
+                }
+            }
+        }
+
+        assertSame(failure, thrown)
+        assertEquals(listOf("page-2", "page-3"), requested)
+    }
+
+    @Test
     fun `a repeated continuation token aborts before fetching it twice`() {
         var requested = 0
 
