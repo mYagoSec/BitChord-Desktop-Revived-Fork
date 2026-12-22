@@ -4096,7 +4096,7 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - A successful first page from one account followed by a continuation or match from another must never be committed to the existing offline record.
 
 ### Prepared correction
-- Add a small immutable `DesktopPlaylistAccountContext` snapshot (account ID, profile ID and signed-in state) and compare it with live delegated state during an operation.
+- Add a small immutable `DesktopPlaylistAccountContext` snapshot (effective account ID, profile ID and signed-in state) and compare it with live delegated state during an operation. Effective account resolution mirrors the UI's first-saved-account fallback if the selected ID is absent.
 - Add optional `verifyContext` checks to both complete-listing accumulators. YTM pagination checks before and after every page fetch and before returning; Spotify snapshot accumulation checks before load, before every incremental page/track transform, and after the resolver completes.
 - Apply the same live-state check to `Download all`, `Update download` for YTM/Spotify, and remote sidebar playlist actions. On a mismatch the operation fails before `rememberPlaylistDownload`, leaving the previous offline record unchanged.
 - Add five tests: account/profile/sign-in identity matching, YTM switch between continuation pages, and Spotify session switch during a per-track match update.
@@ -4109,3 +4109,10 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ### Branch / PR guard
 - PR #11 remains open, draft and unmerged, targeting `custom`; all work remains on `test/integrated-windows-build`.
 - Do not modify `custom`, merge without explicit approval or push to upstream.
+
+
+## 97. Account-context guard uses the effective saved-account fallback (prepared follow-up, 2026-12-22)
+
+- During review, corrected the context guard to resolve the live effective account the same way the UI does: selected ID when it belongs to the saved account list, otherwise the first saved account. Comparing only the nullable selected ID would miss account-list removal/fallback changes and could incorrectly reject a stable fallback account.
+- The same resolver is used by remote sidebar playlist actions and by account-context snapshots for Download all / Update download. It is recomputed at each guard, so it observes current saved accounts and delegated selection state.
+- This is a correctness refinement to the prepared Section 96 work; it adds no new visible behavior other than allowing the actual fallback account while still cancelling on a change of effective account.
