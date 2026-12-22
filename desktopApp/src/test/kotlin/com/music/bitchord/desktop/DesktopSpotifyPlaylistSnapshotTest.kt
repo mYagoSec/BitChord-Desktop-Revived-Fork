@@ -2,12 +2,19 @@ package com.music.bitchord.desktop
 
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.Song
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.io.IOException
-import kotlinx.coroutines.CancellationException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
@@ -60,6 +67,52 @@ class DesktopSpotifyPlaylistSnapshotTest {
         assertEquals(listOf("matched-a", "matched-b", "matched-c"), loaded.songs.map(Song::videoId))
         assertEquals("Spotify test playlist", loaded.title)
         assertEquals(false, loaded.loading)
+    }
+
+    @Test
+    fun `Spotify matching uses a fixed worker pool and preserves original row order`() = runBlocking {
+        val items = (0 until 80).toList()
+        val parallelism = 4
+        val active = AtomicInteger()
+        val peak = AtomicInteger()
+        val allWorkersStarted = CompletableDeferred<Unit>()
+        val results = arrayOfNulls<Int>(items.size)
+
+        forEachIndexedBounded(items, parallelism) { index, item ->
+            val activeNow = active.incrementAndGet()
+            peak.updateAndGet { previous -> maxOf(previous, activeNow) }
+            if (activeNow == parallelism) allWorkersStarted.complete(Unit)
+            try {
+                withTimeout(5_000) { allWorkersStarted.await() }
+                delay((items.size - index).toLong() % 7L)
+                results[index] = item * 10
+            } finally {
+                active.decrementAndGet()
+            }
+        }
+
+        assertEquals(parallelism, peak.get())
+        assertEquals(items.map { it * 10 }, results.toList())
+        assertEquals(0, active.get())
+    }
+
+    @Test
+    fun `cancelling Spotify matching stops workers before they claim queued tracks`() = runBlocking {
+        val items = (0 until 100).toList()
+        val parallelism = 4
+        val started = AtomicInteger()
+        val allWorkersStarted = CompletableDeferred<Unit>()
+        val matching = launch {
+            forEachIndexedBounded(items, parallelism) { _, _ ->
+                if (started.incrementAndGet() == parallelism) allWorkersStarted.complete(Unit)
+                awaitCancellation()
+            }
+        }
+
+        withTimeout(5_000) { allWorkersStarted.await() }
+        matching.cancelAndJoin()
+
+        assertEquals(parallelism, started.get())
     }
 
     @Test
