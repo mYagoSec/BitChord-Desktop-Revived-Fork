@@ -4409,7 +4409,7 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Do not modify `custom`, retarget/merge without explicit approval, or push to upstream.
 
 
-## 112. Listen Together suspend boundaries now preserve coroutine cancellation (prepared for exact-head Windows ZIP #371, 2026-12-22)
+## 112. Listen Together suspend boundaries now preserve coroutine cancellation (Windows Portable ZIP #373 validating, 2026-12-22)
 
 ### Correction
 - Added `runCatchingPreservingCancellation`: ordinary throwables retain `Result.success` / `Result.failure` behavior, while the original `CancellationException` is rethrown immediately.
