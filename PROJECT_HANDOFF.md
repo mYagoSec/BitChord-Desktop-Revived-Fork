@@ -4065,3 +4065,24 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ### Branch / PR guard
 - PR #11 remains open, draft and unmerged, targeting `custom`; all work stays on `test/integrated-windows-build`.
 - Do not modify `custom`, retarget or merge without explicit approval, or push to upstream.
+
+
+## 95. Updating a Spotify offline playlist now commits only after full resolution (prepared for #366, 2026-12-22)
+
+### Audit finding
+- The Downloads-page `Update download` action special-cased Spotify records by merely calling `openCollection`. That opened the Spotify playlist UI, whose resolver updated the visible page but never called `rememberPlaylistDownload`. The stale offline record therefore was not actually refreshed by the Update action.
+- Spotify loading differs from YouTube Music pagination: Spotify pages arrive incrementally, then each row is resolved to its playable YouTube Music match (or retained as an unresolved Spotify row). The stored offline snapshot must not be replaced until the full track list and all matches have completed.
+
+### Prepared correction
+- Reuse the existing `loadSpotifyPlaylist` resolver without requiring the collection page to remain visible. A new `loadSpotifyPlaylistSnapshot` accumulator applies incremental page and concurrent per-track transforms under a small lock, returning the complete resolved `DesktopCollection`.
+- The Spotify Update action now calls `rememberPlaylistDownload` only after that resolver returns successfully. Existing unresolved Spotify rows are filtered by the established snapshot path, and tracks no longer in the live list remain preserved by `mergedSnapshot`. If Spotify retrieval or matching fails, the prior offline record is kept and an error is reported. Cancellation is rethrown.
+- Add focused tests proving page increments plus concurrent per-track matches are all preserved, and a failure after a partial page propagates rather than returning a committable partial snapshot.
+
+### Validation gate
+1. Exact-head Windows Portable ZIP #365 is currently validating the sidebar playlist/folder drag auto-scroll and repeated playlist-entry identity follow-up. Do not push this change while #365 is active.
+2. After #365 completes, attach this Spotify refresh correction and validate it with exact-head Windows Portable ZIP #366.
+3. Manual live YouTube seek and Windows interaction checks remain open; this Spotify snapshot unit test does not replace those acceptance steps.
+
+### Branch / PR guard
+- Work remains on `test/integrated-windows-build`; PR #11 stays open, draft and unmerged, targeting `custom`.
+- Do not modify `custom`, merge without explicit approval or push upstream.

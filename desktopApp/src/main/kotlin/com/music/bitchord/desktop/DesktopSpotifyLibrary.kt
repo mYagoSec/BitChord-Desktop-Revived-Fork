@@ -386,3 +386,24 @@ internal fun DesktopSpotifyImportDialog(
         )
     }
 }
+
+
+/**
+ * Runs the Spotify resolver without depending on a visible Compose page, collecting every
+ * incremental page and per-track YouTube match into one complete collection snapshot. Updates can
+ * arrive from different child coroutines, so serialize each transform instead of losing a
+ * concurrent row replacement.
+ */
+internal suspend fun loadSpotifyPlaylistSnapshot(
+    initial: DesktopCollection,
+    load: suspend (applyUpdate: (((DesktopCollection) -> DesktopCollection) -> Unit)) -> Unit,
+): DesktopCollection {
+    val lock = Any()
+    var latest = initial
+    load { transform ->
+        synchronized(lock) {
+            latest = transform(latest)
+        }
+    }
+    return synchronized(lock) { latest }
+}

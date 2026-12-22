@@ -1881,8 +1881,30 @@ internal fun BitChordDesktopApp(
     /** The Update action on a stale record: fetch the live listing fresh, then merge. */
     fun updatePlaylistDownload(record: DesktopPlaylistDownload) {
         if (record.id.startsWith("spotify:playlist:")) {
-            // Spotify listings are resolved with the page open; opening it refreshes instead.
-            openCollection(record.id, record.toBrowseItem())
+            // Resolve every Spotify page and its YouTube Music matches before replacing the
+            // offline snapshot. Keep the prior record intact if any part of the refresh fails.
+            scope.launch {
+                try {
+                    val completeListing = loadSpotifyPlaylistSnapshot(record.toCollection()) { applyUpdate ->
+                        loadSpotifyPlaylist(
+                            playlistId = record.id.removePrefix("spotify:playlist:"),
+                            isOpen = { true },
+                        ) { transform ->
+                            applyUpdate(transform)
+                        }
+                    }
+                    rememberPlaylistDownload(completeListing)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    DesktopTrackLog.log(
+                        "Spotify playlist update: '${record.title}' could not be completed: ${failure.message}",
+                    )
+                    DesktopPlayerHost.showMessage(
+                        "Could not update Spotify playlist “${record.title}”: ${failure.message ?: "Unknown error"}. The existing download was kept.",
+                    )
+                }
+            }
             return
         }
         scope.launch {

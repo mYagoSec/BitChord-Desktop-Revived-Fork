@@ -1,0 +1,77 @@
+package com.music.bitchord.desktop
+
+import com.music.bitchord.data.model.BrowseType
+import com.music.bitchord.data.model.Song
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.runBlocking
+import java.io.IOException
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertSame
+import kotlin.test.assertFailsWith
+
+class DesktopSpotifyPlaylistSnapshotTest {
+    private fun song(id: String) = Song(
+        videoId = id,
+        title = "Track $id",
+        artist = "Spotify artist",
+        thumbnailUrl = null,
+    )
+
+    private fun initial() = DesktopCollection(
+        browseId = "spotify:playlist:test-playlist",
+        title = "Spotify test playlist",
+        subtitle = "Spotify",
+        thumbnailUrl = null,
+        type = BrowseType.PLAYLIST,
+        songs = emptyList(),
+    )
+
+    @Test
+    fun `collects incremental pages and concurrent per-track match updates without losing rows`() = runBlocking {
+        val loaded = loadSpotifyPlaylistSnapshot(initial()) { applyUpdate ->
+            applyUpdate { it.copy(songs = listOf(song("pending-a"), song("pending-b")), loading = false) }
+            applyUpdate { it.copy(songs = listOf(song("pending-a"), song("pending-b"), song("pending-c"))) }
+            coroutineScope {
+                val first = async(Dispatchers.Default) {
+                    applyUpdate { page ->
+                        page.copy(songs = page.songs.toMutableList().also { it[0] = song("matched-a") })
+                    }
+                }
+                val second = async(Dispatchers.Default) {
+                    applyUpdate { page ->
+                        page.copy(songs = page.songs.toMutableList().also { it[1] = song("matched-b") })
+                    }
+                }
+                val third = async(Dispatchers.Default) {
+                    applyUpdate { page ->
+                        page.copy(songs = page.songs.toMutableList().also { it[2] = song("matched-c") })
+                    }
+                }
+                first.await()
+                second.await()
+                third.await()
+            }
+        }
+
+        assertEquals(listOf("matched-a", "matched-b", "matched-c"), loaded.songs.map(Song::videoId))
+        assertEquals("Spotify test playlist", loaded.title)
+        assertEquals(false, loaded.loading)
+    }
+
+    @Test
+    fun `failed Spotify resolution never returns a partial collection snapshot`() {
+        val failure = IOException("Spotify match service unavailable")
+        val thrown = assertFailsWith<IOException> {
+            runBlocking {
+                loadSpotifyPlaylistSnapshot(initial()) { applyUpdate ->
+                    applyUpdate { it.copy(songs = listOf(song("pending-a")), loading = false) }
+                    throw failure
+                }
+            }
+        }
+        assertSame(failure, thrown)
+    }
+}
