@@ -4384,3 +4384,25 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ### Branch / PR guard
 - Work remains on `test/integrated-windows-build`; PR #11 remains open/draft/unmerged and targets `custom`. The application candidate under #370 is `4b79f9348d05bae7633d5191ccc757f681fab4ab`; this handoff refresh is documentation-only and uses `[skip ci]`.
 - Do not change `custom`, retarget/merge without explicit approval, or push to upstream.
+
+
+## 111. Follow-up audit: preserve coroutine cancellation in Listen Together request results (identified after #369, 2026-12-22)
+
+### Audit finding
+- Several suspend request boundaries in `DesktopListenTogether` are wrapped in Kotlin `runCatching`: primary/fallback party entry, party preview, and server-health probing. `runCatching` captures `CancellationException` as a regular failure.
+- A cancelled preview or party-entry operation can therefore be reported/logged as an ordinary request failure rather than stopping its caller cleanly. A cancelled health probe can be translated into an offline result, allowing a superseded health job to publish stale status after a replacement probe starts.
+- The WebSocket reconnect loop already rethrows cancellation explicitly, and its ping/report children are structured under the socket session; do not change their protocol or cadence as part of this follow-up.
+
+### Next focused correction — not yet implemented
+1. After exact-head Windows Portable ZIP #370 finishes, add a small suspend-result helper that returns ordinary exceptions as `Result.failure` but rethrows the original `CancellationException`.
+2. Use it only at the suspend request boundaries in party entry, preview, health probing and response-body reading where cancellation must terminate the current operation.
+3. Add deterministic tests for ordinary request failure and cancellation identity/propagation. Keep fallback eligibility, user-facing ordinary failure handling, request order, timeouts, socket protocol and playback untouched.
+
+### Validation boundary
+- This is a source-audit finding, not an implemented or CI-validated fix. No new behavior is claimed yet.
+- Do not stack this change onto #370 while its Windows test stage is running; validate it in a separate exact-head Windows Portable ZIP after #370 completes.
+- The manual Windows acceptance backlog from Section 109 remains open; the brief playback-stall investigation remains deferred until live seek and UI acceptance are complete.
+
+### Branch / PR guard
+- Continue only on `test/integrated-windows-build`. PR #11 stays open/draft/unmerged and targets `custom`.
+- Do not modify `custom`, retarget/merge without explicit approval, or push to upstream.
