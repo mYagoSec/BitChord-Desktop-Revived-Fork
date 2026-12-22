@@ -174,7 +174,7 @@ internal object DesktopListenTogether {
         persistence.saveString(KEY_ACTIVE_SERVER, "")
         if (staleCode.isNotBlank() && staleToken.isNotBlank()) {
             scope.launch {
-                runCatching {
+                runCatchingPreservingCancellation {
                     http.post("$staleServer/api/parties/$staleCode/leave") {
                         header("Authorization", "Bearer $staleToken")
                     }
@@ -305,14 +305,14 @@ internal object DesktopListenTogether {
             )
         }
         val primary = resolveIdleServer()
-        val first = runCatching { request(who, primary) }
+        val first = runCatchingPreservingCancellation { request(who, primary) }
         val attempt = if (
             first.isFailure &&
             primary != DEFAULT_SERVER &&
             DEFAULT_SERVER.isNotBlank() &&
             first.exceptionOrNull()?.let(::isEligibleForFallback) == true
         ) {
-            runCatching { request(who, DEFAULT_SERVER) }
+            runCatchingPreservingCancellation { request(who, DEFAULT_SERVER) }
                 .onSuccess {
                     effectiveIdleServerBase = DEFAULT_SERVER
                     _serverStatus.value = ServerStatus(Health.ONLINE, isFallback = true)
@@ -361,7 +361,7 @@ internal object DesktopListenTogether {
         _activity.value = emptyList()
         _state.value = State()
         if (code != null && held != null && server.isNotBlank()) {
-            runCatching {
+            runCatchingPreservingCancellation {
                 http.post("$server/api/parties/$code/leave") {
                     header("Authorization", "Bearer $held")
                 }
@@ -427,7 +427,7 @@ internal object DesktopListenTogether {
 
     private fun send(frame: JsonObject) {
         val live = session ?: return
-        scope.launch { runCatching { live.send(Frame.Text(frame.toString())) } }
+        scope.launch { runCatchingPreservingCancellation { live.send(Frame.Text(frame.toString())) } }
     }
 
     /**
@@ -517,7 +517,7 @@ internal object DesktopListenTogether {
             put("type", "ping")
             put("clientMs", sentAt)
         }
-        runCatching { send(Frame.Text(frame.toString())) }
+        runCatchingPreservingCancellation { send(Frame.Text(frame.toString())) }
     }
 
     private suspend fun DefaultClientWebSocketSession.reportLoop() {
@@ -529,7 +529,7 @@ internal object DesktopListenTogether {
                 put("positionMs", position)
                 put("isPlaying", _state.value.playback.isPlaying)
             }
-            runCatching { send(Frame.Text(frame.toString())) }
+            runCatchingPreservingCancellation { send(Frame.Text(frame.toString())) }
         }
     }
 
@@ -689,7 +689,7 @@ internal object DesktopListenTogether {
                 PartyException("bad_code", "A party code is six letters or digits."),
             )
         }
-        runCatching {
+        runCatchingPreservingCancellation {
             refuseIfRecentlyKicked(cleaned)
             val base = resolveIdleServer()
             if (base.isBlank()) throw PartyException("no_server", "Set the party server address first.")
@@ -713,7 +713,7 @@ internal object DesktopListenTogether {
         code.filter(Char::isLetterOrDigit).uppercase().take(CODE_LENGTH)
 
     private suspend fun HttpResponse.toPartyException(): PartyException {
-        val body = runCatching { bodyAsText() }.getOrDefault("")
+        val body = runCatchingPreservingCancellation { bodyAsText() }.getOrDefault("")
         val parsed = runCatching { json.decodeFromString(ApiError.serializer(), body) }.getOrNull()
         return PartyException(
             code = parsed?.code.orEmpty().ifBlank { "http_${status.value}" },
@@ -765,7 +765,7 @@ internal object DesktopListenTogether {
 
     private suspend fun probeHealth(server: String, timeoutMs: Long): Pair<Boolean, Long> {
         val started = clock.nowMs()
-        val online = runCatching {
+        val online = runCatchingPreservingCancellation {
             val response = http.get("$server/healthz") {
                 timeout { requestTimeoutMillis = timeoutMs }
             }
