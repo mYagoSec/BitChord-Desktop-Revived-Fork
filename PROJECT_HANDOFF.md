@@ -4213,3 +4213,24 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ### Branch / PR guard
 - PR #11 remains open, draft and unmerged, targeting `custom`; work stays on `test/integrated-windows-build`.
 - Do not modify `custom`, merge without explicit approval or push upstream.
+
+
+## 102. Spotify import uploads now preserve cancellation and partial batch counts (prepared after #367, 2026-12-22)
+
+### Audit finding
+- The Spotify-to-YouTube playlist import wrote matched tracks in groups of 50 and caught every `Exception` to report a partial import. `CancellationException` is also an `Exception`, so cancelling the import could be converted into a false “created playlist, partial upload” error.
+- This sat above the page-level effect fix: lower-level cancellation could propagate correctly and still be swallowed by the batch writer.
+
+### Prepared correction
+- Extract `writeSpotifyPlaylistBatches`: it writes ordered batches, reports progress only after a whole batch succeeds, and throws `SpotifyPlaylistBatchWriteException(completedCount, cause)` for ordinary upload failures.
+- Re-throw `CancellationException` explicitly in the helper and again at the import call site. A genuine later-batch failure still marks the library stale and reports the exact count from fully completed prior batches.
+- Add tests for batch order/progress, failure after a completed batch with the saved count, and cancellation propagation without partial-failure wrapping.
+
+### Validation gate
+1. Exact-head #367 is running on the preceding commit chain. Do not push this follow-up while #367 remains active.
+2. After #367 completes, attach the page-effect and batch-import cancellation fixes together and validate them in exact-head Windows Portable ZIP #368 or #369 depending on CI numbering.
+3. Manual Spotify import cancellation and navigation/reload behavior remain part of Windows acceptance.
+
+### Branch / PR guard
+- PR #11 remains open, draft and unmerged, targeting `custom`; work stays on `test/integrated-windows-build`.
+- Do not modify `custom`, merge without explicit approval or push upstream.

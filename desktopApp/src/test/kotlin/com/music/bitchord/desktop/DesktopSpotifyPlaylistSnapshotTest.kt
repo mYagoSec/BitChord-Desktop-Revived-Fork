@@ -63,6 +63,56 @@ class DesktopSpotifyPlaylistSnapshotTest {
     }
 
     @Test
+    fun `Spotify playlist batches preserve order and report completed progress`() = runBlocking {
+        val written = mutableListOf<List<Int>>()
+        val progress = mutableListOf<Int>()
+        val completed = writeSpotifyPlaylistBatches(
+            items = listOf(1, 2, 3, 4, 5),
+            batchSize = 2,
+            writeBatch = { written += it },
+            onProgress = { progress += it },
+        )
+
+        assertEquals(listOf(listOf(1, 2), listOf(3, 4), listOf(5)), written)
+        assertEquals(listOf(2, 4, 5), progress)
+        assertEquals(5, completed)
+    }
+
+    @Test
+    fun `Spotify playlist batch failure reports only fully completed earlier batches`() = runBlocking {
+        val failure = IOException("second batch rejected")
+        val written = mutableListOf<List<Int>>()
+        val thrown = assertFailsWith<SpotifyPlaylistBatchWriteException> {
+            writeSpotifyPlaylistBatches(
+                items = listOf(1, 2, 3, 4, 5),
+                batchSize = 2,
+                writeBatch = { batch ->
+                    written += batch
+                    if (batch.first() == 3) throw failure
+                },
+            )
+        }
+
+        assertEquals(listOf(listOf(1, 2), listOf(3, 4)), written)
+        assertEquals(2, thrown.completedCount)
+        assertSame(failure, thrown.cause)
+    }
+
+    @Test
+    fun `Spotify playlist batch cancellation is rethrown without partial failure wrapping`() = runBlocking {
+        val cancelled = CancellationException("batch upload cancelled")
+        val thrown = assertFailsWith<CancellationException> {
+            writeSpotifyPlaylistBatches(
+                items = listOf(1, 2, 3),
+                batchSize = 2,
+                writeBatch = { throw cancelled },
+            )
+        }
+
+        assertSame(cancelled, thrown)
+    }
+
+    @Test
     fun `Spotify API result wrapper preserves ordinary errors`() = runBlocking {
         val failure = IOException("Spotify API unavailable")
         val result = spotifyResult<String> { throw failure }

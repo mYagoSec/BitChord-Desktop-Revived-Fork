@@ -5327,17 +5327,25 @@ internal fun BitChordDesktopApp(
                     // Bounded batches avoid oversized Innertube mutations.
                     // Report partial progress rather than saying the import fully succeeded
                     // if YouTube Music rejects an add request.
-                    var saved = 0
-                    try {
-                        for (chunk in matched.map { it.videoId }.chunked(50)) {
-                            DesktopSearchClient.addToPlaylist(newId, chunk).getOrThrow()
-                            saved += chunk.size
-                            report("Saved $saved of ${matched.size} songs…")
-                        }
-                    } catch (failure: Exception) {
+                    val saved = try {
+                        writeSpotifyPlaylistBatches(
+                            items = matched.map(Song::videoId),
+                            batchSize = 50,
+                            writeBatch = { chunk ->
+                                DesktopSearchClient.addToPlaylist(newId, chunk).getOrThrow()
+                            },
+                            onProgress = { completed ->
+                                report("Saved $completed of ${matched.size} songs…")
+                            },
+                        )
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: SpotifyPlaylistBatchWriteException) {
                         libraryStale = true
-                        error("Created '$title' but only saved $saved of ${matched.size} songs. " +
-                            "Check your YouTube Music library before retrying. ${failure.message.orEmpty()}")
+                        error(
+                            "Created '$title' but only saved ${failure.completedCount} of ${matched.size} songs. " +
+                                "Check your YouTube Music library before retrying. ${failure.cause?.message.orEmpty()}",
+                        )
                     }
                     editPlaylistShelf { items ->
                         listOf(

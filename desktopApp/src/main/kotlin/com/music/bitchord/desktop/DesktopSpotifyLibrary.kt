@@ -128,6 +128,35 @@ internal suspend fun <T> spotifyResult(request: suspend () -> T): Result<T> =
         Result.failure(failure)
     }
 
+
+internal class SpotifyPlaylistBatchWriteException(
+    val completedCount: Int,
+    cause: Exception,
+) : Exception(cause.message ?: "Spotify playlist update failed", cause)
+
+/** Writes ordered Spotify-import matches in bounded batches and preserves cancellation. */
+internal suspend fun <T> writeSpotifyPlaylistBatches(
+    items: List<T>,
+    batchSize: Int = 50,
+    writeBatch: suspend (List<T>) -> Unit,
+    onProgress: (Int) -> Unit = {},
+): Int {
+    require(batchSize > 0) { "Spotify playlist batch size must be positive." }
+    var completed = 0
+    for (batch in items.chunked(batchSize)) {
+        try {
+            writeBatch(batch)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            throw SpotifyPlaylistBatchWriteException(completed, failure)
+        }
+        completed += batch.size
+        onProgress(completed)
+    }
+    return completed
+}
+
 /** Return null for ordinary Spotify lookup failures, but never swallow coroutine cancellation. */
 internal suspend fun <T> spotifyValueOrNull(load: suspend () -> T?): T? =
     try {
