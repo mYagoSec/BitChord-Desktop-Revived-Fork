@@ -1,5 +1,4 @@
 package com.music.bitchord.desktop
-import kotlinx.coroutines.CancellationException
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box

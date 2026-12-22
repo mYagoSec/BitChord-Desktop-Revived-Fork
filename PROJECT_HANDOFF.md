@@ -11,7 +11,7 @@
 - **Working branch:** `test/integrated-windows-build`
 - **Integration target branch:** `custom`
 - **Integration PR:** [#11 — Integration: custom desktop build with isolated data and playback improvements](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/pull/11)
-- **Current PR #11 state (2026-12-22):** open, unmerged, draft; base `custom` (base SHA `f297fab84d813a006634b9c2001931a5133c8900`). Work remains exclusively on `test/integrated-windows-build`; exact-head Windows Portable ZIP #366 passed for head `dae9a53b988178e5d42234f7dfe79bd1ba10e92b`, validating Spotify offline refresh, YTM account/profile isolation, and zero-sized drag-source guards through the full Windows portable pipeline. The next candidate closes the deferred-library-restore commit guard and preserves coroutine cancellation during Spotify matching; exact-head Windows Portable ZIP #367 is the required validation. PR #11 remains open/draft; never merge without explicit user approval.
+- **Current PR #11 state (2026-12-22):** open, unmerged, draft; base `custom` (base SHA `f297fab84d813a006634b9c2001931a5133c8900`). Work remains exclusively on `test/integrated-windows-build`; exact-head Windows Portable ZIP #366 passed for head `dae9a53b988178e5d42234f7dfe79bd1ba10e92b`. The subsequent #367 attempt on `7831587195e190bd5bb1cbde53c77adfa3485617` failed before tests at `:desktopApp:compileKotlin` due to a duplicated CancellationException import in DesktopSpotifyLibrary.kt; no portable artifact was produced. The duplicate is removed in the prepared follow-up, which also completes page-effect and batched-import cancellation handling; exact-head Windows Portable ZIP #368 is the next validation. PR #11 remains open/draft; never merge without explicit user approval.
 - **Latest successful Windows Portable ZIP:** run [#366](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51053673386) passed for exact head `dae9a53b988178e5d42234f7dfe79bd1ba10e92b`. Windows desktop tests executed `:shared:jvmTest`, `:desktopRuntime:test`, `:desktopUi:jvmTest` and `:desktopApp:test`; Gradle reported `BUILD SUCCESSFUL in 11m 4s`. The failure-only XML report step was skipped because tests passed. `:desktopApp:buildAnalysisNative` executed; Automix JNI DLL loaded successfully; 120 BPM analysis, ordered downbeats and PCM resampling passed at 120.003 BPM; static native imports, target ONNX Runtime and on-demand models were verified. Portable application build reported `BUILD SUCCESSFUL in 44s`. The generated inner ZIP `BitChord-dev-test-windows-x64-portable.zip` is 280,262,544 bytes; SHA-256 `7df0861e0e2cf129320dc16402363840dbaaad2256e6d3971139595d9190c90d`. The in-place updater passed same-path replacement, launcher-parent wait, locked-folder retry, nested archive-root detection, ambiguous-root refusal, rollback and ZIP traversal rejection/cleanup. Actions wrapper artifact ID `17546670791`, size 280,262,742 bytes; SHA-256 `1de758cd1f464e4b862e2b78c497a52b5e3aa6b31c5c37b6606e69be1e077b13`; expires `2026-12-29T12:22:07Z`. The wrapper was downloaded and inspected: exactly one inner ZIP, 384 entries, sole root `BitChord/`, exactly one `BitChord/BitChord.exe`, marker `.bitchord-portable`, no nested ZIP and no MSI. The Actions wrapper is not a direct user-facing archive; no Release asset was published. No aggregate test count is claimed.
 - **User-facing direct download status:** no direct GitHub Release asset has been published for CI #366. Its Actions wrapper contains the generated portable ZIP, but the wrapper is not itself the user-facing archive. Do not present the wrapper as the portable ZIP or invent a direct download URL. The older CI #324 prerelease remains historical and must not be presented as the latest build.
 - **Current acceptance boundary (2026-12-22):** Windows Portable ZIP #363/#365 passed the deterministic range-backed WebM/Opus seek fixture; #364/#365 passed complete-playlist pagination/freshness, playlist/folder drag auto-scroll, repeated playlist-entry identity and drag-token lifecycle tests. Production audio defaults remain 512 KiB range windows, 131,072-byte probe and prefetch enabled. The synthetic fixture validates local WebM/Opus behavior, not every live YouTube/CDN response. Manual far-forward seek on a real YouTube-backed track remains mandatory; check audible segment, playhead and lyrics together, including stale pre-seek audio. Actual Compose/OS drag-and-drop and wheel behavior still require manual Windows acceptance. Keep the brief playback-stall investigation deferred until manual seek and UI acceptance are complete.
@@ -4206,8 +4206,8 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Add two focused tests for ordinary failure wrapping and cancellation propagation. The same Spotify cancellation policy now covers list fetch, page load, cover fetch and per-track matching.
 
 ### Validation gate
-1. Exact-head Windows Portable ZIP #367 is currently running on the preceding commit chain. Do not push while it is active.
-2. After #367 completes, attach this follow-up and validate it in exact-head Windows Portable ZIP #368.
+1. Exact-head Windows Portable ZIP #367 failed before tests because of a duplicated CancellationException import in this file; Section 103 records the compile-only failure and correction.
+2. The deduplicated import is included in the next candidate; validate the page-effect changes in exact-head Windows Portable ZIP #368.
 3. Manual Spotify navigation/cookie/reload behavior still deserves Windows acceptance after the compiled/unit-tested cancellation flow passes.
 
 ### Branch / PR guard
@@ -4227,10 +4227,28 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Add tests for batch order/progress, failure after a completed batch with the saved count, and cancellation propagation without partial-failure wrapping.
 
 ### Validation gate
-1. Exact-head #367 is running on the preceding commit chain. Do not push this follow-up while #367 remains active.
-2. After #367 completes, attach the page-effect and batch-import cancellation fixes together and validate them in exact-head Windows Portable ZIP #368 or #369 depending on CI numbering.
+1. Exact-head #367 failed at compilation before these page-effect/batch-import tests ran; see Section 103.
+2. This batch-import fix is included with the page-effect cancellation fix and duplicate-import correction in the next exact-head Windows Portable ZIP #368.
 3. Manual Spotify import cancellation and navigation/reload behavior remain part of Windows acceptance.
 
 ### Branch / PR guard
 - PR #11 remains open, draft and unmerged, targeting `custom`; work stays on `test/integrated-windows-build`.
 - Do not modify `custom`, merge without explicit approval or push upstream.
+
+
+## 103. Windows Portable ZIP #367 compile failure isolated to duplicate import; #368 candidate corrected (2026-12-22)
+
+### Exact CI #367 result
+- Windows Portable ZIP [#367](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51063302897), run ID `51063302897`, ran against exact head `7831587195e190bd5bb1cbde53c77adfa3485617` and concluded **failure**.
+- The failure happened during `:desktopApp:compileKotlin` before test execution: `DesktopSpotifyLibrary.kt:2:27` and `:31:27` both reported `Conflicting import: imported name 'CancellationException' is ambiguous`.
+- No unit-test assertion failed; the failure-only XML reporter correctly reported no Gradle XML test cases because the compile error prevented test execution. Portable build, Automix, ZIP packaging, updater and artifact-upload steps were skipped. No #367 portable ZIP exists.
+- Root cause: the prepared page-level Spotify cancellation change inserted the import immediately after the package line even though the file already imported it alongside the coroutine imports. The code behavior was not implicated; the compiler rejected the duplicate name.
+
+### Correction and next candidate
+- Remove the duplicate package-adjacent import, retain exactly one `kotlinx.coroutines.CancellationException` import in the regular import block.
+- Keep the deferred-library-restore commit guard, Spotify cancellation helpers, Spotify list/detail effect wrapper and batched playlist-import helper together in the candidate chain. The next exact-head Windows Portable ZIP run is #368; no green status is claimed until it passes.
+- #366 remains the latest successful Windows Portable ZIP baseline and its verified artifact remains the latest generated package.
+
+### Branch / PR guard
+- The working branch remains `test/integrated-windows-build`; PR #11 remains open, draft and unmerged, targeting `custom`.
+- Do not modify `custom`, retarget/merge without explicit approval or push upstream.
