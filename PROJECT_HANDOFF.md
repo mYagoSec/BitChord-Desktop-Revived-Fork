@@ -4260,3 +4260,52 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - The cancellation catch now marks `libraryStale = true` before rethrowing `CancellationException`. This does not display a false partial-failure dialog; it ensures the next library refresh reconciles the remote playlist that may contain earlier completed batches.
 - Strengthened the cancellation test to cancel on the second batch after the first has succeeded, verifying that cancellation remains the original exception and is not wrapped as a partial upload failure.
 - This is included with the page-level Spotify cancellation and duplicate-import correction for the next exact-head Windows Portable ZIP #368.
+
+
+## 105. Remote sidebar playlist actions share the complete, entry-aware pagination loader (prepared after #368, 2026-12-22)
+
+### Audit finding
+- Download All and Update download now use `loadCompleteCollectionListing`, which deduplicates page overlap by playlist-entry identity (`setVideoId`, with `videoId` fallback) while preserving the same audio track at distinct positions.
+- The remote sidebar action path still had a separate manual pagination loop. It checked for repeated continuation tokens and account changes, but concatenated pages without entry-aware deduplication. If the provider repeated an entry across pages, Shuffle, Play next, Add to queue, Start Mix and Export could receive a different sequence from the actual collection/download paths.
+- Maintaining a second pagination implementation also risks one path losing the account/profile guard when the shared loader evolves.
+
+### Prepared correction
+- Replace the bespoke loop with `loadCompleteCollectionListing`, passing the captured remote account/profile/sign-in context as its `verifyContext` callback. The handler also verifies that context immediately before the first `browse()` call; the helper rechecks before and after each continuation fetch, rejects a repeated token and deduplicates page overlap by the canonical playlist-entry key.
+- Keep the initial first-page type validation, the final account-switch cancellation message and the existing action dispatch unchanged.
+- Existing pagination tests already cover overlapping duplicate entries, repeated playlist positions, later-page failure, repeated tokens and account changes between pages; this call site now reuses exactly that tested helper.
+
+### Validation gate
+1. Exact-head Windows Portable ZIP #368 is currently validating the Spotify cancellation and deferred-commit fixes. Do not push while #368 remains active.
+2. After #368 completes, attach this sidebar pagination consolidation and validate it in exact-head Windows Portable ZIP #369.
+3. Actual Windows menu selection and account-switch interaction remain part of manual acceptance.
+
+### Branch / PR guard
+- PR #11 remains open, draft and unmerged, targeting `custom`; work remains on `test/integrated-windows-build`.
+- Do not modify `custom`, merge without explicit approval or push upstream.
+
+
+## 106. Global menu portal placement has pure viewport-geometry regression tests (prepared after #368, 2026-12-22)
+
+### Audit finding
+- Existing Compose tests exercise the local menu surface at multiple scales and a bottom-right anchor, but the main-window `DesktopMenuPortal` had its placement and adjacent-height arithmetic embedded entirely inside the custom `Layout` measure block. That left its root-origin conversion, full-window clamp and `keepAdjacent` height choice without a small deterministic geometry test.
+- The portal is used for pointer-anchored menus rendered over the main window, including the shared collection/player menu path, so regressions in its measured placement can affect more than one screen.
+
+### Prepared correction
+- Extract the existing equations unchanged into `desktopMenuPortalMaxHeight` and `desktopMenuPortalOffset`; the Compose measure block delegates to those helpers after translating the anchor into portal-local coordinates and measuring the child.
+- Add seven tests for pointer-to-root anchor conversion, largest-adjacent-side selection, fallback when adjacent space is too small, full-window height mode, flipping above a bottom anchor, horizontal bias, and oversized content clamped to viewport margins.
+- The change preserves current placement constants (12 dp margin, 96 dp adjacent-height threshold), sizing constraints, focus/dismiss behavior, root-origin translation and menu rendering. It changes only where the existing math is tested.
+
+### Validation gate
+1. Exact-head Windows Portable ZIP #368 is currently validating the Spotify cancellation and deferred-commit corrections. Do not push this follow-up while #368 remains active.
+2. After #368 completes, batch the tested global-menu placement extraction with the sidebar pagination consolidation for exact-head Windows Portable ZIP #369.
+3. The geometry tests do not replace manual verification of menu appearance, anchor position, blur and input handling on Windows at display scale 100% and 150%.
+
+### Branch / PR guard
+- PR #11 remains open, draft and unmerged, targeting `custom`; all work stays on `test/integrated-windows-build`.
+- Do not modify `custom`, merge without explicit approval or push upstream.
+
+
+## 107. Context-menu pointer anchors are covered in root coordinates (prepared after #368, 2026-12-22)
+
+- Added a pure test of `DesktopMenuPortalState.recordPress/recentPress`: a pointer position measured inside the portal host is translated by `originInRoot` into the exact zero-size root-coordinate `Rect` used as the menu anchor.
+- Together with the six geometry tests in Section 106, this covers both coordinate capture and the placement math used by the global portal. The Compose input routing, actual right-click and visual blur still require Windows manual acceptance.

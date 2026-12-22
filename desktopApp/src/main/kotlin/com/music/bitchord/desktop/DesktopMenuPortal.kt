@@ -31,8 +31,53 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+
+
+/** Maximum content height that keeps a menu adjacent to its anchor when enough space exists. */
+internal fun desktopMenuPortalMaxHeight(
+    anchor: Rect,
+    viewportHeight: Int,
+    margin: Int,
+    minAdjacentHeight: Int,
+    keepAdjacent: Boolean,
+): Int {
+    val below = anchor.bottom.roundToInt() + margin
+    val maxWindowHeight = (viewportHeight - 2 * margin).coerceAtLeast(0)
+    val adjacentHeight = maxOf(
+        anchor.top.roundToInt() - 2 * margin,
+        viewportHeight - below - margin,
+    )
+    return if (keepAdjacent && adjacentHeight >= minAdjacentHeight) {
+        minOf(maxWindowHeight, adjacentHeight)
+    } else {
+        maxWindowHeight
+    }
+}
+
+/** Places a measured menu, preferring below the anchor and flipping/clamping to the viewport. */
+internal fun desktopMenuPortalOffset(
+    anchor: Rect,
+    childSize: IntSize,
+    viewportSize: IntSize,
+    margin: Int,
+    horizontalBiasPx: Int = 0,
+): IntOffset {
+    val below = anchor.bottom.roundToInt() + margin
+    val above = anchor.top.roundToInt() - childSize.height - margin
+    val placeAbove = below + childSize.height + margin > viewportSize.height && above >= margin
+    val y = if (placeAbove) above else below
+    val x = (anchor.left.roundToInt() + horizontalBiasPx).coerceIn(
+        margin, (viewportSize.width - childSize.width - margin).coerceAtLeast(margin),
+    )
+    val finalY = y.coerceIn(
+        margin, (viewportSize.height - childSize.height - margin).coerceAtLeast(margin),
+    )
+    return IntOffset(x, finalY)
+}
 
 /** Renders menus in the main window so Haze can sample the actual page below them. */
 internal class DesktopMenuPortalState {
@@ -137,32 +182,28 @@ internal fun DesktopMenuPortal(state: DesktopMenuPortalState) {
             modifier = Modifier.fillMaxSize(),
         ) { measurables, constraints ->
             val anchor = shown.anchor.translate(-state.originInRoot)
-            val below = anchor.bottom.roundToInt() + margin
-            val maxWindowHeight = (constraints.maxHeight - 2 * margin).coerceAtLeast(0)
-            val adjacentHeight = maxOf(
-                anchor.top.roundToInt() - 2 * margin,
-                constraints.maxHeight - below - margin,
+            val maxHeight = desktopMenuPortalMaxHeight(
+                anchor = anchor,
+                viewportHeight = constraints.maxHeight,
+                margin = margin,
+                minAdjacentHeight = minAdjacentHeight,
+                keepAdjacent = shown.keepAdjacent,
             )
-            val maxHeight = if (shown.keepAdjacent && adjacentHeight >= minAdjacentHeight) {
-                minOf(maxWindowHeight, adjacentHeight)
-            } else maxWindowHeight
             val child = measurables.single().measure(constraints.copy(
                 minWidth = 0,
                 minHeight = 0,
                 maxWidth = (constraints.maxWidth - 2 * margin).coerceAtLeast(0),
                 maxHeight = maxHeight,
             ))
-            val above = anchor.top.roundToInt() - child.height - margin
-            val placeAbove = below + child.height + margin > constraints.maxHeight && above >= margin
-            val y = if (placeAbove) above else below
-            val x = (anchor.left.roundToInt() + shown.horizontalBiasPx).coerceIn(
-                margin, (constraints.maxWidth - child.width - margin).coerceAtLeast(margin),
-            )
-            val finalY = y.coerceIn(
-                margin, (constraints.maxHeight - child.height - margin).coerceAtLeast(margin),
+            val offset = desktopMenuPortalOffset(
+                anchor = anchor,
+                childSize = IntSize(child.width, child.height),
+                viewportSize = IntSize(constraints.maxWidth, constraints.maxHeight),
+                margin = margin,
+                horizontalBiasPx = shown.horizontalBiasPx,
             )
             layout(constraints.maxWidth, constraints.maxHeight) {
-                child.place(x, finalY)
+                child.place(offset.x, offset.y)
             }
         }
     }

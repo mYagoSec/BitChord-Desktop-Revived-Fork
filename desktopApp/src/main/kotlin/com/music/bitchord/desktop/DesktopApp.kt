@@ -1870,6 +1870,11 @@ internal fun BitChordDesktopApp(
             return
         }
         val profileIdAtStart = currentEffectiveProfileId()
+        val accountContext = DesktopPlaylistAccountContext(
+            accountId = remote.accountId,
+            profileId = profileIdAtStart,
+            signedIn = youtubeSignedIn,
+        )
         if (action == DesktopSidebarPlaylistAction.SHARE) {
             shareCollection(
                 DesktopCollection(
@@ -1896,25 +1901,17 @@ internal fun BitChordDesktopApp(
                 return true
             }
             try {
+                verifyPlaylistAccountContext(accountContext)
                 var listing = DesktopSearchClient.browse(remote.browseId).getOrThrow()
                 if (cancelForAccountSwitch()) return@launch
                 check(listing.type == BrowseType.PLAYLIST) {
                     "The selected item is no longer a YouTube Music playlist."
                 }
-                val seenContinuations = HashSet<String>()
-                while (true) {
-                    val token = listing.continuation ?: break
-                    check(seenContinuations.add(token)) {
-                        "Playlist pagination repeated a continuation; refusing an incomplete action."
-                    }
-                    val (nextSongs, nextToken) = DesktopSearchClient
-                        .moreCollectionSongs(token, listing.songs.firstOrNull()?.artist)
-                        .getOrThrow()
-                    if (cancelForAccountSwitch()) return@launch
-                    listing = listing.copy(
-                        songs = listing.songs + nextSongs,
-                        continuation = nextToken,
-                    )
+                listing = loadCompleteCollectionListing(
+                    initial = listing,
+                    verifyContext = { verifyPlaylistAccountContext(accountContext) },
+                ) { token, artist ->
+                    DesktopSearchClient.moreCollectionSongs(token, artist)
                 }
                 if (cancelForAccountSwitch()) return@launch
                 val collection = listing.copy(
