@@ -83,6 +83,39 @@ jobs:
           BUILD_VERSION: ${{ steps.meta.outputs.version }}
         run: .\gradlew.bat :shared:jvmTest :desktopRuntime:test :desktopUi:jvmTest :desktopApp:test "-Pbitchord.version=$env:BUILD_VERSION" "-Pbitchord.cmakePath=${{ steps.native-tools.outputs.cmakePath }}" "-Pbitchord.requireNativeAnalysis=true"
 
+      - name: Report desktop test failures
+        if: failure()
+        shell: pwsh
+        run: |
+          $roots = @(
+            "shared/build/test-results",
+            "desktopRuntime/build/test-results",
+            "desktopUi/build/test-results",
+            "desktopApp/build/test-results"
+          )
+          $reports = @(
+            foreach ($root in $roots) {
+              if (Test-Path -LiteralPath $root) {
+                Get-ChildItem -LiteralPath $root -Filter "TEST-*.xml" -File -Recurse
+              }
+            }
+          )
+          $found = $false
+          foreach ($report in $reports) {
+            [xml]$document = Get-Content -LiteralPath $report.FullName -Raw
+            foreach ($failure in $document.SelectNodes("//testcase/failure")) {
+              $testCase = $failure.ParentNode
+              $testName = "$($testCase.classname).$($testCase.name)"
+              $message = ($failure.GetAttribute("message") -replace "[`r`n]+", " ")
+              Write-Host "::error title=Gradle test failure::$testName - $message"
+              if ($failure.InnerText) { Write-Host $failure.InnerText }
+              $found = $true
+            }
+          }
+          if (-not $found) {
+            Write-Host "No failing Gradle XML test cases were found in the known test-result directories."
+          }
+
       - name: Build portable application only
         shell: pwsh
         run: |

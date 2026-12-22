@@ -246,7 +246,10 @@ class DesktopAudioDecoderTest {
             val rangesBeforeSeek = requestedRanges.size
             assertTrue(rangesBeforeSeek > 0, "opening WebM must use bounded HTTP Range requests")
 
-            val targetUs = 5_200_000L
+            // The marker begins at 5.2 s. Opus transform windows overlap a hard tone boundary,
+            // so a seek exactly on that edge can return a short mixed transition block. Start
+            // 100 ms into the stable marker to test cue trimming, not codec transition smear.
+            val targetUs = 5_300_000L
             assertTrue(decoder.seek(targetUs), "FFmpeg should seek within the WebM/Opus stream")
             val firstPcm = requireNotNull(decoder.readSamples()) { "the seek produced no PCM" }
             val validSamples = decoder.sampleCount
