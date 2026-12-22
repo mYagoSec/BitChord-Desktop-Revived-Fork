@@ -3999,7 +3999,7 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Expose `DesktopPlaylistOrganizationDragRegistry.isDragging` as a synchronized view of its pending payloads; it becomes false as soon as a drop consumes its token or the transfer completion callback discards it.
 - Let the sidebar wheel handler scroll while either the song drag or organization drag registry is active.
 - Rename the edge target to `desktopSidebarDragScrollEdgeTarget` and use a shared payload predicate that accepts either song or playlist/folder tokens. The existing edge scroll cadence and multiplier are unchanged.
-- Add focused tests that both payload families activate the sidebar auto-scroll acceptance predicate, foreign payloads are rejected, and playlist/folder drag activity returns to its prior state after drop/cancel.
+- Add focused tests that both payload families activate the sidebar auto-scroll acceptance predicate, foreign payloads are rejected, and playlist/folder drag activity returns to its prior state after drop/cancel. The follow-up in Section 98 also prevents either source from registering a token before its layout has a valid size.
 - This fix is prepared as commit `d24389f8b6820ed0c05cfaaaff5cd010581a011e`, a child of branch head `50c32b3a86b5de47b180a6c482cedb38936c7e3e`. #364 has completed green; it does not include this code. The fix is staged for exact-head #365.
 
 ### Validation gate
@@ -4116,3 +4116,24 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - During review, corrected the context guard to resolve the live effective account the same way the UI does: selected ID when it belongs to the saved account list, otherwise the first saved account. Comparing only the nullable selected ID would miss account-list removal/fallback changes and could incorrectly reject a stable fallback account.
 - The same resolver is used by remote sidebar playlist actions and by account-context snapshots for Download all / Update download. Both effective account and effective profile use the exact fallback selection logic of `selectedHomeIdentity()` and are recomputed at each guard, so they observe current saved accounts and delegated selection state.
 - This is a correctness refinement to the prepared Section 96 work; it adds no new visible behavior other than allowing the actual fallback account while still cancelling on a change of effective account.
+
+
+## 98. Native drag sources validate layout size before registering payloads (prepared for #367, 2026-12-22)
+
+### Audit finding
+- Both song and playlist/folder drag source nodes called their `transferData` factory before confirming that the row had a non-zero measured size. Those factories register an opaque token; the song factory also sets `DesktopSongDragRegistry.isDragging = true`.
+- The source node then skipped `startDragAndDropTransfer` for an unmeasured/zero-sized row. Since no native drag was started, `onTransferCompleted` was not guaranteed to run, leaving a pending token or a stuck song-drag state.
+
+### Prepared correction
+- Add a shared `desktopDragSourceCanStart(IntSize)` guard and check the measured row size *before* invoking either transfer-data factory. Invalid dimensions therefore do not register any token and do not change drag state.
+- Add two focused sizing tests for zero width, zero height, both zero, and positive measured sizes. Existing tests continue to cover token consumption/discard and accepted payload families.
+- No drag preview dimensions, pointer offsets, animation, edge-scroll cadence or actual layout behavior are changed for valid sources.
+
+### Validation gate
+1. Exact-head Windows Portable ZIP #365 is still validating the sidebar auto-scroll and repeated playlist-entry changes. Do not push while it is active.
+2. Attach this lifecycle correction with the Spotify refresh/session guard follow-ups and validate them together in exact-head Windows Portable ZIP #366 or #367 after the prior run completes.
+3. Real Compose drag-and-drop and wheel scrolling still require manual Windows acceptance.
+
+### Branch / PR guard
+- PR #11 remains open, draft and unmerged, targeting `custom`; keep all changes on `test/integrated-windows-build`.
+- Do not modify `custom`, merge without explicit approval or push upstream.

@@ -116,6 +116,10 @@ internal object DesktopSongDragRegistry {
     }.getOrNull()
 }
 
+/** Native drag payloads may be registered only after the source has a real layout size. */
+internal fun desktopDragSourceCanStart(size: IntSize): Boolean =
+    size.width > 0 && size.height > 0
+
 internal fun desktopSongDragDecorationOffset(
     offset: Offset,
     sourceSize: IntSize,
@@ -296,13 +300,16 @@ private class DesktopSongDragSourceNode(
 ) : DelegatingNode(), LayoutAwareModifierNode {
     private val sourceNode = delegate(
         DragAndDropSourceModifierNode { offset ->
-            val data = transferData(offset, sourceSize)
-            if (data != null) {
-                startDragAndDropTransfer(
-                    transferData = data,
-                    decorationSize = decorationSize,
-                    drawDragDecoration = drawDragDecoration,
-                )
+            val measured = sourceSize
+            if (desktopDragSourceCanStart(measured)) {
+                val data = transferData(offset, measured)
+                if (data != null) {
+                    startDragAndDropTransfer(
+                        transferData = data,
+                        decorationSize = decorationSize,
+                        drawDragDecoration = drawDragDecoration,
+                    )
+                }
             }
         },
     )

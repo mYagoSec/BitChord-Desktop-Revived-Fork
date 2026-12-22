@@ -482,13 +482,15 @@ private class DesktopPlaylistOrganizationDragSourceNode(
     private val sourceNode = delegate(
         DragAndDropSourceModifierNode { offset ->
             val measured = sourceSize
-            val data = transferData(offset, measured)
-            if (data != null && measured.width > 0 && measured.height > 0) {
-                startDragAndDropTransfer(
-                    transferData = data,
-                    decorationSize = Size(measured.width.toFloat(), measured.height.toFloat()),
-                    drawDragDecoration = drawDecoration,
-                )
+            if (desktopDragSourceCanStart(measured)) {
+                val data = transferData(offset, measured)
+                if (data != null) {
+                    startDragAndDropTransfer(
+                        transferData = data,
+                        decorationSize = Size(measured.width.toFloat(), measured.height.toFloat()),
+                        drawDragDecoration = drawDecoration,
+                    )
+                }
             }
         },
     )
