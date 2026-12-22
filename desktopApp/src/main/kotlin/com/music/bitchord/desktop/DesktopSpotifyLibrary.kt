@@ -117,10 +117,10 @@ internal fun Song.unresolvedSpotifyTrack(): SpotifyTrack? {
  * having none. [update] applies a change to the page if it is still the one open.
  */
 
-/** Return null for an ordinary unavailable match, but never swallow coroutine cancellation. */
-internal suspend fun spotifyMatchOrNull(match: suspend () -> Song?): Song? =
+/** Return null for ordinary Spotify lookup failures, but never swallow coroutine cancellation. */
+internal suspend fun <T> spotifyValueOrNull(load: suspend () -> T?): T? =
     try {
-        match()
+        load()
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
@@ -134,7 +134,7 @@ internal suspend fun loadSpotifyPlaylist(
 ) = coroutineScope {
     launch {
         // The library card only had a thumbnail.
-        runCatching { SpotifyLibrary.cover(playlistId) }.getOrNull()
+        spotifyValueOrNull { SpotifyLibrary.cover(playlistId) }
             ?.let { cover -> update { it.copy(thumbnailUrl = cover) } }
     }
     // SpotifyLibrary calls onPage from its IO dispatcher. Forward those snapshots through a
@@ -163,7 +163,7 @@ internal suspend fun loadSpotifyPlaylist(
         launch {
             gate.withPermit {
                 if (!isOpen()) return@withPermit
-                val match = spotifyMatchOrNull { SpotifyImporter.matchTrack(track) }
+                val match = spotifyValueOrNull { SpotifyImporter.matchTrack(track) }
                 val row = match?.copy(thumbnailUrl = match.thumbnailUrl ?: track.imageUrl)
                     ?: track.asPendingSong().copy(videoId = SPOTIFY_MISSING_PREFIX + track.id)
                 update { page ->

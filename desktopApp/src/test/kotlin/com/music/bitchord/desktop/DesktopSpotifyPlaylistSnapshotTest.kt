@@ -64,16 +64,16 @@ class DesktopSpotifyPlaylistSnapshotTest {
 
     @Test
     fun `an ordinary Spotify match failure remains an unresolved track`() = runBlocking {
-        val failure = spotifyMatchOrNull<Song> { throw IOException("match unavailable") }
+        val failure = spotifyValueOrNull<Song> { throw IOException("match unavailable") }
         assertEquals(null, failure)
     }
 
     @Test
-    fun `Spotify matching propagates coroutine cancellation`() = runBlocking {
-        val cancelled = CancellationException("matching cancelled")
+    fun `Spotify lookups propagate coroutine cancellation`() {
+        val cancelled = CancellationException("lookup cancelled")
         val thrown = assertFailsWith<CancellationException> {
             runBlocking {
-                spotifyMatchOrNull<Song> { throw cancelled }
+                spotifyValueOrNull<Song> { throw cancelled }
             }
         }
         assertSame(cancelled, thrown)

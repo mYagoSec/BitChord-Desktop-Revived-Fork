@@ -4182,8 +4182,8 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Add regression tests for session drift during the wait, unchanged identity after restore, and cancellation of the commit barrier. This closes the specific race rather than adding another pre-fetch check.
 
 ### Spotify coroutine cancellation
-- The existing per-track matcher used `runCatching { SpotifyImporter.matchTrack(track) }.getOrNull()`. Kotlin `runCatching` also catches `CancellationException`, turning a cancelled match into an ordinary unresolved Spotify row. Replace it with `spotifyMatchOrNull`, which returns null for ordinary match errors but rethrows cancellation. Move the session verifier inside the accumulator lock so each concurrent page/track update is checked at the actual serialized update point.
-- Add tests proving ordinary matching failure is nullable and coroutine cancellation is propagated.
+- The Spotify cover and per-track match requests used `runCatching`, which also catches `CancellationException`. That could turn a cancelled lookup into a normal missing cover/track and let a child continue mutating the accumulator. Replace both with generic `spotifyValueOrNull`, which returns null for ordinary lookup errors but rethrows cancellation. Move the session verifier inside the accumulator lock so each concurrent page/track update is checked at the actual serialized update point.
+- Add tests proving ordinary lookup failure is nullable and coroutine cancellation is propagated. The same helper now covers Spotify cover requests and per-track matches.
 
 ### Validation gate
 1. The current prepared child contains the deferred commit guard and Spotify cancellation fix; exact-head Windows Portable ZIP #367 must compile and pass all tests before these fixes are considered green.
