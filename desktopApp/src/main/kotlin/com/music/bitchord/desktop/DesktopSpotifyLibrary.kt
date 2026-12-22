@@ -117,6 +117,17 @@ internal fun Song.unresolvedSpotifyTrack(): SpotifyTrack? {
  * having none. [update] applies a change to the page if it is still the one open.
  */
 
+
+/** Convert ordinary Spotify API errors into Result without swallowing coroutine cancellation. */
+internal suspend fun <T> spotifyResult(request: suspend () -> T): Result<T> =
+    try {
+        Result.success(request())
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        Result.failure(failure)
+    }
+
 /** Return null for ordinary Spotify lookup failures, but never swallow coroutine cancellation. */
 internal suspend fun <T> spotifyValueOrNull(load: suspend () -> T?): T? =
     try {

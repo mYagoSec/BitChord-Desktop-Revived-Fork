@@ -850,7 +850,7 @@ internal fun BitChordDesktopApp(
         if (spotifyLoadedCookie != requestedCookie) spotifyPlaylists = emptyList()
         spotifyLoading = true
         spotifyError = null
-        runCatching { SpotifyLibrary.playlists() }.fold(
+        spotifyResult { SpotifyLibrary.playlists() }.fold(
             onSuccess = { loaded ->
                 if (destination == DesktopDestination.SPOTIFY && spotifyCanvasCookie == requestedCookie) {
                     spotifyPlaylists = loaded
@@ -1536,7 +1536,7 @@ internal fun BitChordDesktopApp(
         collectionError = null
         if (pending.browseId.startsWith("spotify:playlist:")) {
             val playlistId = pending.browseId.removePrefix("spotify:playlist:")
-            runCatching {
+            spotifyResult {
                 loadSpotifyPlaylist(
                     playlistId = playlistId,
                     isOpen = { openedCollection?.browseId == pending.browseId },

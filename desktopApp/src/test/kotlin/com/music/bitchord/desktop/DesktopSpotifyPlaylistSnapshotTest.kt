@@ -63,6 +63,24 @@ class DesktopSpotifyPlaylistSnapshotTest {
     }
 
     @Test
+    fun `Spotify API result wrapper preserves ordinary errors`() = runBlocking {
+        val failure = IOException("Spotify API unavailable")
+        val result = spotifyResult<String> { throw failure }
+        assertSame(failure, result.exceptionOrNull())
+    }
+
+    @Test
+    fun `Spotify API result wrapper propagates coroutine cancellation`() {
+        val cancelled = CancellationException("Spotify request cancelled")
+        val thrown = assertFailsWith<CancellationException> {
+            runBlocking {
+                spotifyResult<String> { throw cancelled }
+            }
+        }
+        assertSame(cancelled, thrown)
+    }
+
+    @Test
     fun `an ordinary Spotify match failure remains an unresolved track`() = runBlocking {
         val failure = spotifyValueOrNull<Song> { throw IOException("match unavailable") }
         assertEquals(null, failure)

@@ -4192,3 +4192,24 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ### Branch / PR guard
 - PR #11 remains open, draft and unmerged, targeting `custom`; all work remains on `test/integrated-windows-build`.
 - Do not change `custom`, retarget/merge without explicit approval, or push to upstream.
+
+
+## 101. Spotify page-level effects now preserve coroutine cancellation (prepared after #367, 2026-12-22)
+
+### Audit finding
+- Even after the lower-level matching and cover requests were changed to rethrow cancellation, two callers still wrapped suspend Spotify operations in Kotlin `runCatching`: the Spotify library's playlist-list `LaunchedEffect` and the Spotify playlist detail `LaunchedEffect`.
+- Navigation, cookie changes or explicit reload cancel these effects. `runCatching` catches `CancellationException` and routes it through the normal error UI, allowing a cancelled request to look like a Spotify failure and potentially update state for a page being left.
+
+### Prepared correction
+- Add `spotifyResult`, which converts ordinary exceptions to `Result.failure` while rethrowing `CancellationException`.
+- Use it for both `SpotifyLibrary.playlists()` and `loadSpotifyPlaylist()`. Normal failures keep their current error text/empty-state behavior; effect cancellation now exits instead of setting an error.
+- Add two focused tests for ordinary failure wrapping and cancellation propagation. The same Spotify cancellation policy now covers list fetch, page load, cover fetch and per-track matching.
+
+### Validation gate
+1. Exact-head Windows Portable ZIP #367 is currently running on the preceding commit chain. Do not push while it is active.
+2. After #367 completes, attach this follow-up and validate it in exact-head Windows Portable ZIP #368.
+3. Manual Spotify navigation/cookie/reload behavior still deserves Windows acceptance after the compiled/unit-tested cancellation flow passes.
+
+### Branch / PR guard
+- PR #11 remains open, draft and unmerged, targeting `custom`; work stays on `test/integrated-windows-build`.
+- Do not modify `custom`, merge without explicit approval or push upstream.
