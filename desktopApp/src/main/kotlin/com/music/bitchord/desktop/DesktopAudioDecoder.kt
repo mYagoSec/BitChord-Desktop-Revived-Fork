@@ -149,6 +149,10 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
         diagnosticsBinding: DesktopPlaybackDiagnosticsBinding? = null,
         rangeRead: ((Long) -> Unit)? = null,
         onPlaybackRefused: (String, Int) -> Unit = StreamResolver::onDesktopPlaybackRefused,
+        /** Testable range/probe sizing; production callers retain the normal defaults. */
+        windowBytes: Int = DesktopRangeStream.DEFAULT_WINDOW,
+        probeSizeBytes: Long = 131_072L,
+        prefetchNext: Boolean = true,
     ): Result<Unit> = runCatching {
         av_log_set_level(AV_LOG_ERROR)
         ensureNetwork()
@@ -170,14 +174,17 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
 
         this.diagnosticsBinding = diagnosticsBinding ?: trace?.let(::DesktopPlaybackDiagnosticsBinding)
         val opened = if (windowed) {
-            windowedContext(url, headers, cacheIdentity, cancelled, rangeRead, this.diagnosticsBinding, onPlaybackRefused)
+            windowedContext(
+                url, headers, cacheIdentity, cancelled, rangeRead, this.diagnosticsBinding,
+                onPlaybackRefused, windowBytes, prefetchNext,
+            )
         } else {
             avformat_alloc_context()
         }
         if (transport == null) {
             // Bound FFmpeg's initial probe for single audio containers (Opus/WebM, M4A) so
             // avformat_find_stream_info starts emitting PCM with minimal extra buffering.
-            opened.probesize(131_072L)
+            opened.probesize(probeSizeBytes)
             opened.max_analyze_duration(500_000L)
         }
         format = opened
@@ -317,11 +324,12 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
     private fun windowedContext(
         url: String, headers: Map<String, String>, cacheIdentity: String, cancelled: () -> Boolean,
         rangeRead: ((Long) -> Unit)?, diagnosticsBinding: DesktopPlaybackDiagnosticsBinding?,
-        onPlaybackRefused: (String, Int) -> Unit,
+        onPlaybackRefused: (String, Int) -> Unit, windowBytes: Int, prefetchNext: Boolean,
     ): AVFormatContext {
         val wrapper = DesktopWindowedAvio(
             url = url,
             headers = headers,
+            windowBytes = windowBytes,
             cacheIdentity = cacheIdentity,
             cache = DesktopAudioCache.shared,
             cancelled = cancelled,
@@ -330,7 +338,7 @@ internal class DesktopAudioDecoder : DesktopSampleSource {
             onPlaybackRefused = onPlaybackRefused,
             // Fetch the following byte range while the current one is decoded, avoiding a wait
             // at the 512 KiB boundary when the network is slower than the decode-ahead buffer.
-            prefetchNext = true,
+            prefetchNext = prefetchNext,
         )
         windowedAvio = wrapper
         return wrapper.formatContext
