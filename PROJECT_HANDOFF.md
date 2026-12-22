@@ -11,10 +11,10 @@
 - **Working branch:** `test/integrated-windows-build`
 - **Integration target branch:** `custom`
 - **Integration PR:** [#11 — Integration: custom desktop build with isolated data and playback improvements](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/pull/11)
-- **Current PR #11 state (2026-12-22):** open, unmerged, draft; base `custom` (base SHA `f297fab84d813a006634b9c2001931a5133c8900`). Work remains exclusively on `test/integrated-windows-build`; exact-head Windows Portable ZIP #366 passed for head `dae9a53b988178e5d42234f7dfe79bd1ba10e92b`. The subsequent #367 attempt on `7831587195e190bd5bb1cbde53c77adfa3485617` failed before tests at `:desktopApp:compileKotlin` due to a duplicated CancellationException import in DesktopSpotifyLibrary.kt; no portable artifact was produced. The duplicate is removed in the prepared follow-up, which also completes page-effect and batched-import cancellation handling; exact-head Windows Portable ZIP #368 is the next validation. PR #11 remains open/draft; never merge without explicit user approval.
-- **Latest successful Windows Portable ZIP:** run [#366](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51053673386) passed for exact head `dae9a53b988178e5d42234f7dfe79bd1ba10e92b`. Windows desktop tests executed `:shared:jvmTest`, `:desktopRuntime:test`, `:desktopUi:jvmTest` and `:desktopApp:test`; Gradle reported `BUILD SUCCESSFUL in 11m 4s`. The failure-only XML report step was skipped because tests passed. `:desktopApp:buildAnalysisNative` executed; Automix JNI DLL loaded successfully; 120 BPM analysis, ordered downbeats and PCM resampling passed at 120.003 BPM; static native imports, target ONNX Runtime and on-demand models were verified. Portable application build reported `BUILD SUCCESSFUL in 44s`. The generated inner ZIP `BitChord-dev-test-windows-x64-portable.zip` is 280,262,544 bytes; SHA-256 `7df0861e0e2cf129320dc16402363840dbaaad2256e6d3971139595d9190c90d`. The in-place updater passed same-path replacement, launcher-parent wait, locked-folder retry, nested archive-root detection, ambiguous-root refusal, rollback and ZIP traversal rejection/cleanup. Actions wrapper artifact ID `17546670791`, size 280,262,742 bytes; SHA-256 `1de758cd1f464e4b862e2b78c497a52b5e3aa6b31c5c37b6606e69be1e077b13`; expires `2026-12-29T12:22:07Z`. The wrapper was downloaded and inspected: exactly one inner ZIP, 384 entries, sole root `BitChord/`, exactly one `BitChord/BitChord.exe`, marker `.bitchord-portable`, no nested ZIP and no MSI. The Actions wrapper is not a direct user-facing archive; no Release asset was published. No aggregate test count is claimed.
-- **User-facing direct download status:** no direct GitHub Release asset has been published for CI #366. Its Actions wrapper contains the generated portable ZIP, but the wrapper is not itself the user-facing archive. Do not present the wrapper as the portable ZIP or invent a direct download URL. The older CI #324 prerelease remains historical and must not be presented as the latest build.
-- **Current acceptance boundary (2026-12-22):** Windows Portable ZIP #363/#365 passed the deterministic range-backed WebM/Opus seek fixture; #364/#365 passed complete-playlist pagination/freshness, playlist/folder drag auto-scroll, repeated playlist-entry identity and drag-token lifecycle tests. Production audio defaults remain 512 KiB range windows, 131,072-byte probe and prefetch enabled. The synthetic fixture validates local WebM/Opus behavior, not every live YouTube/CDN response. Manual far-forward seek on a real YouTube-backed track remains mandatory; check audible segment, playhead and lyrics together, including stale pre-seek audio. Actual Compose/OS drag-and-drop and wheel behavior still require manual Windows acceptance. Keep the brief playback-stall investigation deferred until manual seek and UI acceptance are complete.
+- **Current PR #11 state (2026-12-22):** open, unmerged, draft; base `custom` (base SHA `f297fab84d813a006634b9c2001931a5133c8900`). Work remains exclusively on `test/integrated-windows-build`; exact-head Windows Portable ZIP #368 passed for head `3fcdb306e5c5ff3241f00990c982d2d3735dfacd`, validating the deferred-library-restore commit guard, Spotify cancellation through API/page/match/batch layers and native drag-source checks with the full Windows portable pipeline. #367 remains a compile-only failure caused by the duplicated import, corrected before #368. The next candidate combines shared remote-sidebar pagination and global menu portal geometry/anchor tests; exact-head Windows Portable ZIP #369 is the required validation. PR #11 remains open/draft; never merge without explicit user approval.
+- **Latest successful Windows Portable ZIP:** run [#368](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51065433373) passed for exact branch head `3fcdb306e5c5ff3241f00990c982d2d3735dfacd`. Windows desktop tests executed `:shared:jvmTest`, `:desktopRuntime:test`, `:desktopUi:jvmTest` and `:desktopApp:test`; Gradle reported `BUILD SUCCESSFUL in 10m 1s`. The failure-only XML report was skipped because the test stage passed. `:desktopApp:buildAnalysisNative` executed; Automix JNI DLL loaded successfully; 120 BPM analysis, ordered downbeats and PCM resampling passed at 120.003 BPM; static runtime imports, target ONNX Runtime and on-demand models were verified. Portable build reported `BUILD SUCCESSFUL in 46s`. Inner archive `BitChord-dev-test-windows-x64-portable.zip`: 280,278,559 bytes; SHA-256 `4c5996531fbb84c8b47acd0fe822d511fa3308f87e2c4650ec2112f3405ea924`. The actual in-place updater passed same-path replacement, launcher-parent wait, locked-folder retry, nested archive-root detection, ambiguous-root refusal without changing the original, rollback and ZIP traversal rejection/cleanup. Actions wrapper artifact ID `17550556996`, size 280,278,757 bytes; SHA-256 `8a025717602d00ff5b186449b8ba73d26da57daae621a1cbefe719f8a5dae383`; expires `2026-12-29T13:20:26Z`. The wrapper was downloaded and inspected: exactly one inner ZIP; inner archive has 384 entries, sole root `BitChord/`, exactly one `BitChord/BitChord.exe`, `.bitchord-portable` marker, no nested ZIP, no MSI and no unsafe paths. The Actions wrapper is not a direct user-facing ZIP/Release asset; no Release asset was published. No aggregate test count is claimed.
+- **User-facing direct download status:** no direct GitHub Release asset has been published for CI #368. Its Actions wrapper contains the generated portable ZIP, but the wrapper is not itself the user-facing archive. Do not present the wrapper as the portable ZIP or invent a direct download URL. The older CI #324 prerelease remains historical and must not be presented as the latest build.
+- **Current acceptance boundary (2026-12-22):** Windows Portable ZIP #363/#365 passed the deterministic range-backed WebM/Opus seek fixture; #364–#368 passed complete-playlist pagination/freshness, playlist/folder drag auto-scroll, repeated playlist-entry identity, deferred snapshot commit guards, Spotify page/match/batch cancellation and drag-source lifecycle tests. Production audio defaults remain 512 KiB range windows, 131,072-byte probe and prefetch enabled. The synthetic fixture validates local WebM/Opus behavior, not every live YouTube/CDN response. Manual far-forward seek on a real YouTube-backed track remains mandatory; check audible segment, playhead and lyrics together, including stale pre-seek audio. Actual Compose/OS drag-and-drop, wheel behavior and global portal appearance still require manual Windows acceptance. The #369 candidate consolidates remote sidebar paging and adds global-menu anchor/geometry tests; it is not green until its exact-head workflow passes. Keep the brief playback-stall investigation deferred until manual seek and UI acceptance are complete.
 - **Immediately preceding Windows CI failure:** run [#323](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50740001407) for `a6fcd5c` stopped at `:desktopApp:compileTestKotlin` because `DesktopRangeStreamTest.kt` omitted the `java.util.concurrent.TimeUnit` import. Production compilation succeeded; test execution and packaging were skipped. The isolated import correction `f899fe9` was validated by #324; see Sections 62–64.- **Windows CI #250:** [run #250](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50133653016) failed at `:shared:jvmTest`: one newly added test, `PoTokenGeneratorTest.blockingAvailabilityCheckRunsOffCallerThreadAndCanBeCancelled`, failed before packaging. The test used `async` on the same `runBlocking` event-loop thread, then synchronously waited on a `CountDownLatch`; it starved its own coroutine, so the availability probe never entered within the assertion window. The production `PoTokenGenerator` compiled; no artifact was produced. This is a test-harness bug, not evidence that the production cancellation change failed.
 - **Corrected test commit:** `0de3e7f6c068de1834be865ea93db3df7cd19fa6` (`test(playback): run BotGuard cancellation probe off test loop`) changes only the test to run the async child on `Dispatchers.Default`, so the test loop remains free while awaiting its latch. The cancellation assertion and production code are unchanged. Exact-head Windows validation for this commit passed in run #251, including the full portable ZIP pipeline.
 - **Most recent failed Windows CI (fixed and superseded):** run [#49904369006](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/49904369006) for `d67396e2b74fb6af125a497dbac29102c80ae7cd` failed at `:desktopApp:compileKotlin` because `DesktopShelfBrowsePage.kt` lacked the `androidx.compose.foundation.layout.Row` import; following composable diagnostics were cascading. Commit `4edb91ce43e4f02a5f380c32b589cd2a131a1dbf` added the import, and exact-head run #49905990402 passed all 16 steps.
@@ -4186,7 +4186,7 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Add tests proving ordinary lookup failure is nullable and coroutine cancellation is propagated. The same helper now covers Spotify cover requests and per-track matches.
 
 ### Validation gate
-1. The current prepared child contains the deferred commit guard and Spotify cancellation fix; exact-head Windows Portable ZIP #367 must compile and pass all tests before these fixes are considered green.
+1. Exact-head #368 passed the deferred commit barrier and Spotify cancellation tests; keep the existing offline snapshot on any account/session mismatch.
 2. Manual live YouTube large-forward seek and actual Windows drag/wheel interactions remain open. Keep the brief playback-stall investigation deferred until those manual checks are complete.
 
 ### Branch / PR guard
@@ -4206,8 +4206,8 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Add two focused tests for ordinary failure wrapping and cancellation propagation. The same Spotify cancellation policy now covers list fetch, page load, cover fetch and per-track matching.
 
 ### Validation gate
-1. Exact-head Windows Portable ZIP #367 failed before tests because of a duplicated CancellationException import in this file; Section 103 records the compile-only failure and correction.
-2. The deduplicated import is included in the next candidate; validate the page-effect changes in exact-head Windows Portable ZIP #368.
+1. The duplicate import was removed before #368; exact-head Windows Portable ZIP #368 passed the full test/build/native/package/updater/upload pipeline with the page-effect cancellation wrapper included.
+2. The seven-test #369 menu portal candidate is separate; #368 does not validate it.
 3. Manual Spotify navigation/cookie/reload behavior still deserves Windows acceptance after the compiled/unit-tested cancellation flow passes.
 
 ### Branch / PR guard
@@ -4227,8 +4227,8 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Add tests for batch order/progress, failure after a completed batch with the saved count, and cancellation propagation without partial-failure wrapping.
 
 ### Validation gate
-1. Exact-head #367 failed at compilation before these page-effect/batch-import tests ran; see Section 103.
-2. This batch-import fix is included with the page-effect cancellation fix and duplicate-import correction in the next exact-head Windows Portable ZIP #368.
+1. Exact-head #368 passed with the batch-import cancellation helper and its ordered-progress, partial-failure and second-batch cancellation tests.
+2. The later #369 candidate changes only remote-sidebar pagination and portal geometry; it does not alter batch-import behavior.
 3. Manual Spotify import cancellation and navigation/reload behavior remain part of Windows acceptance.
 
 ### Branch / PR guard
@@ -4246,7 +4246,7 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 
 ### Correction and next candidate
 - Remove the duplicate package-adjacent import, retain exactly one `kotlinx.coroutines.CancellationException` import in the regular import block.
-- Keep the deferred-library-restore commit guard, Spotify cancellation helpers, Spotify list/detail effect wrapper and batched playlist-import helper together in the candidate chain. The next exact-head Windows Portable ZIP run is #368; no green status is claimed until it passes.
+- The deferred-library-restore commit guard, Spotify cancellation helpers, Spotify list/detail effect wrapper and batched playlist-import helper all passed exact-head #368. The duplicate import was removed in commit `15be94230397086e8cca7a7099fe6de9c84894e6`; no #367 artifact was produced.
 - #366 remains the latest successful Windows Portable ZIP baseline and its verified artifact remains the latest generated package.
 
 ### Branch / PR guard
@@ -4275,8 +4275,8 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Existing pagination tests already cover overlapping duplicate entries, repeated playlist positions, later-page failure, repeated tokens and account changes between pages; this call site now reuses exactly that tested helper.
 
 ### Validation gate
-1. Exact-head Windows Portable ZIP #368 is currently validating the Spotify cancellation and deferred-commit fixes. Do not push while #368 remains active.
-2. After #368 completes, attach this sidebar pagination consolidation and validate it in exact-head Windows Portable ZIP #369.
+1. Exact-head Windows Portable ZIP #368 passed the Spotify/deferred-commit fixes.
+2. This shared sidebar paginator consolidation is included in the #369 candidate; exact-head #369 must validate it before it is treated as green.
 3. Actual Windows menu selection and account-switch interaction remain part of manual acceptance.
 
 ### Branch / PR guard
@@ -4296,8 +4296,8 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - The change preserves current placement constants (12 dp margin, 96 dp adjacent-height threshold), sizing constraints, focus/dismiss behavior, root-origin translation and menu rendering. It changes only where the existing math is tested.
 
 ### Validation gate
-1. Exact-head Windows Portable ZIP #368 is currently validating the Spotify cancellation and deferred-commit corrections. Do not push this follow-up while #368 remains active.
-2. After #368 completes, batch the tested global-menu placement extraction with the sidebar pagination consolidation for exact-head Windows Portable ZIP #369.
+1. Exact-head Windows Portable ZIP #368 passed all Spotify/deferred-commit checks.
+2. The seven geometry/anchor tests are included with shared sidebar pagination in the #369 candidate; the exact-head #369 workflow must pass before these changes are treated as green.
 3. The geometry tests do not replace manual verification of menu appearance, anchor position, blur and input handling on Windows at display scale 100% and 150%.
 
 ### Branch / PR guard
@@ -4308,4 +4308,31 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ## 107. Context-menu pointer anchors are covered in root coordinates (prepared after #368, 2026-12-22)
 
 - Added a pure test of `DesktopMenuPortalState.recordPress/recentPress`: a pointer position measured inside the portal host is translated by `originInRoot` into the exact zero-size root-coordinate `Rect` used as the menu anchor.
-- Together with the six geometry tests in Section 106, this covers both coordinate capture and the placement math used by the global portal. The Compose input routing, actual right-click and visual blur still require Windows manual acceptance.
+- Together with the six pure placement/height tests in Section 106, this covers both coordinate capture and the placement math used by the global portal. The combined menu portal suite contains seven tests. The Compose input routing, actual right-click and visual blur still require Windows manual acceptance.
+
+
+## 108. Windows Portable ZIP #368 passed; exact-head #369 candidate ready (2026-12-22)
+
+### Exact-head #368 validation
+- Windows Portable ZIP [#368](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51065433373), run ID `51065433373`, passed for exact branch head `3fcdb306e5c5ff3241f00990c982d2d3735dfacd`.
+- Windows desktop test stage executed `:shared:jvmTest`, `:desktopRuntime:test`, `:desktopUi:jvmTest` and `:desktopApp:test`; Gradle logged `BUILD SUCCESSFUL in 10m 1s`. The failure-only XML report step was skipped because tests passed. No aggregate test count is claimed.
+- `:desktopApp:buildAnalysisNative` executed. Automix JNI DLL loaded on Windows; 120 BPM analysis, ordered downbeats and PCM resampling passed at 120.003 BPM. Static native imports, target ONNX Runtime and on-demand models were verified.
+- Portable application build logged `BUILD SUCCESSFUL in 46s`. The inner ZIP `BitChord-dev-test-windows-x64-portable.zip` is 280,278,559 bytes; SHA-256 `4c5996531fbb84c8b47acd0fe822d511fa3308f87e2c4650ec2112f3405ea924`.
+- The in-place updater passed same-path replacement, launcher-parent wait, locked-folder retry, nested archive-root detection, ambiguous executable-root refusal, rollback, ZIP traversal rejection/cleanup and installation of the actual generated ZIP.
+- Actions wrapper artifact ID `17550556996`, size 280,278,757 bytes; SHA-256 `8a025717602d00ff5b186449b8ba73d26da57daae621a1cbefe719f8a5dae383`; expires `2026-12-29T13:20:26Z`. The wrapper was downloaded and inspected: one inner ZIP only. The inner archive has 384 entries, sole root `BitChord/`, exactly one `BitChord/BitChord.exe`, `.bitchord-portable` marker, no nested ZIP, no MSI and no unsafe paths. The Actions wrapper is not a direct user-facing archive; no Release asset was published.
+
+### Exact #369 candidate
+- Candidate commit `5dffe86c7d65e841932c08bd795a320919630562` is a direct child of the exact green #368 head. It combines two cohesive follow-ups in one commit.
+- Remote sidebar playlist actions now reuse `loadCompleteCollectionListing` instead of a second manual continuation loop. The action validates the account/profile before the first browse and through every continuation fetch; page overlap uses `setVideoId` fallback `videoId`, preserving repeated song positions consistently across Downloads and sidebar actions.
+- Global `DesktopMenuPortal` placement equations have been extracted unchanged into pure height/offset helpers, and the Compose Layout calls those helpers with the same 12 dp margin and 96 dp adjacent threshold. Seven tests cover local-to-root pointer anchor conversion, adjacent-side height, fallback/full-height modes, bottom-edge flip, horizontal bias and oversized content clamping.
+- These changes are prepared, not green. Exact-head Windows Portable ZIP #369 must validate the code and tests before they are considered complete.
+
+### Acceptance boundary and next
+1. Fast-forward `test/integrated-windows-build` to the #369 candidate after confirming #368 remains green and PR invariants remain unchanged.
+2. Inspect the exact-head #369 Windows tests, portable/native build, updater and artifact upload. Do not call shared pagination or portal geometry validated before the run passes.
+3. Manual Windows acceptance remains open for actual right-click/menu anchor, blur at 100%/150% scale, playlist/folder drag and wheel scrolling, and live YouTube far-forward seek.
+4. Keep playback-stall investigation deferred until live seek and manual UI acceptance are complete.
+
+### Branch / PR guard
+- PR #11 remains open, draft and unmerged, targeting `custom`; work stays on `test/integrated-windows-build`.
+- Do not modify `custom`, retarget/merge without explicit approval or push upstream.
