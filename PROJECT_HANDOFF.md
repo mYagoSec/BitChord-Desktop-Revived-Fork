@@ -3912,7 +3912,7 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ### Prepared correction
 - Add shared suspend helper `loadCompleteCollectionListing` and use it for both `Download all` and `Update download`. It follows every continuation, preserves order and deduplicates repeated playlist-entry IDs (`setVideoId`, falling back to `videoId`).
 - A failed page propagates as a failure; a repeated continuation fails closed instead of looping. Callers catch ordinary failures, report that the complete listing could not be obtained, and do not call `rememberPlaylistDownload`; cancellation is rethrown. An existing offline record is therefore kept intact when an update cannot finish.
-- Add five focused tests: multi-page order/deduplication, immediate and later-page fetch failure, repeated-token rejection and no-continuation fast path.
+- Add six focused tests: multi-page order/deduplication, repeated playlist-entry preservation, immediate and later-page fetch failure, repeated-token rejection and no-continuation fast path.
 - The correction is included in the prepared branch sequence as commit `14dd40a9efd9743d52937d348d3407dbce6fff92` (parent `740f993f70238eada098e0d15ae24077d766a405`). The branch will advance to this candidate only after #363 has completed green; exact-head Windows Portable ZIP #364 is the required validation. No CI result is claimed for the pagination correction yet.
 
 ### Validation gate and next
@@ -3935,8 +3935,8 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ## 88. Late-page pagination failure is explicitly covered (prepared follow-up, 2026-12-22)
 
 - Extended the pagination regression suite with a failure on page three after page two has already succeeded. The helper must propagate the exact failure and never return the two-page partial listing as a completed result.
-- This complements the first-page failure test, repeated-token rejection and full-order/deduplication test. The prepared pagination candidate now has five focused test cases plus two drag-token lifecycle tests.
-- The fifth pagination test is included in commit `a07fb3b7f1d888b75d3a8a7d9c02130806132bc3` after the two drag-registry tests. All five pagination cases are awaiting exact-head validation in Windows Portable ZIP #364.
+- This complements the first-page failure test, repeated-token rejection, full-order/deduplication and repeated-song entry preservation. The prepared pagination candidate now has six focused test cases plus two drag-token lifecycle tests.
+- The late-page failure case is included in commit `a07fb3b7f1d888b75d3a8a7d9c02130806132bc3`; the repeated-entry preservation case is included in commit `5af9a32251a2894adfc4d1b0629ce618668ca7e6`. All six pagination cases await exact-head validation in Windows Portable ZIP #365.
 
 
 ## 89. Playlist download freshness comparison respects preserved offline suffixes (candidate prepared, 2026-12-22)
@@ -3975,7 +3975,7 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Five-commit candidate chain on top of the exact green #363 head: `14dd40a` fixes incomplete playlist-download pagination; `26c1b1b` adds two drag-token lifecycle tests; `a07fb3b` covers failure on a later pagination page; `898098c` fixes stale-state comparison when removed tracks are intentionally retained offline; `3acb724` adds four freshness tests and corrects that test fixture.
 - The pagination helper is shared by `Download all` and `Update download`: it follows all continuations, preserves intentional repeated songs when their playlist-entry IDs differ, rejects repeated page tokens, propagates failures and rethrows cancellation. A failed page does not replace the previous offline record with a partial listing.
 - Freshness now compares the ordered live IDs with the matching prefix of the stored offline snapshot. Removed tracks intentionally retained as an offline suffix no longer keep a successful update marked stale; new live tracks missing from the snapshot and genuine order changes remain stale.
-- Added 11 focused tests in total: five pagination cases (including a later-page failure), two drag-registry token lifecycle cases, and four offline freshness cases. No audio decoder, codec, quality, bitrate, sample rate or playback behavior changes in this follow-up.
+- The #364 head adds 11 focused tests: five pagination cases, two drag-registry token lifecycle cases and four offline freshness cases. The prepared #365 additions bring that to 14: six pagination cases (including repeated entries and a later-page failure) plus two auto-scroll drag-routing/lifecycle cases and four freshness cases. No audio decoder, codec, quality, bitrate, sample rate or playback behavior changes.
 - These five commits are now being advanced together on `test/integrated-windows-build`; exact-head Windows Portable ZIP #364 is the required validation before the changes are treated as green.
 
 ### Acceptance boundary and next
@@ -4031,3 +4031,10 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ### Branch / PR guard
 - PR #11 remains open, draft and unmerged, targeting `custom`; work remains on `test/integrated-windows-build`.
 - Do not modify `custom`, merge without explicit approval or push upstream.
+
+
+## 93. Download freshness is only evaluated after the live listing is complete (audit note, 2026-12-22)
+
+- Rechecked every `notePlaylistDownloadState` call site in `DesktopApp.kt` after reviewing the prefix-based freshness helper. The initial auto-paging path calls it only when `allPagesLoaded` is true; if a continuation fails or the ten-page safety ceiling is reached while a continuation remains, it does not clear the stale state. Manual `loadMoreCollectionSongs` calls it only after a successful final page (`next == null`). The Spotify branch reports its final resolved playlist listing through its separate loader path.
+- This confirms the prefix comparison does not mark a normal multi-page playlist current after seeing only page one. A failed or incomplete listing leaves the prior stale state unchanged.
+- This was a source-callsite audit only; it adds no runtime code and does not replace #364/#365 CI validation.
