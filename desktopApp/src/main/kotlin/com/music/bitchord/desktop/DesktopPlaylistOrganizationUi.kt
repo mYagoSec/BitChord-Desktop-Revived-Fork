@@ -362,6 +362,10 @@ internal object DesktopPlaylistOrganizationDragRegistry {
     private val lock = Any()
     private val pending = LinkedHashMap<String, DesktopPlaylistOrganizationDragItem>()
 
+    /** True while a playlist/folder drag payload is registered with the native drag system. */
+    val isDragging: Boolean
+        get() = synchronized(lock) { pending.isNotEmpty() }
+
     fun register(item: DesktopPlaylistOrganizationDragItem): String {
         val token = UUID.randomUUID().toString()
         synchronized(lock) {

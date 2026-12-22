@@ -3,10 +3,34 @@ package com.music.bitchord.desktop
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.IntSize
+import com.music.bitchord.data.model.Song
+import java.awt.datatransfer.StringSelection
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class DesktopSongDragAndDropTest {
+    @Test
+    fun sidebarAutoScrollAcceptsBothSongAndPlaylistOrganizationDragPayloads() {
+        val songPayload = DesktopSongDragRegistry.register(
+            listOf(Song("auto-scroll-song", "Auto scroll", "BitChord", null)),
+        )
+        val organizationPayload = DesktopPlaylistOrganizationDragRegistry.register(
+            DesktopPlaylistOrganizationDragItem.Playlist(
+                DesktopPlaylistOrganizationIdentity.Remote("auto-scroll-account", "VLauto-scroll"),
+            ),
+        )
+        try {
+            assertTrue(desktopSidebarAcceptsDragForAutoScroll(StringSelection(songPayload)))
+            assertTrue(desktopSidebarAcceptsDragForAutoScroll(StringSelection(organizationPayload)))
+            assertFalse(desktopSidebarAcceptsDragForAutoScroll(StringSelection("foreign-payload")))
+        } finally {
+            DesktopSongDragRegistry.discard(songPayload)
+            DesktopPlaylistOrganizationDragRegistry.discard(organizationPayload)
+        }
+    }
+
     @Test
     fun mapsPointerPositionProportionallyFromSourceRowToCompactPreview() {
         val mapped = desktopSongDragDecorationOffset(

@@ -3987,3 +3987,26 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ### Branch / PR guard
 - PR #11 remains open, draft and unmerged, targeting `custom`; all changes remain on `test/integrated-windows-build`.
 - Do not modify `custom`, retarget or merge without explicit user approval, or push to upstream.
+
+
+## 91. Sidebar drag auto-scroll now recognizes playlist and folder drags (prepared for #365, 2026-12-22)
+
+### Audit finding
+- The sidebar's wheel-scroll handler and invisible top/bottom edge auto-scroll targets recognized only `DesktopSongDragRegistry`. Playlist/folder organization uses a separate native drag registry and opaque payload prefix, so moving those rows toward the edge did not activate the same auto-scroll behavior, and wheel scrolling during that drag was not handled by the sidebar.
+- The playlist/folder transfer already registers its payload when native drag begins and removes it when the transfer completes, is dropped or is discarded. That lifecycle provides a bounded, process-local active-drag signal without adding a second mutable state flag.
+
+### Prepared correction
+- Expose `DesktopPlaylistOrganizationDragRegistry.isDragging` as a synchronized view of its pending payloads; it becomes false as soon as a drop consumes its token or the transfer completion callback discards it.
+- Let the sidebar wheel handler scroll while either the song drag or organization drag registry is active.
+- Rename the edge target to `desktopSidebarDragScrollEdgeTarget` and use a shared payload predicate that accepts either song or playlist/folder tokens. The existing edge scroll cadence and multiplier are unchanged.
+- Add focused tests that both payload families activate the sidebar auto-scroll acceptance predicate, foreign payloads are rejected, and playlist/folder drag activity returns to its prior state after drop/cancel.
+- This fix is prepared as a child of the current branch head `50c32b3a86b5de47b180a6c482cedb38936c7e3e`. Windows Portable ZIP #364 is still running; pushing now would cancel it. Do not attach this commit until #364 completes. No CI result is claimed.
+
+### Validation gate
+1. Complete exact-head #364 for the download pagination/freshness and drag-token changes already on the branch.
+2. After #364 ends, attach this sidebar auto-scroll correction and validate it in exact-head Windows Portable ZIP #365.
+3. The #365 tests validate both payload families and registry lifecycle, but actual Compose/OS drag movement and wheel interaction still require manual Windows acceptance.
+
+### Branch / PR guard
+- PR #11 remains open, draft and unmerged, targeting `custom`; the working branch remains `test/integrated-windows-build`.
+- Do not modify `custom`, merge without explicit approval or push upstream.

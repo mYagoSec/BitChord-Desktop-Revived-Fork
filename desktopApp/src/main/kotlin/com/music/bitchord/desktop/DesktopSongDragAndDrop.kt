@@ -395,9 +395,17 @@ internal fun Modifier.desktopSongDropTarget(
 
 
  
-/** Auto-scroll edge target for the sidebar playlist list during a song drag. */
+/**
+ * The sidebar's drag auto-scroll belongs to both native drag payload families. Keep the
+ * acceptance logic shared between wheel scrolling and the invisible top/bottom edge targets.
+ */
+internal fun desktopSidebarAcceptsDragForAutoScroll(transferable: Transferable): Boolean =
+    DesktopSongDragRegistry.accepts(transferable) ||
+        DesktopPlaylistOrganizationDragRegistry.accepts(transferable)
+
+/** Auto-scroll edge target shared by song drags and playlist/folder organization drags. */
 @OptIn(ExperimentalComposeUiApi::class)
-internal fun Modifier.desktopSongDragScrollEdgeTarget(
+internal fun Modifier.desktopSidebarDragScrollEdgeTarget(
     direction: Int,
     onDirectionChanged: (Int) -> Unit,
 ): Modifier = composed {
@@ -423,7 +431,7 @@ internal fun Modifier.desktopSongDragScrollEdgeTarget(
         }
     }
     this.dragAndDropTarget(
-        shouldStartDragAndDrop = { event -> DesktopSongDragRegistry.accepts(event.awtTransferable) },
+        shouldStartDragAndDrop = { event -> desktopSidebarAcceptsDragForAutoScroll(event.awtTransferable) },
         target = target,
     )
 }

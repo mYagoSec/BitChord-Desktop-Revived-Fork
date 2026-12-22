@@ -8855,7 +8855,12 @@ private fun DesktopSidebar(
                                     awaitPointerEventScope {
                                         while (true) {
                                             val event = awaitPointerEvent(PointerEventPass.Initial)
-                                            if (event.type != PointerEventType.Scroll || !DesktopSongDragRegistry.isDragging) continue
+                                            // The sidebar accepts song drags and playlist/folder organization drags.
+                                            // Both must keep wheel scrolling available while the native drag is active.
+                                            if (
+                                                event.type != PointerEventType.Scroll ||
+                                                (!DesktopSongDragRegistry.isDragging && !DesktopPlaylistOrganizationDragRegistry.isDragging)
+                                            ) continue
                                             val change = event.changes.firstOrNull() ?: continue
                                             val delta = change.scrollDelta.y
                                             if (delta != 0f) {
@@ -9170,11 +9175,11 @@ private fun DesktopSidebar(
                     }
                     Box(
                         Modifier.align(Alignment.TopCenter).fillMaxWidth().height(20.dp)
-                            .desktopSongDragScrollEdgeTarget(-1) { dragScrollDirection = it },
+                            .desktopSidebarDragScrollEdgeTarget(-1) { dragScrollDirection = it },
                     )
                     Box(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(20.dp)
-                            .desktopSongDragScrollEdgeTarget(1) { dragScrollDirection = it },
+                            .desktopSidebarDragScrollEdgeTarget(1) { dragScrollDirection = it },
                     )
                     if (playlistNavState.canScrollForward || playlistNavState.canScrollBackward) {
                         DesktopVerticalScrollbar(

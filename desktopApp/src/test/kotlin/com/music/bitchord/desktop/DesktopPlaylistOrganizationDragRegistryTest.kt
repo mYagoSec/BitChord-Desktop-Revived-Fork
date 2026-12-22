@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class DesktopPlaylistOrganizationDragRegistryTest {
@@ -25,6 +26,20 @@ class DesktopPlaylistOrganizationDragRegistryTest {
         assertEquals(expected, DesktopPlaylistOrganizationDragRegistry.take(transferable))
         assertFalse(DesktopPlaylistOrganizationDragRegistry.accepts(transferable))
         assertNull(DesktopPlaylistOrganizationDragRegistry.take(transferable))
+    }
+
+    @Test
+    fun `drag activity remains true until the registered organization payload is consumed or discarded`() {
+        val previousActivity = DesktopPlaylistOrganizationDragRegistry.isDragging
+        val droppedPayload = DesktopPlaylistOrganizationDragRegistry.register(item())
+        assertTrue(DesktopPlaylistOrganizationDragRegistry.isDragging)
+        assertNotNull(DesktopPlaylistOrganizationDragRegistry.take(StringSelection(droppedPayload)))
+        assertEquals(previousActivity, DesktopPlaylistOrganizationDragRegistry.isDragging)
+
+        val cancelledPayload = DesktopPlaylistOrganizationDragRegistry.register(item())
+        assertTrue(DesktopPlaylistOrganizationDragRegistry.isDragging)
+        DesktopPlaylistOrganizationDragRegistry.discard(cancelledPayload)
+        assertEquals(previousActivity, DesktopPlaylistOrganizationDragRegistry.isDragging)
     }
 
     @Test
