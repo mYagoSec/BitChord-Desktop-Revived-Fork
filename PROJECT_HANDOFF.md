@@ -4394,10 +4394,9 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - A cancelled preview or party-entry operation can therefore be reported/logged as an ordinary request failure rather than stopping its caller cleanly. A cancelled health probe can be translated into an offline result, allowing a superseded health job to publish stale status after a replacement probe starts.
 - The WebSocket reconnect loop already rethrows cancellation explicitly, and its ping/report children are structured under the socket session; do not change their protocol or cadence as part of this follow-up.
 
-### Next focused correction — not yet implemented
-1. After exact-head Windows Portable ZIP #370 finishes, add a small suspend-result helper that returns ordinary exceptions as `Result.failure` but rethrows the original `CancellationException`.
-2. Use it only at the suspend request boundaries in party entry, preview, health probing and response-body reading where cancellation must terminate the current operation.
-3. Add deterministic tests for ordinary request failure and cancellation identity/propagation. Keep fallback eligibility, user-facing ordinary failure handling, request order, timeouts, socket protocol and playback untouched.
+### Implementation status
+- Implemented as `runCatchingPreservingCancellation` with the targeted suspend call-site substitutions and three deterministic helper tests; see Section 112.
+- Exact-head Windows Portable ZIP #373 validated this implementation and the combined code tree through every workflow stage; see Section 113.
 
 ### Validation boundary
 - This finding led to the separate implementation in Section 112. The code and tests are now present, but they remain pending exact-head Windows validation there.
