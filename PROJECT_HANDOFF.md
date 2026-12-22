@@ -11,7 +11,7 @@
 - **Working branch:** `test/integrated-windows-build`
 - **Integration target branch:** `custom`
 - **Integration PR:** [#11 — Integration: custom desktop build with isolated data and playback improvements](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/pull/11)
-- **Current PR #11 state (2026-12-22):** open, unmerged, draft; base `custom` (base SHA `f297fab84d813a006634b9c2001931a5133c8900`). Windows Portable ZIP [#370](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51074681923) passed all stages for application/code head `4b79f9348d05bae7633d5191ccc757f681fab4ab`. The separate Listen Together cancellation-preservation candidate `cae8533b7081423e201339f7b6c547bc7cfd13ff` was superseded by a return-label correction; a new exact-head Windows Portable ZIP validation is being triggered for the corrected Section 112 branch head; #371 belongs to the superseded code SHA and is not accepted as validation. The preceding #369-validated code commit `5dffe86c7d65e841932c08bd795a320919630562` consolidates remote sidebar playlist pagination through the shared entry-aware loader and adds pure global-menu portal anchor/geometry regression coverage. PR #11 remains open/draft; never merge without explicit user approval.
+- **Current PR #11 state (2026-12-22):** open, unmerged, draft; base `custom` (base SHA `f297fab84d813a006634b9c2001931a5133c8900`). Windows Portable ZIP [#373](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51119494881) passed all stages for corrected code tree `88453668245dae3e88ee8ab7dd8aa7d74e4c54e4`, including the player-host callback lifetime fix and Listen Together cancellation preservation. The #373 Actions artifact is `17573323447`; inner portable archive inspection is recorded in Section 113. The preceding #369-validated code commit `5dffe86c7d65e841932c08bd795a320919630562` consolidates remote sidebar playlist pagination through the shared entry-aware loader and adds pure global-menu portal anchor/geometry regression coverage. PR #11 remains open/draft; never merge without explicit user approval.
 - **Latest successful Windows Portable ZIP:** run [#369](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51069563879) passed for exact PR head `1514a51294d044f713aca966b324276cd38054c2`. All 14 workflow stages passed. Windows desktop tests ran `:shared:jvmTest`, `:desktopRuntime:test`, `:desktopUi:jvmTest` and `:desktopApp:test` (`BUILD SUCCESSFUL in 11m 6s`); portable application build succeeded in 45s. Automix Windows JNI loaded; 120 BPM analysis, ordered downbeats and PCM resampling passed at 120.003 BPM; static runtime imports, target ONNX Runtime and on-demand models were verified. The actual in-place updater passed same-path replacement, launcher-parent exit wait, transient Win32 lock retry (14 attempts), nested archive-root detection, ambiguous-root refusal without modifying the original, rollback after simulated swap failure, ZIP traversal rejection/cleanup, and installation/verification of the actual generated ZIP. Inner ZIP `BitChord-dev-test-windows-x64-portable.zip`: 280,282,579 bytes; SHA-256 `57e0f68ce09f266a814d7a8635df3b06e9ed772d81d01e4ba36c01808c48d4b4`. Actions wrapper artifact `BitChord-Custom-Portable-dev-test`, ID `17552766344`, size 280,282,777 bytes; SHA-256 `7c0a8cab7a42e8f87777e6ec1929cdf1d795ed331b96a7e5610fd52c2f7f9445`; expires `2026-12-29T13:41:42Z`. Wrapper inspection found exactly one inner ZIP. Inner archive has 384 entries, sole root `BitChord/`, exactly one `BitChord/BitChord.exe`, `.bitchord-portable` marker, no nested ZIP, no MSI, no unsafe paths; CRC verification passed. No aggregate test count is claimed.
 - **User-facing direct download status:** no direct GitHub Release asset has been published for CI #369. The Actions artifact remains a wrapper ZIP containing the verified portable ZIP and must not be presented as the user's directly extractable archive. Direct sandbox delivery of the 280 MB inner ZIP was attempted but the artifact upload failed; no durable file link was produced. The available GitHub connector exposes no Release-asset upload operation, so the inner ZIP has not been published as a Release asset. Do not share the Actions wrapper as if it were the portable ZIP, and do not invent a direct download URL.
 - **Current acceptance boundary (2026-12-22):** #369 now validates shared remote-sidebar pagination and the global menu portal's seven pure anchor/geometry tests with the full Windows portable pipeline. Manual Windows acceptance remains open for actual right-click/menu anchor placement, blur and input behavior at display scales 100% and 150%, playlist/folder drag and wheel scrolling, and live YouTube far-forward seek; for seek, compare audible segment, playhead and lyrics and watch for stale pre-seek audio. The synthetic WebM/Opus fixture still does not establish behavior for every live YouTube/CDN response. Keep the brief playback-stall investigation deferred until live seek and UI acceptance are complete.
@@ -4409,7 +4409,7 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Do not modify `custom`, retarget/merge without explicit approval, or push to upstream.
 
 
-## 112. Listen Together suspend boundaries now preserve coroutine cancellation (Windows Portable ZIP #373 validating, 2026-12-22)
+## 112. Listen Together suspend boundaries now preserve coroutine cancellation (implemented and Windows-validated in #373, 2026-12-22)
 
 ### Correction
 - Added `runCatchingPreservingCancellation`: ordinary throwables retain `Result.success` / `Result.failure` behavior, while the original `CancellationException` is rethrown immediately.
@@ -4419,10 +4419,34 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 
 ### Validation boundary
 - The source change and tests were first committed in `cae8533b7081423e201339f7b6c547bc7cfd13ff`; a stale labeled return in the preview fallback was found during final source review and corrected in application commit `939bc297926ddd1ddd9c842246fb692d990f41e2`. Windows Portable ZIP #371 targets the superseded code SHA and must not be treated as validation. The corrected branch head now contains the updated labeled return; the new exact-head Windows workflow must validate the helper and all call sites through Windows tests, portable build, native checks, packaging, updater and artifact upload.
-- #370 remains the latest green Windows portable package; its application/code SHA was `4b79f9348d05bae7633d5191ccc757f681fab4ab`.
+- #373 is the latest green Windows portable package for the complete branch code tree. See Section 113 for artifact identity, hashes and archive inspection.
 - No direct GitHub Release asset is published for #370; its Actions artifact is a wrapper containing the ZIP. Keep that distinction when sharing builds.
 - Manual Windows acceptance in Section 109 remains open. Do not investigate or tune playback stalls until the real YouTube far-seek and approved UI acceptance steps are completed.
 
 ### Branch / PR guard
 - Continue only on `test/integrated-windows-build`; PR #11 remains open/draft/unmerged and targets `custom`.
 - Do not modify `custom`, retarget/merge without explicit approval, or push to upstream.
+
+
+## 113. Windows Portable ZIP #373 passed; cancellation fix and combined candidate validated (2026-12-22)
+
+### Exact-head validation
+- Windows Portable ZIP [#373](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51119494881), run ID `51119494881`, completed with **success** on code tree `88453668245dae3e88ee8ab7dd8aa7d74e4c54e4`. All 14 workflow stages passed.
+- Windows desktop tests: `BUILD SUCCESSFUL in 10m 40s`, covering `:shared:jvmTest`, `:desktopRuntime:test`, `:desktopUi:jvmTest` and `:desktopApp:test`. Portable application build: `BUILD SUCCESSFUL in 1m 55s`.
+- Automix verification passed: Windows JNI DLL loaded; 120 BPM analysis, ordered downbeats and PCM resampling passed at 120.003 BPM; static runtime imports, target ONNX Runtime and on-demand models were verified.
+- Real updater validation passed same-path replacement, transient file-lock retry, ambiguous executable-root refusal without touching the original, rollback after simulated swap failure, ZIP traversal rejection with staged cleanup, and installation/verification of the actual generated portable ZIP.
+
+### Artifact and archive inspection
+- Actions artifact `BitChord-Custom-Portable-dev-test`, ID `17573323447`, size 280,300,126 bytes; wrapper SHA-256 `0c384e89b23b3e7f11480995256a1d8cd62dce150f731159886691a4468d1c22`; expires `2026-12-29T17:25:51Z`. The wrapper contains exactly one inner portable ZIP and is not itself the directly extractable app ZIP.
+- Inner ZIP `BitChord-dev-test-windows-x64-portable.zip`: 280,299,928 bytes; SHA-256 `5a55641a946db9948906d764a0dde80f63da9b72fc5f86b56d7d7f65af915fc5`.
+- Inner archive inspection: 384 entries; sole root `BitChord/`; exactly one `BitChord/BitChord.exe`; `.bitchord-portable` marker and `BitChord/app/.jpackage.xml` present; no absolute, traversal or backslash paths; ZIP CRC test passed. Expanded file bytes: 410,981,412.
+- No direct GitHub Release asset was published. Share only the official Actions artifact link and state that it is a wrapper containing one ZIP; do not present the wrapper as a directly extractable `BitChord/` folder or invent a release URL.
+
+### Current acceptance boundary
+- The player-host callback cleanup from Section 110 and the Listen Together cancellation-preservation fix from Section 112 are now code- and CI-validated.
+- The manual Windows acceptance items in Section 109 remain open: global menu/right-click placement; blur and input at 100%/150% scale; playlist/folder drag and scroll behavior; live far-forward YouTube seek (audio, playhead and lyrics); and Spotify navigation/import cancellation.
+- Keep playback-stall investigation deferred until the live seek and related UI acceptance checks are completed. Do not claim manual acceptance from CI alone.
+
+### Branch / PR guard
+- PR #11 remains open, draft and unmerged, targeting `custom`. The #373 run's head SHA was `88453668245dae3e88ee8ab7dd8aa7d74e4c54e4`; subsequent handoff-only commits do not change the validated code tree.
+- Continue only on `test/integrated-windows-build`. Do not change `custom`, retarget/merge without explicit approval, or push to upstream.
