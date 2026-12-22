@@ -50,6 +50,29 @@ import java.util.Locale
  * as outputs, its party, its translation client. The window keeps the few
  * pieces of live state it owns ([volumeLevel], [pipelineDialog]) up to date.
  */
+/**
+ * Window-owned callbacks exposed by the process-wide player host.
+ *
+ * The player host outlives a hidden or disposed window, so these references must be
+ * cleared together when the window composition is torn down.
+ */
+internal class DesktopPlayerHostWindowCallbacks {
+    @Volatile
+    var onVolumeChange: (Float) -> Unit = {}
+
+    @Volatile
+    var onOpenConnect: (() -> Unit)? = null
+
+    @Volatile
+    var pipelineDialog: (@Composable (onDismiss: () -> Unit) -> Unit)? = null
+
+    fun clear() {
+        onVolumeChange = {}
+        onOpenConnect = null
+        pipelineDialog = null
+    }
+}
+
 internal object DesktopPlayerHost : PlayerHost {
     // This host is process-wide, so its flows must share the application lifetime.
     private val scope = DesktopApplicationResources.owner.scope
@@ -113,9 +136,13 @@ internal object DesktopPlayerHost : PlayerHost {
     /** The player's volume, 0..1, as the window holds it. */
     val volumeLevel = MutableStateFlow(1f)
 
+    /** The callback holder is cleared when the window composition is disposed. */
+    private val windowCallbacks = DesktopPlayerHostWindowCallbacks()
+
     /** Where a drag on the player's volume bar goes — set by the window. */
-    @Volatile
-    var onVolumeChange: (Float) -> Unit = { volumeLevel.value = it }
+    var onVolumeChange: (Float) -> Unit
+        get() = windowCallbacks.onVolumeChange
+        set(value) { windowCallbacks.onVolumeChange = value }
 
     override val volume: SystemVolume = object : SystemVolume {
         override val level: StateFlow<Float> = volumeLevel.asStateFlow()
@@ -236,12 +263,17 @@ internal object DesktopPlayerHost : PlayerHost {
     }
 
     /** Opens the LAN Connect pairing panel from anywhere in the shared player chrome. */
-    @Volatile
-    var onOpenConnect: (() -> Unit)? = null
+    var onOpenConnect: (() -> Unit)?
+        get() = windowCallbacks.onOpenConnect
+        set(value) { windowCallbacks.onOpenConnect = value }
 
     /** The desktop's signal-chain readout, supplied by the window that has the engine. */
-    @Volatile
-    var pipelineDialog: (@Composable (onDismiss: () -> Unit) -> Unit)? = null
+    var pipelineDialog: (@Composable (onDismiss: () -> Unit) -> Unit)?
+        get() = windowCallbacks.pipelineDialog
+        set(value) { windowCallbacks.pipelineDialog = value }
+
+    /** Release window/composition callbacks from this process-wide platform host. */
+    fun clearWindowCallbacks() = windowCallbacks.clear()
 
     @Composable
     override fun AudioPipelineDialog(hazeState: HazeState, isPlaying: Boolean, onDismiss: () -> Unit) {

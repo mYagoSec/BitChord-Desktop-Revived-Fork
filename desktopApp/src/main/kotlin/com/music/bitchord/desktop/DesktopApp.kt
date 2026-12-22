@@ -3638,8 +3638,7 @@ internal fun BitChordDesktopApp(
         // Drop screen callbacks eagerly. Global platform hosts must not hold this composition.
         onDispose {
             DesktopMusicVideo.stop()
-            DesktopPlayerHost.onVolumeChange = {}
-            DesktopPlayerHost.pipelineDialog = null
+            DesktopPlayerHost.clearWindowCallbacks()
         }
     }
     /** Opens an artist's page, from a card, a search row or the player's credit. */
