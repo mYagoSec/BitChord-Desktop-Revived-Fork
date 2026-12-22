@@ -3924,3 +3924,10 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ### Branch / PR guard
 - All work remains on `test/integrated-windows-build`; PR #11 stays open/draft/unmerged and targets `custom`.
 - Do not alter `custom`, merge without explicit approval or push to upstream.
+
+
+## 87. Playlist drag payload lifecycle has focused regression tests (prepared follow-up, 2026-12-22)
+
+- Added focused coverage for the sidebar drag registry: the AWT payload contains only its opaque process-local token (not account or private playlist identifiers), a successful drop consumes the token exactly once, and an abandoned transfer's completion callback can discard it so it cannot be replayed.
+- This complements the existing pure reorder-step tests, folder/order persistence tests and account-scoped pin tests. It does not validate actual Compose pointer routing, window-edge behavior or mouse-wheel scrolling while dragging; those remain manual Windows acceptance.
+- The two tests are prepared as a child of the playlist-pagination candidate commit. They will be attached to `test/integrated-windows-build` only after #363 finishes, then validated together in the next exact-head Windows Portable ZIP run. No CI result is claimed for this prepared follow-up.
