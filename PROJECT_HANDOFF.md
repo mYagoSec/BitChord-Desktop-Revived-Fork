@@ -4114,5 +4114,5 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ## 97. Account-context guard uses the effective saved-account fallback (prepared follow-up, 2026-12-22)
 
 - During review, corrected the context guard to resolve the live effective account the same way the UI does: selected ID when it belongs to the saved account list, otherwise the first saved account. Comparing only the nullable selected ID would miss account-list removal/fallback changes and could incorrectly reject a stable fallback account.
-- The same resolver is used by remote sidebar playlist actions and by account-context snapshots for Download all / Update download. It is recomputed at each guard, so it observes current saved accounts and delegated selection state.
+- The same resolver is used by remote sidebar playlist actions and by account-context snapshots for Download all / Update download. Both effective account and effective profile use the exact fallback selection logic of `selectedHomeIdentity()` and are recomputed at each guard, so they observe current saved accounts and delegated selection state.
 - This is a correctness refinement to the prepared Section 96 work; it adds no new visible behavior other than allowing the actual fallback account while still cancelling on a change of effective account.

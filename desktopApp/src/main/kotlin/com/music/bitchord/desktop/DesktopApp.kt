@@ -1686,16 +1686,21 @@ internal fun BitChordDesktopApp(
         }
     }
 
-    /** Resolve the effective account the same way as the UI, including the saved-account fallback. */
-    fun currentEffectiveAccountId(): String? =
-        accounts.firstOrNull { it.accountId == activeAccountId }?.accountId ?: accounts.firstOrNull()?.accountId
+    /** Resolve the effective account and profile the same way as the selected Home identity. */
+    fun currentEffectiveAccount() =
+        accounts.firstOrNull { it.accountId == activeAccountId } ?: accounts.firstOrNull()
+
+    fun currentEffectiveAccountId(): String? = currentEffectiveAccount()?.accountId
+
+    fun currentEffectiveProfileId(): String? =
+        currentEffectiveAccount()?.let { desktopYouTubeProfileForSelection(it, activeProfileId)?.profileId }
 
     /** Fail closed if the listener switches effective YouTube account/profile while a listing is resolving. */
     fun verifyPlaylistAccountContext(expected: DesktopPlaylistAccountContext) {
         check(
             desktopPlaylistAccountContextMatches(
                 expected,
-                DesktopPlaylistAccountContext(currentEffectiveAccountId(), activeProfileId, youtubeSignedIn),
+                DesktopPlaylistAccountContext(currentEffectiveAccountId(), currentEffectiveProfileId(), youtubeSignedIn),
             ),
         ) {
             "The active YouTube Music account or profile changed during playlist refresh."
@@ -1734,7 +1739,7 @@ internal fun BitChordDesktopApp(
         // The account's own in-app playlist is already a first-class local list;
         // freezing it into a download record would only let it go stale.
         if (playlists.any { it.id == collection.browseId }) return
-        val accountContext = DesktopPlaylistAccountContext(currentEffectiveAccountId(), activeProfileId, youtubeSignedIn)
+        val accountContext = DesktopPlaylistAccountContext(currentEffectiveAccountId(), currentEffectiveProfileId(), youtubeSignedIn)
         scope.launch {
             try {
                 val completeListing = loadCompleteCollectionListing(
@@ -1840,7 +1845,7 @@ internal fun BitChordDesktopApp(
             DesktopPlayerHost.showMessage("Switch to the account that contains this playlist to use its actions.")
             return
         }
-        val profileIdAtStart = activeProfileId
+        val profileIdAtStart = currentEffectiveProfileId()
         if (action == DesktopSidebarPlaylistAction.SHARE) {
             shareCollection(
                 DesktopCollection(
@@ -1860,7 +1865,7 @@ internal fun BitChordDesktopApp(
             fun cancelForAccountSwitch(): Boolean {
                 if (
                     currentEffectiveAccountId() == remote.accountId &&
-                    activeProfileId == profileIdAtStart &&
+                    currentEffectiveProfileId() == profileIdAtStart &&
                     youtubeSignedIn
                 ) return false
                 DesktopPlayerHost.showMessage("The active account or profile changed. The playlist action was cancelled.")
@@ -1906,7 +1911,7 @@ internal fun BitChordDesktopApp(
 
     /** The Update action on a stale record: fetch the live listing fresh, then merge. */
     fun updatePlaylistDownload(record: DesktopPlaylistDownload) {
-        val accountContext = DesktopPlaylistAccountContext(currentEffectiveAccountId(), activeProfileId, youtubeSignedIn)
+        val accountContext = DesktopPlaylistAccountContext(currentEffectiveAccountId(), currentEffectiveProfileId(), youtubeSignedIn)
         if (record.id.startsWith("spotify:playlist:")) {
             // Resolve every Spotify page and its YouTube Music matches before replacing the
             // offline snapshot. Keep the prior record intact if the YouTube match context changes.
