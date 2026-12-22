@@ -3910,7 +3910,7 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Neither issue changes audio decoding or playback; both affect the completeness of whole-collection offline snapshots.
 
 ### Prepared correction
-- Add shared suspend helper `loadCompleteCollectionListing` and use it for both `Download all` and `Update download`. It follows every continuation, preserves order and deduplicates newly appended pages by video ID.
+- Add shared suspend helper `loadCompleteCollectionListing` and use it for both `Download all` and `Update download`. It follows every continuation, preserves order and deduplicates repeated playlist-entry IDs (`setVideoId`, falling back to `videoId`).
 - A failed page propagates as a failure; a repeated continuation fails closed instead of looping. Callers catch ordinary failures, report that the complete listing could not be obtained, and do not call `rememberPlaylistDownload`; cancellation is rethrown. An existing offline record is therefore kept intact when an update cannot finish.
 - Add five focused tests: multi-page order/deduplication, immediate and later-page fetch failure, repeated-token rejection and no-continuation fast path.
 - The correction is included in the prepared branch sequence as commit `14dd40a9efd9743d52937d348d3407dbce6fff92` (parent `740f993f70238eada098e0d15ae24077d766a405`). The branch will advance to this candidate only after #363 has completed green; exact-head Windows Portable ZIP #364 is the required validation. No CI result is claimed for the pagination correction yet.
@@ -3973,7 +3973,7 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 
 ### Follow-up implementation prepared after #363
 - Five-commit candidate chain on top of the exact green #363 head: `14dd40a` fixes incomplete playlist-download pagination; `26c1b1b` adds two drag-token lifecycle tests; `a07fb3b` covers failure on a later pagination page; `898098c` fixes stale-state comparison when removed tracks are intentionally retained offline; `3acb724` adds four freshness tests and corrects that test fixture.
-- The pagination helper is shared by `Download all` and `Update download`: it follows all continuations, deduplicates appended pages, rejects repeated tokens, propagates failures and rethrows cancellation. A failed page does not replace the previous offline record with a partial listing.
+- The pagination helper is shared by `Download all` and `Update download`: it follows all continuations, preserves intentional repeated songs when their playlist-entry IDs differ, rejects repeated page tokens, propagates failures and rethrows cancellation. A failed page does not replace the previous offline record with a partial listing.
 - Freshness now compares the ordered live IDs with the matching prefix of the stored offline snapshot. Removed tracks intentionally retained as an offline suffix no longer keep a successful update marked stale; new live tracks missing from the snapshot and genuine order changes remain stale.
 - Added 11 focused tests in total: five pagination cases (including a later-page failure), two drag-registry token lifecycle cases, and four offline freshness cases. No audio decoder, codec, quality, bitrate, sample rate or playback behavior changes in this follow-up.
 - These five commits are now being advanced together on `test/integrated-windows-build`; exact-head Windows Portable ZIP #364 is the required validation before the changes are treated as green.
@@ -4009,4 +4009,25 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 
 ### Branch / PR guard
 - PR #11 remains open, draft and unmerged, targeting `custom`; the working branch remains `test/integrated-windows-build`.
+- Do not modify `custom`, merge without explicit approval or push upstream.
+
+
+## 92. Paginated playlist refresh preserves repeated songs as distinct playlist entries (prepared for #365, 2026-12-22)
+
+### Audit finding
+- The normal opened-playlist paging path appends pages with `distinctBy { it.setVideoId ?: it.videoId }`. The shared offline-download paginator initially used `distinctBy(Song::videoId)`, which would silently collapse two legitimate entries of the same audio track when they have different playlist-entry IDs.
+- Playlist playback order is a sequence of entries, not a set of unique audio files. Offline storage can point both entries at the same downloaded audio file; collapsing one entry changes playlist structure and order.
+
+### Prepared correction and test
+- Align the download paginator with the normal collection path: deduplicate by playlist-entry ID (`setVideoId`) when available, falling back to `videoId` only when no entry ID exists.
+- Add a regression case with the same `videoId` in two pages but distinct `setVideoId` values; both entries must remain in order.
+- The same-song/same-entry duplicate is still collapsed, while different playlist positions remain represented separately. No downloader, file ownership, playback or audio setting changes.
+
+### Validation gate
+1. Keep exact-head #364 running unchanged; it validates the earlier pagination/freshness changes but not this follow-up.
+2. After #364 completes, attach this fix with the prepared sidebar auto-scroll work and validate both in exact-head Windows Portable ZIP #365.
+3. Manual playlist reordering and mouse-wheel scrolling while dragging still require actual Windows acceptance.
+
+### Branch / PR guard
+- PR #11 remains open, draft and unmerged, targeting `custom`; work remains on `test/integrated-windows-build`.
 - Do not modify `custom`, merge without explicit approval or push upstream.

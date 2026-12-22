@@ -51,6 +51,24 @@ class DesktopCollectionPaginationTest {
     }
 
     @Test
+    fun `the same song can appear more than once when playlist entry ids differ`() = runBlocking {
+        val firstEntry = song("same-audio").copy(setVideoId = "entry-one")
+        val secondEntry = song("same-audio").copy(setVideoId = "entry-two")
+        val initial = collection(songs = listOf(firstEntry), continuation = "page-2")
+
+        val loaded = loadCompleteCollectionListing(initial) { token, _ ->
+            assertEquals("page-2", token)
+            Result.success(listOf(secondEntry) to null)
+        }
+
+        assertEquals(
+            listOf("entry-one", "entry-two"),
+            loaded.songs.map { it.setVideoId },
+        )
+        assertEquals(listOf("same-audio", "same-audio"), loaded.songs.map(Song::videoId))
+    }
+
+    @Test
     fun `a failed continuation aborts instead of returning a partial listing`() {
         val failure = IOException("temporary network failure")
         var requested = 0

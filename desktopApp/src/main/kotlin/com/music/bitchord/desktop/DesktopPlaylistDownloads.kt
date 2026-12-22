@@ -188,7 +188,7 @@ internal suspend fun loadCompleteCollectionListing(
         }
         val (songs, next) = fetchPage(token, listing.songs.firstOrNull()?.artist).getOrThrow()
         listing = listing.copy(
-            songs = (listing.songs + songs).distinctBy(Song::videoId),
+            songs = (listing.songs + songs).distinctBy { it.setVideoId ?: it.videoId },
             continuation = next,
         )
     }
