@@ -11,8 +11,8 @@
 - **Working branch:** `test/integrated-windows-build`
 - **Integration target branch:** `custom`
 - **Integration PR:** [#11 — Integration: custom desktop build with isolated data and playback improvements](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/pull/11)
-- **Current PR #11 state (2026-12-22):** open, unmerged, draft; base `custom`. Latest exact application/test candidate `7e4958a095f8606dcfc19a805b18fab67262dc94` passed Windows Portable ZIP #375, including the fixed-worker Spotify matching change (Section 117). The user clarified that Spotify is not currently used and must not receive further proactive work; see scope freeze Section 118. The last previous green code commit is `23956ed1a6358c7c98318909cae3b4b1da890b68` (#374, Section 116). Do not merge without explicit approval.
-- **Latest successful Windows Portable ZIP:** run [#375](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51197381947) passed for exact app/test head `7e4958a095f8606dcfc19a805b18fab67262dc94`. All 14 workflow stages passed: Windows desktop tests (`:shared:jvmTest`, `:desktopRuntime:test`, `:desktopUi:jvmTest`, `:desktopApp:test`), portable build, Automix native verification, ZIP packaging, real updater exercise and artifact upload. The wrapper and independently inspected inner ZIP details are recorded in Section 117. No aggregate test count is claimed.
+- **Current PR #11 state (2026-12-22):** open, unmerged, draft; base `custom` (base SHA `f297fab84d813a006634b9c2001931a5133c8900`). Latest application validation is Windows Portable ZIP #375 for code/test head `7e4958a095f8606dcfc19a805b18fab67262dc94`; all 14 stages passed and the portable artifact was downloaded and independently inspected (Sections 117 and 119). Subsequent branch commits are handoff-only. The #375-only product-code change was the bounded Spotify worker-pool optimization, now frozen and outside the user's acceptance scope. PR #11 remains open/draft; never merge without explicit user approval.
+- **Latest successful Windows Portable ZIP:** run [#375](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51197381947) passed all 14 stages for application/test head `7e4958a095f8606dcfc19a805b18fab67262dc94`: all four desktop test modules, portable app build, Automix native verification, real updater exercise and artifact upload. Artifact ID `17606971412` (wrapper SHA-256 `0875a7bfd989c9b9ec5cf858fc08903ace049d8b6785a87a8236a426a29038e6`); its independently checked inner ZIP SHA-256 is `b8b1e8695f48a61370fcf05b3bbca7cda6d40f1a580056eb74d98f647c3e30c9`. See Section 119 for the working GitHub download link and extraction instructions.
 - **User-facing direct download status:** a directly extractable portable ZIP for #375 is available in the current ChatGPT session at `/mnt/data/BitChord-dev-test-windows-x64-portable-375.zip`; share it only after verifying the exact path exists in the active session. GitHub Actions artifact `17606971412` is a wrapper ZIP, not the user-facing archive. Wrapper/inner hashes and expiry are in Section 117. No direct GitHub Release asset was published.
 - **Current acceptance boundary (2026-12-22):** priority is the actual listening experience: reproduce/resolve the real YouTube far-forward-seek issue (heard audio, playhead and lyrics must agree) and the reported brief playback stall without lowering audio quality. Then consolidate manual Windows acceptance for right-click/menu placement, blur/input at 100% and 150% scale, playlist/folder drag/reorder and scrolling, and requested playlist-header/cover UI. Spotify is not a user acceptance gate; no further Spotify work without a specific user request (Section 118).
 - **Immediately preceding Windows CI failure:** run [#323](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50740001407) for `a6fcd5c` stopped at `:desktopApp:compileTestKotlin` because `DesktopRangeStreamTest.kt` omitted the `java.util.concurrent.TimeUnit` import. Production compilation succeeded; test execution and packaging were skipped. The isolated import correction `f899fe9` was validated by #324; see Sections 62–64.- **Windows CI #250:** [run #250](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/50133653016) failed at `:shared:jvmTest`: one newly added test, `PoTokenGeneratorTest.blockingAvailabilityCheckRunsOffCallerThreadAndCanBeCancelled`, failed before packaging. The test used `async` on the same `runBlocking` event-loop thread, then synchronously waited on a `CountDownLatch`; it starved its own coroutine, so the availability probe never entered within the assertion window. The production `PoTokenGenerator` compiled; no artifact was produced. This is a test-harness bug, not evidence that the production cancellation change failed.
@@ -4523,9 +4523,8 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - The worker-pool change is validated by CI but is not a user-requested deliverable. It is frozen here; do not add follow-up Spotify optimization, audit, manual acceptance or UI work unless the user specifically asks. No memory/RAM benchmark is claimed.
 
 ### Next
-- Confirm #375 exact-head Windows tests, portable build, Automix checks, real updater exercise and artifact upload. Correct any failure before proceeding.
-- The additional unbounded Spotify snapshot-channel issue is intentionally deferred and out of scope. Do not pursue it without a specific user request.
-- Native manual acceptance remains open for the user-requested UI and live YouTube seek checks. Spotify navigation/import is not a release gate.
+- #375 is complete and green. No further Spotify work is authorized by default; Spotify navigation/import is not a release gate.
+- The next engineering block is playback-focused and limited to a concrete reproduction/fix of the live YouTube far-forward seek or reported playback stutter. Keep the manual UI check short and tied to requested functionality.
 
 ### Branch / PR guard
 - PR #11 remains open, draft, unmerged and based on `custom`; the application candidate under #375 is `a3e04ca8bf2108e06bbdb80f81989a7f3c4dcc9c`.
@@ -4556,3 +4555,29 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Stop creating tiny follow-up tasks and repeated `continue` cycles. Work in complete, outcome-oriented blocks; communicate only the few decisions/results the user needs.
 - The next engineering block should be playback-focused: reproduce the real far-seek symptom from observable evidence, identify whether stale audio, range/cue trimming, playhead synchronization or lyrics session is responsible, and implement only a concrete confirmed fix. Then validate a consolidated Windows portable build.
 - Do not modify `custom`, merge or retarget PR #11 without explicit user approval; do not push to upstream.
+
+
+## 119. Official GitHub download for portable build #375 and focused acceptance checklist (2026-12-22)
+
+### Download source and archive verification
+- Use the official Actions artifact page: https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51197381947/artifacts/17606971412 . Direct GitHub artifact API: https://api.github.com/repos/mYagoSec/BitChord-Desktop-Revived-Fork/actions/artifacts/17606971412/zip .
+- Artifact `BitChord-Custom-Portable-dev-test`, ID `17606971412`, size 280,303,337 bytes, expires 2026-12-29 23:37:24 UTC (20:37:24 America/Sao_Paulo). It is a wrapper containing exactly one file, `BitChord-dev-test-windows-x64-portable.zip`.
+- The inner portable ZIP is 280,303,139 bytes, SHA-256 `b8b1e8695f48a61370fcf05b3bbca7cda6d40f1a580056eb74d98f647c3e30c9`. Independent inspection verified 384 entries, one `BitChord/` root, exactly one `BitChord/BitChord.exe`, portable marker and app config present, no nested ZIP/MSI/unsafe entries, and CRC check passed.
+- A direct sandbox attachment attempt failed to upload durably. Do not share the previous sandbox path or claim that it is a valid download. Direct GitHub artifact download is the supported delivery route; the user must extract the wrapper once, then extract the inner portable ZIP.
+
+### Simple Windows install/test instructions
+1. Open the Actions artifact page above and download `BitChord-Custom-Portable-dev-test`. Sign in to GitHub if prompted.
+2. Right-click the downloaded wrapper ZIP → **Extract All**. Inside is `BitChord-dev-test-windows-x64-portable.zip`.
+3. Right-click that inner ZIP → **Extract All** into a new separate test folder. The result must contain `BitChord/BitChord.exe`. Do not overwrite/delete the previous BitChord folder or its data.
+4. Launch `BitChord.exe` from the new `BitChord` folder.
+
+### User acceptance — only requested daily-use behavior
+- **Playback stability:** play music for about 10 minutes; use pause/resume, next/previous and volume. Note any freezing, silence, stutter or unexpected stop.
+- **Far-forward seek (highest priority):** on a song long enough, jump well ahead (e.g. around 1:30). Confirm the sound changes to the target section, the playhead stays at the chosen position and lyrics follow the same section. Report separately if old audio continues, the bar snaps back, or lyrics lag.
+- **Playlists/sidebar:** test the requested playlist/folder/song rearrangement once, plus sidebar scrolling while dragging. Confirm a normal song click plays/selects instead of accidentally beginning a drag.
+- **Menus/visuals (only if the first tests pass):** open a right-click menu near a screen edge and confirm it stays on-screen and is usable; check playlist header/cover/ambience and blur at the current Windows display scale.
+- Spotify and other unused integrations are explicitly excluded. Do not ask the user to test them.
+
+### Branch guard
+- PR #11 remains open/draft/unmerged, based on `custom`. Build #375 uses app/test head `7e4958a095f8606dcfc19a805b18fab67262dc94`; the current branch head may be later only because of documentation updates.
+- Keep scope frozen to user-reported defects and requested features. Do not add proactive Spotify maintenance or unrelated audits. Do not modify `custom`, retarget/merge without explicit approval, or push to upstream.
