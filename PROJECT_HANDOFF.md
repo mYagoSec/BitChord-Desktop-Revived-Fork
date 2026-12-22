@@ -4399,8 +4399,8 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Exact-head Windows Portable ZIP #373 validated this implementation and the combined code tree through every workflow stage; see Section 113.
 
 ### Validation boundary
-- This finding led to the separate implementation in Section 112. The code and tests are now present, but they remain pending exact-head Windows validation there.
-- #370 completed successfully before Section 112 was started; no application changes were stacked into the #370 validation.
+- This finding led to the separate implementation and regression tests in Section 112; exact-head Windows validation passed in #373 (Section 113).
+- #370 independently validated the player-host callback lifecycle correction before Section 112 began; #373 later validated the combined code tree with the cancellation fix included.
 - The manual Windows acceptance backlog from Section 109 remains open; the brief playback-stall investigation remains deferred until live seek and UI acceptance completes.
 
 ### Branch / PR guard
@@ -4417,9 +4417,9 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Added three focused tests: success result, ordinary exception identity as `Result.failure`, and rethrow of the original cancellation instance.
 
 ### Validation boundary
-- The source change and tests were first committed in `cae8533b7081423e201339f7b6c547bc7cfd13ff`; a stale labeled return in the preview fallback was found during final source review and corrected in application commit `939bc297926ddd1ddd9c842246fb692d990f41e2`. Windows Portable ZIP #371 targets the superseded code SHA and must not be treated as validation. The corrected branch head now contains the updated labeled return; the new exact-head Windows workflow must validate the helper and all call sites through Windows tests, portable build, native checks, packaging, updater and artifact upload.
-- #373 is the latest green Windows portable package for the complete branch code tree. See Section 113 for artifact identity, hashes and archive inspection.
-- No direct GitHub Release asset is published for #370; its Actions artifact is a wrapper containing the ZIP. Keep that distinction when sharing builds.
+- The source change and tests were first committed in `cae8533b7081423e201339f7b6c547bc7cfd13ff`; a stale labeled return in the preview fallback was found during final source review and corrected in application commit `939bc297926ddd1ddd9c842246fb692d990f41e2`.
+- Exact-head Windows Portable ZIP [#373](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51119494881) passed all 14 stages for validated code tree `88453668245dae3e88ee8ab7dd8aa7d74e4c54e4`; this includes desktop tests, portable build, Automix native checks, real updater checks and artifact upload. Earlier #371/#372 attempts were cancelled during replacement of the stale-return revision; neither is treated as a code failure or as validation.
+- No direct GitHub Release asset is published for #373; its Actions artifact is a wrapper containing one inner portable ZIP. Keep that distinction when sharing builds; see Section 113 for hashes and expiry.
 - Manual Windows acceptance in Section 109 remains open. Do not investigate or tune playback stalls until the real YouTube far-seek and approved UI acceptance steps are completed.
 
 ### Branch / PR guard
