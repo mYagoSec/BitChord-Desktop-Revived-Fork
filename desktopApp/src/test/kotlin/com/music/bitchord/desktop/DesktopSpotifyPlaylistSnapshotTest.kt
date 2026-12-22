@@ -99,16 +99,23 @@ class DesktopSpotifyPlaylistSnapshotTest {
     }
 
     @Test
-    fun `Spotify playlist batch cancellation is rethrown without partial failure wrapping`() = runBlocking {
-        val cancelled = CancellationException("batch upload cancelled")
+    fun `Spotify playlist batch cancellation is rethrown after earlier batches have succeeded`() = runBlocking {
+        val cancelled = CancellationException("second batch upload cancelled")
+        val attempted = mutableListOf<List<Int>>()
+        var calls = 0
         val thrown = assertFailsWith<CancellationException> {
             writeSpotifyPlaylistBatches(
-                items = listOf(1, 2, 3),
+                items = listOf(1, 2, 3, 4, 5),
                 batchSize = 2,
-                writeBatch = { throw cancelled },
+                writeBatch = { batch ->
+                    attempted += batch
+                    calls++
+                    if (calls == 2) throw cancelled
+                },
             )
         }
 
+        assertEquals(listOf(listOf(1, 2), listOf(3, 4)), attempted)
         assertSame(cancelled, thrown)
     }
 

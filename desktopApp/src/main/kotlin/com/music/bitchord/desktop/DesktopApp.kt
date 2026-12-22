@@ -5339,6 +5339,9 @@ internal fun BitChordDesktopApp(
                             },
                         )
                     } catch (cancelled: CancellationException) {
+                        // The remote playlist was already created; it may now contain earlier
+                        // batches, so refresh the user's library when the cancelled job settles.
+                        libraryStale = true
                         throw cancelled
                     } catch (failure: SpotifyPlaylistBatchWriteException) {
                         libraryStale = true

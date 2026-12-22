@@ -4223,7 +4223,7 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 
 ### Prepared correction
 - Extract `writeSpotifyPlaylistBatches`: it writes ordered batches, reports progress only after a whole batch succeeds, and throws `SpotifyPlaylistBatchWriteException(completedCount, cause)` for ordinary upload failures.
-- Re-throw `CancellationException` explicitly in the helper and again at the import call site. A genuine later-batch failure still marks the library stale and reports the exact count from fully completed prior batches.
+- Re-throw `CancellationException` explicitly in the helper and again at the import call site. Because the remote playlist is created before its batches are sent, cancellation also marks the library stale so the next view refresh can reconcile any batches already accepted. A genuine later-batch failure reports the exact count from fully completed prior batches.
 - Add tests for batch order/progress, failure after a completed batch with the saved count, and cancellation propagation without partial-failure wrapping.
 
 ### Validation gate
@@ -4252,3 +4252,11 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ### Branch / PR guard
 - The working branch remains `test/integrated-windows-build`; PR #11 remains open, draft and unmerged, targeting `custom`.
 - Do not modify `custom`, retarget/merge without explicit approval or push upstream.
+
+
+## 104. Cancelled Spotify batch imports still invalidate the remote library snapshot (prepared after #367, 2026-12-22)
+
+- Refined the batch-import cancellation path: the target YouTube Music playlist is created before song batches are sent. If the listener cancels during a later batch, earlier batches may already have reached the remote account even though the import coroutine exits.
+- The cancellation catch now marks `libraryStale = true` before rethrowing `CancellationException`. This does not display a false partial-failure dialog; it ensures the next library refresh reconciles the remote playlist that may contain earlier completed batches.
+- Strengthened the cancellation test to cancel on the second batch after the first has succeeded, verifying that cancellation remains the original exception and is not wrapped as a partial upload failure.
+- This is included with the page-level Spotify cancellation and duplicate-import correction for the next exact-head Windows Portable ZIP #368.
