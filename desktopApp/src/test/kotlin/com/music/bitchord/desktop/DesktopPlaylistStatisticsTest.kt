@@ -115,4 +115,12 @@ class DesktopPlaylistStatisticsTest {
         assertEquals(0, result.albumCount)
         assertEquals(0L, result.totalDurationSeconds)
     }
+
+    @Test
+    fun hidesPrivacyStatusWordsFromPlaylistSubtitles() {
+        assertEquals("42 songs", desktopVisiblePlaylistSubtitle("Particular • 42 songs"))
+        assertEquals("Creator • 12 tracks", desktopVisiblePlaylistSubtitle("Private • Creator • 12 tracks"))
+        assertEquals("42 songs", desktopVisiblePlaylistSubtitle("PUBLIC • 42 songs"))
+        assertEquals("", desktopVisiblePlaylistSubtitle("Unlisted"))
+    }
 }
