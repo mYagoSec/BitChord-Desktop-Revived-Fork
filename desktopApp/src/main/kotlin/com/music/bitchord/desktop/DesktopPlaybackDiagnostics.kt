@@ -33,6 +33,8 @@ internal object DesktopPlaybackDiagnostics {
     @Volatile private var positionMs = 0L
     @Volatile private var framesWritten = 0L
     @Volatile private var framesPlayed = 0L
+    @Volatile private var deviceFramesPlayed = 0L
+    @Volatile private var lastDeviceProgressAtNanos = 0L
     @Volatile private var sinkBufferBytes = 0
     @Volatile private var sampleRate = 0
     @Volatile private var channels = 0
@@ -70,6 +72,8 @@ internal object DesktopPlaybackDiagnostics {
             this.positionMs = positionMs
             this.framesWritten = framesWritten
             this.framesPlayed = framesPlayed
+            deviceFramesPlayed = framesPlayed
+            lastDeviceProgressAtNanos = System.nanoTime()
             this.sinkBufferBytes = sinkBufferBytes
             this.sampleRate = sampleRate
             this.channels = channels
@@ -87,7 +91,10 @@ internal object DesktopPlaybackDiagnostics {
 
     fun playbackResumed() {
         synchronized(stateLock) {
-            if (!expectedPlaying && firstOutputAtNanos != 0L) lastOutputAtNanos = System.nanoTime()
+            if (!expectedPlaying && firstOutputAtNanos != 0L) {
+                lastOutputAtNanos = System.nanoTime()
+                lastDeviceProgressAtNanos = lastOutputAtNanos
+            }
             expectedPlaying = true
             if (phase == "idle") {
                 phase = "audio-loop"
@@ -172,6 +179,14 @@ internal object DesktopPlaybackDiagnostics {
             this.positionMs = positionMs.coerceAtLeast(0L)
             this.framesWritten = framesWritten
             this.framesPlayed = framesPlayed
+            if (framesPlayed < deviceFramesPlayed) {
+                // The native output may reset its frame counter when the sink is reopened.
+                deviceFramesPlayed = framesPlayed
+                lastDeviceProgressAtNanos = now
+            } else if (framesPlayed > deviceFramesPlayed) {
+                deviceFramesPlayed = framesPlayed
+                lastDeviceProgressAtNanos = now
+            }
             this.sinkBufferBytes = sinkBufferBytes.coerceAtLeast(0)
             this.sampleRate = sampleRate.coerceAtLeast(0)
             this.channels = channels.coerceAtLeast(0)
@@ -225,7 +240,10 @@ internal object DesktopPlaybackDiagnostics {
         val snapshot: StallSnapshot
         synchronized(stateLock) {
             if (!expectedPlaying || firstOutputAtNanos == 0L || lastOutputAtNanos == 0L) return
-            val gapMs = (now - lastOutputAtNanos).coerceAtLeast(0L) / 1_000_000L
+            val submitGapMs = (now - lastOutputAtNanos).coerceAtLeast(0L) / 1_000_000L
+            val deviceGapMs = if (lastDeviceProgressAtNanos == 0L) 0L
+                else (now - lastDeviceProgressAtNanos).coerceAtLeast(0L) / 1_000_000L
+            val gapMs = maxOf(submitGapMs, deviceGapMs)
             if (gapMs < STALL_THRESHOLD_MS) return
             if (incidentStartedAtNanos == 0L) {
                 incidentStartedAtNanos = lastOutputAtNanos
@@ -248,6 +266,8 @@ internal object DesktopPlaybackDiagnostics {
         positionMs = positionMs,
         framesWritten = framesWritten,
         framesPlayed = framesPlayed,
+        deviceNoProgressMs = if (lastDeviceProgressAtNanos == 0L) 0L
+            else (now - lastDeviceProgressAtNanos).coerceAtLeast(0L) / 1_000_000L,
         sinkBufferBytes = sinkBufferBytes,
         sampleRate = sampleRate,
         channels = channels,
@@ -273,6 +293,7 @@ internal object DesktopPlaybackDiagnostics {
         val positionMs: Long,
         val framesWritten: Long,
         val framesPlayed: Long,
+        val deviceNoProgressMs: Long,
         val sinkBufferBytes: Int,
         val sampleRate: Int,
         val channels: Int,
@@ -295,6 +316,7 @@ internal object DesktopPlaybackDiagnostics {
             activeRangeRequests = snapshot.ranges.size,
             decodeUnderrunMs = snapshot.decodeUnderrunMs,
             decoderState = snapshot.decoderState,
+            deviceNoProgressMs = snapshot.deviceNoProgressMs,
             decoderStack = snapshot.decoderWorker?.stackTrace.orEmpty().map { it.className + "." + it.methodName },
         )
         val kind = if (snapshot.first) "PLAYBACK_STALL_SUSPECTED" else "PLAYBACK_STALL_SNAPSHOT"
@@ -304,6 +326,7 @@ internal object DesktopPlaybackDiagnostics {
                 "decoderState=${snapshot.decoderState} decoderFailureType=${snapshot.decoderFailureType ?: "none"} " +
                 "decodeQueueMs=${snapshot.decodeQueueMs} decodeUnderrunMs=${snapshot.decodeUnderrunMs} " +
                 "framesWritten=${snapshot.framesWritten} framesPlayed=${snapshot.framesPlayed} " +
+                "deviceNoProgressMs=${snapshot.deviceNoProgressMs} " +
                 "sinkBufferBytes=${snapshot.sinkBufferBytes} format=${snapshot.sampleRate}Hz/${snapshot.channels}ch " +
                 "heapUsedBytes=${snapshot.heapUsedBytes} activeThreads=${snapshot.threadCount} " +
                 "activeRanges=${snapshot.ranges.joinToString(separator = " | ").ifBlank { "none" }}",
@@ -344,6 +367,7 @@ internal fun classifyPlaybackStall(
     activeRangeRequests: Int,
     decodeUnderrunMs: Long,
     decoderState: String,
+    deviceNoProgressMs: Long,
     decoderStack: List<String>,
 ): String = when {
     phase == "sink-write" -> "audio-output-write-blocked"
@@ -353,6 +377,7 @@ internal fun classifyPlaybackStall(
         it.contains("DesktopRangeStream") || it.contains("okhttp", ignoreCase = true)
     } -> "decoder-waiting-on-network-range"
     decodeUnderrunMs >= 500L -> "decoder-pcm-starvation"
+    deviceNoProgressMs >= 1_500L -> "audio-device-clock-not-advancing"
     phase == "decoder-read" -> "decoder-read-not-progressing"
     else -> "audio-output-progress-gap-unclassified"
 }
