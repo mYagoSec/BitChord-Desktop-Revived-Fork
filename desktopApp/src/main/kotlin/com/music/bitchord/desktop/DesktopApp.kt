@@ -12977,7 +12977,7 @@ private fun DesktopCollectionPage(
     val credit = subtitleParts.firstOrNull {
         it.lowercase() !in setOf(
             "album", "single", "ep", "playlist", "artist",
-            "private", "unlisted", "public",
+            "private", "unlisted", "public", "particular",
             "privado", "privada", "não listado", "não listada",
             "não listado(a)", "não listada(o)", "público", "pública",
         ) &&
