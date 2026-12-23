@@ -45,6 +45,9 @@ internal object DesktopTrackLog {
     }
 
     private fun writeLoop() {
+        pathForDiagnostics()?.let { logPath ->
+            queue.offer("${LocalDateTime.now().format(clock)}  diagnostic log writer ready path=$logPath")
+        }
         while (true) {
             try {
                 val first = queue.poll(500, TimeUnit.MILLISECONDS) ?: continue
