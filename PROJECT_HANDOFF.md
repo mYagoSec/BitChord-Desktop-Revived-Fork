@@ -4,6 +4,14 @@
 >
 > This is the current handoff / source-of-truth snapshot. It must be updated after meaningful implementation changes, CI runs, or scope decisions. Do not assume that an old chat summary is newer than the repository state.
 
+## Mandatory user-facing Windows portable delivery format
+
+- Every BitChord Windows portable build sent to the user MUST be one ZIP that, after exactly one **Extract All**, contains a single top-level `BitChord/` folder with `BitChord/BitChord.exe` inside it.
+- NEVER send a ZIP that contains another ZIP, an Actions wrapper that requires a second extraction, or a flat folder of loose files. The user should download once, extract once and get the ready-to-run `BitChord/` folder.
+- Keep the generated `dist/*-portable.zip` inside the runner workspace for updater/package tests only. The user-facing GitHub Actions artifact must upload the app directory contents using `path: desktopApp/build/compose/binaries/main/app/*` with `include-hidden-files: true`, preserving `BitChord/` as the archive root and the `.bitchord-portable` marker.
+- Before sharing a build, download the Actions artifact and inspect the downloaded ZIP itself: verify exactly one `BitChord/` root, exactly one `BitChord.exe`, portable marker and app config, no nested ZIP/MSI/unsafe paths, and successful CRC/integrity check.
+- Never provide a sandbox download link unless the exact direct ZIP was actually created and verified in the active session. If direct attachment delivery fails, give the user the single-extraction Actions artifact link and clearly say so; do not pretend a nested wrapper is the requested package.
+
 ## 1. Project identity
 
 - **Repository:** [mYagoSec/BitChord-Desktop-Revived-Fork](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork)
@@ -4581,3 +4589,24 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 ### Branch guard
 - PR #11 remains open/draft/unmerged, based on `custom`. Build #375 uses app/test head `7e4958a095f8606dcfc19a805b18fab67262dc94`; the current branch head may be later only because of documentation updates.
 - Keep scope frozen to user-reported defects and requested features. Do not add proactive Spotify maintenance or unrelated audits. Do not modify `custom`, retarget/merge without explicit approval, or push to upstream.
+
+
+## 120. Portable delivery changed to a single-extraction ZIP (2026-12-22)
+
+### User requirement
+- The user explicitly requires every Windows portable package sent to them to download as one ZIP which contains the `BitChord/` folder directly. One extraction must produce the ready-to-run folder. A ZIP-inside-ZIP or a GitHub Actions wrapper requiring a second extraction is unacceptable and must never be sent again.
+
+### Workflow correction
+- The generated `dist/BitChord-*-windows-x64-portable.zip` remains in the runner only so the real in-place updater test can install the exact ZIP.
+- The portable marker is no longer removed from the built `BitChord/` app directory after packaging.
+- Added a pre-upload assertion that the app root contains exactly one `BitChord/` directory, one launcher, the portable marker and app configuration, and no nested ZIP.
+- The user-facing Actions artifact now uploads `desktopApp/build/compose/binaries/main/app/*` with `include-hidden-files: true`. The common archive root is `app/`, so the downloaded artifact ZIP is expected to contain `BitChord/` directly. It does not upload the already-generated ZIP, avoiding the second layer.
+
+### Validation required before user delivery
+- The next exact-head Windows Portable ZIP workflow must pass all stages.
+- Download the resulting Actions artifact itself and inspect its actual root entries. Do not assume the wildcard preserves `BitChord/` without inspecting the downloaded archive.
+- Verify one extraction yields `BitChord/BitChord.exe`, marker and app config; verify CRC and no nested ZIP. Only then send the artifact to the user as the correct one-extraction package.
+- If GitHub artifact layout differs from expectation, fix the upload path and rerun; do not ask the user to extract twice as a workaround.
+
+### Branch / PR guard
+- Keep the workflow and handoff correction on `test/integrated-windows-build`. PR #11 stays open/draft/unmerged and based on `custom`. Do not modify `custom`, merge/retarget without explicit approval, or push to upstream.

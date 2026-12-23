@@ -146,9 +146,9 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "7-Zip packaging failed" }
           } finally {
             Pop-Location
-            # A later EXE/MSI audit must not package the portable-only marker.
-            Remove-Item -LiteralPath (Join-Path $appDirs[0].FullName ".bitchord-portable") -ErrorAction SilentlyContinue
           }
+          # Keep the portable marker in the distributable app directory too.
+          # The GitHub Actions artifact below archives this folder directly.
           if (-not (Test-Path $zipPath)) { throw "Portable ZIP not created" }
           Get-Item $zipPath | Select-Object Name, Length
 
@@ -159,11 +159,32 @@ jobs:
           if ($artifact.Count -ne 1) { throw 'Portable ZIP artifact was not produced' }
           ./desktopApp/packaging/tests/windows-portable-inplace-checks.ps1 -RealArchive $artifact[0].FullName
 
-      - name: Upload portable ZIP
+      - name: Verify one-extraction portable folder layout
+        shell: pwsh
+        run: |
+          $appRoot = "desktopApp/build/compose/binaries/main/app"
+          $appDirs = @(Get-ChildItem -LiteralPath $appRoot -Directory)
+          if ($appDirs.Count -ne 1 -or $appDirs[0].Name -ne "BitChord") {
+            throw "The direct-download artifact must have exactly one BitChord folder at its root"
+          }
+          $exe = @(Get-ChildItem -LiteralPath $appDirs[0].FullName -Filter "BitChord.exe" -File -Recurse)
+          $marker = Join-Path $appDirs[0].FullName ".bitchord-portable"
+          $config = Join-Path $appDirs[0].FullName "app/.jpackage.xml"
+          $nestedZips = @(Get-ChildItem -LiteralPath $appDirs[0].FullName -Filter "*.zip" -File -Recurse)
+          if ($exe.Count -ne 1 -or -not (Test-Path -LiteralPath $marker -PathType Leaf) -or -not (Test-Path -LiteralPath $config -PathType Leaf)) {
+            throw "Portable folder is missing its unique launcher, marker or app configuration"
+          }
+          if ($nestedZips.Count -ne 0) { throw "Portable folder must not contain a nested ZIP" }
+          Write-Host "PASS: direct-download artifact root is BitChord/ with one launcher, marker and app config"
+
+      - name: Upload portable folder as one-extraction ZIP
         uses: actions/upload-artifact@v4
         with:
           name: BitChord-Custom-Portable-${{ inputs.version }}
-          path: dist/*-portable.zip
+          # The common path is app/, so the downloaded artifact ZIP keeps BitChord/ at its root.
+          # Do not upload dist/*-portable.zip here: Actions would wrap that ZIP in another ZIP.
+          path: desktopApp/build/compose/binaries/main/app/*
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
