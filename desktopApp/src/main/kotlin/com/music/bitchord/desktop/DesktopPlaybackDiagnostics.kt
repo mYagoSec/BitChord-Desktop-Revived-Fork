@@ -358,12 +358,10 @@ internal object DesktopPlaybackDiagnostics {
         nextIncidentSnapshotNanos = 0L
     }
 
-    companion object {
-        private const val WATCHDOG_INTERVAL_MS = 400L
-        private const val STALL_THRESHOLD_MS = 1_500L
-        private const val SNAPSHOT_INTERVAL_MS = 2_500L
-        private const val MAX_STACK_FRAMES = 18
-    }
+    private const val WATCHDOG_INTERVAL_MS = 400L
+    private const val STALL_THRESHOLD_MS = 1_500L
+    private const val SNAPSHOT_INTERVAL_MS = 2_500L
+    private const val MAX_STACK_FRAMES = 18
 }
 
 internal fun classifyPlaybackStall(
