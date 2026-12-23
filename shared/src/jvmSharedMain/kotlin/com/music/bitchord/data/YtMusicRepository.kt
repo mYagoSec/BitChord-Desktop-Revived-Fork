@@ -810,6 +810,16 @@ object YtMusicRepository {
         InnertubeParser.parsePlaylistOwned(Innertube.browse(browseId))
     }
 
+    /**
+     * The count already present in a playlist header. This reads one browse
+     * response and parses only its metadata; it never follows track continuations.
+     */
+    suspend fun playlistTrackCount(browseId: String): Result<Int?> =
+        call("playlist-count:$browseId") {
+            if (!browseId.startsWith("VL")) return@call null
+            InnertubeParser.parseBrowseHeader(Innertube.browse(browseId))?.trackCount
+        }
+
     private fun pageOf(response: JsonObject): SongPage {
         val library = InnertubeParser.parseLibraryState(response)
         val header = InnertubeParser.parseBrowseHeader(response)
