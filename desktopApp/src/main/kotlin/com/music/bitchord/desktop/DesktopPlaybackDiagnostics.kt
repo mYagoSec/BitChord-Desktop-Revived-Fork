@@ -81,8 +81,7 @@ internal object DesktopPlaybackDiagnostics {
         ensureWatchdog()
         DesktopTrackLog.log(
             "playback diagnostics session started expectedPlaying=$shouldPlay " +
-                "sampleRate=$sampleRate channels=$channels sinkBufferBytes=$sinkBufferBytes " +
-                "logFile=${DesktopTrackLog.pathForDiagnostics() ?: "unavailable"}",
+                "sampleRate=$sampleRate channels=$channels sinkBufferBytes=$sinkBufferBytes",
         )
     }
 
