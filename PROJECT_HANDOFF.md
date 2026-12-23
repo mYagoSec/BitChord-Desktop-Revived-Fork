@@ -4617,3 +4617,36 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 
 ### Branch guard
 - All product changes stay on `test/integrated-windows-build`. PR #11 remains open/draft/unmerged and based on `custom`. No merge, retarget, or edits to `custom` without explicit user approval.
+
+## 122. Atualização de validação do bloco de playback e correção do teste de ambience (2026-12-22)
+
+### Estado do PR e da branch
+- Head confirmado após a correção do teste: `3447c27efd13844009668b1abc9fbc1a7a228e7d` (`test(ui): tolerate sRGB ambience alpha quantization`).
+- PR #11 continua aberto, draft, não merged, com base `custom`; branch de trabalho `test/integrated-windows-build`.
+- Nenhuma alteração foi feita em `custom` ou no upstream. Não fazer merge, retarget ou qualquer mudança fora da branch de trabalho sem aprovação explícita do usuário.
+
+### CI: falha #379 e correção isolada
+- Windows Portable workflow [#379](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51214669560) validou o head anterior `0c5713b54b50a6a3654a964fa831aa78b9909b55` através da merge ref do PR.
+- Setup e compilação Kotlin passaram, e os testes chegaram a `:desktopApp:test`. Resultado: 1.253 testes concluídos, 1 falha e 6 ignorados.
+- Única falha: `DesktopCollectionAmbienceTest.releaseAmbienceUsesLongSoftFadeIntoThePageSurface`. O teste esperava alpha `0.32` com tolerância `0.001`, mas Compose apresentou `0.32156864`, valor quantizado pela representação sRGB de 8 bits. O mesmo tipo de precisão insuficiente existia nas expectativas `0.61` e `0.88`.
+- O erro não apontou falha no comportamento da animação nem no código de playback. Os passos de build portable, Automix, empacotamento, teste do updater, verificação do layout e upload foram pulados; #379 não produziu artifact.
+- Commit `3447c27efd13844009668b1abc9fbc1a7a228e7d` altera apenas `DesktopCollectionAmbienceTest.kt`: tolerância dos três alphas quantizados passa de `0.001` para `0.002`, com comentário explicativo. Nenhuma implementação de produção foi alterada nesse commit.
+- Após o novo head, a consulta do PR, dos workflow runs para o head e do combined commit status não retornou uma execução/resultado novo. Portanto, a correção ainda está **pendente de CI exato**; não declarar verde, não entregar build e não reutilizar #376 como se fosse build de features.
+
+### Revisão do fluxo de seek
+- Reconfirmado no código atual: seeks grandes à frente em fontes com leituras por range preparam um segundo decoder; o deck atual continua audível enquanto o novo decoder abre e recebe PCM real. A instalação só ocorre quando o PCM-alvo está pronto e a geração do seek ainda é atual.
+- O alvo é preparado com até `0.75 s` de PCM, sem reduzir codec, bitrate, sample rate ou qualidade. Há diagnósticos separados para tempo de abertura e de priming. A troca mantém verificações de identidade do deck e geração para descartar seeks obsoletos.
+- `DesktopAudioDecoder.seek` usa seek FFmpeg para trás até o índice disponível e `trimBeforeUs` descarta amostras anteriores ao timestamp solicitado. O limite defensivo atual de trimming é 30 s; se os timestamps estiverem ausentes ou fora desse intervalo, o decoder desativa o corte e toca do ponto retornado pelo demuxer. Não alterar essa política sem reprodução que demonstre uma falha, pois pode depender de relógios de timestamp específicos de contêineres.
+- O fixture WebM/Opus existente cobre um seek por range em mídia sintética de curta duração e confirma a região de áudio de destino; isso não equivale a aceitação com URL real do YouTube/CDN nem a sincronização visual de barra e letras numa sessão Windows real.
+
+### Próxima ordem de trabalho
+1. Obter uma execução Windows Portable CI do head atualizado (ou de um head posterior que inclua o handoff desta seção). A correção de teste precisa passar na suíte completa antes de gerar ZIP.
+2. Se CI ficar verde, executar build portable, Automix/native runtime, updater in-place e inspeção independente do artifact baixado: exatamente um `BitChord/` na raiz, um `BitChord.exe`, marcador, `app/.jpackage.xml`, sem ZIP/MSI interno ou caminhos inseguros e CRC válido.
+3. Só então pedir a rodada de aceitação manual consolidada no Windows: seek grande real do YouTube, comparando áudio audível, playhead/barra e letras; depois drag-to-reorder/click-to-play, navegação de pasta por nome versus chevron, linhas indisponíveis e visuais de capa/ambience.
+4. Depois de o seek real estar confirmado, fazer a investigação curta dos travamentos de reprodução relatados. Não expandir para Spotify nem para auditorias gerais.
+
+### Limites de aceitação e entrega
+- A alteração de ambience permanece apenas corrigida no teste; o valor de fade e seu término em 92% não foram alterados.
+- O bloco de playback permanece implementado e coberto parcialmente por testes automatizados, mas **não está aceito manualmente** com YouTube real. Nenhuma build de feature nova foi validada/inspecionada desde o #376 de packaging baseline.
+- Manter o PR #11 draft e não fazer merge sem aprovação explícita. Continuar somente em `test/integrated-windows-build`; não modificar `custom` nem o repositório original.
+
