@@ -7439,7 +7439,9 @@ internal fun BitChordDesktopApp(
                                     val remote = entry.identity as? DesktopPlaylistOrganizationIdentity.Remote
                                         ?: return@map entry
                                     if (remotePlaylistTrackCounts.containsKey(remote)) {
-                                        entry.copy(trackCount = remotePlaylistTrackCounts[remote])
+                                        // Keep a precise count parsed from the shelf subtitle if the
+                                        // header response did not expose one.
+                                        entry.copy(trackCount = remotePlaylistTrackCounts[remote] ?: entry.trackCount)
                                     } else {
                                         entry
                                     }
