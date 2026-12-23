@@ -834,11 +834,13 @@ class DesktopPlaybackEngine internal constructor(
         requestedPlay = true
         paused = false
         _state.update { it.copy(isPlaying = true) }
+        DesktopPlaybackDiagnostics.playbackResumed()
     }
 
     fun pause() {
         requestedPlay = false
         paused = true
+        DesktopPlaybackDiagnostics.playbackPaused()
         seekGeneration.incrementAndGet()
         seekJob?.cancel()
         seekJob = null
@@ -1105,6 +1107,7 @@ class DesktopPlaybackEngine internal constructor(
 
     fun release() {
         if (!running.compareAndSet(true, false)) return
+        DesktopPlaybackDiagnostics.playbackStopped()
         loopBuildJob?.cancel()
         waveformJob?.cancel()
         DesktopPlayerHost.mixViewOpen = {}
@@ -1292,6 +1295,9 @@ class DesktopPlaybackEngine internal constructor(
             return
         }
         sink.resume()
+        DesktopPlaybackDiagnostics.updateAudioThread(Thread.currentThread())
+        updatePlaybackDiagnostics(track)
+        DesktopPlaybackDiagnostics.setPhase("audio-loop")
 
         loopRuntime?.let { runtime ->
             if (!automixEnabled || DesktopListenTogether.state.value.inParty || playbackSpeed != 1f || skipSilenceEnabled || !loopWordsClear(runtime)) {
@@ -1303,8 +1309,14 @@ class DesktopPlaybackEngine internal constructor(
             return
         }
         sampleVisual(playing = true)
-        val block = readCurrent(track)
+        DesktopPlaybackDiagnostics.setPhase("decoder-read")
+        val block = try {
+            readCurrent(track)
+        } finally {
+            DesktopPlaybackDiagnostics.setPhase("audio-loop")
+        }
         val count = currentReadCount
+        updatePlaybackDiagnostics(track)
         if (block == null) {
             val decodeState = track.decoder.state
             // A short empty queue is ordinary buffering. The old fix correctly yielded here, but
@@ -1447,15 +1459,37 @@ class DesktopPlaybackEngine internal constructor(
             )
         }
         if (count > 0) track.trace?.mark("pcm")
+        DesktopPlaybackDiagnostics.setPhase("sink-write")
         val written = try {
             writePcmFully(samples, count, sink.format.channels.coerceAtLeast(1),
                 sink.format.bytesPerSample, sink::write) { framesWritten += it }
         } catch (failure: IllegalStateException) {
             paused = true
+            DesktopPlaybackDiagnostics.playbackPaused()
             _state.update { it.copy(isPlaying = false, error = "Audio output interrupted: ${failure.message}") }
             throw failure
+        } finally {
+            DesktopPlaybackDiagnostics.setPhase("audio-loop")
         }
-        if (written > 0) track.trace?.submitted(queuedSourceUs())
+        if (written > 0) {
+            track.trace?.submitted(queuedSourceUs())
+            val decode = track.decoder.diagnosticsSnapshot()
+            DesktopPlaybackDiagnostics.updateDecoderSnapshot(
+                state = decode.state.name,
+                queuedPcmMs = decode.queuedPcmMs,
+                underrunMs = decode.underrunMs,
+                worker = decode.worker,
+                failureType = decode.failureType,
+            )
+            DesktopPlaybackDiagnostics.outputProgress(
+                positionMs = _state.value.positionMs,
+                framesWritten = framesWritten,
+                framesPlayed = sink.framesPlayed(),
+                sinkBufferBytes = sink.bufferBytes,
+                sampleRate = sink.format.sampleRate,
+                channels = sink.format.channels,
+            )
+        }
         if (count > 0) {
             // If a watchdog reopen was in flight but the original worker recovered on its own,
             // keep the healthy stream and make the eventual replacement stale.
@@ -2001,6 +2035,7 @@ class DesktopPlaybackEngine internal constructor(
         }
         track.finished = true
         sink.drain()
+        DesktopPlaybackDiagnostics.playbackStopped()
         visual.cancel()
         current = null
         track.close()
@@ -2463,6 +2498,36 @@ class DesktopPlaybackEngine internal constructor(
         paused = !requestedPlay
         publishTrack(track, isPlaying = !paused)
         _state.update { it.copy(awaitingAudio = true) }
+        DesktopPlaybackDiagnostics.playbackStarted(
+            thread = Thread.currentThread(),
+            shouldPlay = !paused,
+            positionMs = track.startUs / 1_000L,
+            framesWritten = framesWritten,
+            framesPlayed = sink.framesPlayed(),
+            sinkBufferBytes = sink.bufferBytes,
+            sampleRate = sink.format.sampleRate,
+            channels = sink.format.channels,
+        )
+        updatePlaybackDiagnostics(track)
+    }
+
+    private fun updatePlaybackDiagnostics(track: Track) {
+        val decode = track.decoder.diagnosticsSnapshot()
+        DesktopPlaybackDiagnostics.updateDecoderSnapshot(
+            state = decode.state.name,
+            queuedPcmMs = decode.queuedPcmMs,
+            underrunMs = decode.underrunMs,
+            worker = decode.worker,
+            failureType = decode.failureType,
+        )
+        DesktopPlaybackDiagnostics.updatePlaybackSnapshot(
+            positionMs = _state.value.positionMs,
+            framesWritten = framesWritten,
+            framesPlayed = sink.framesPlayed(),
+            sinkBufferBytes = sink.bufferBytes,
+            sampleRate = sink.format.sampleRate,
+            channels = sink.format.channels,
+        )
     }
 
     /** Reopens the output on the current decoder, keeping the track playing. */
