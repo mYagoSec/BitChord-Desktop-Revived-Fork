@@ -40,6 +40,7 @@ internal object DesktopPlaybackDiagnostics {
     @Volatile private var channels = 0
     @Volatile private var decoderState = "unavailable"
     @Volatile private var decoderFailureType: String? = null
+    @Volatile private var decoderFailureSummary: String? = null
     @Volatile private var decodeQueueMs = 0L
     @Volatile private var decodeUnderrunMs = 0L
     @Volatile private var incidentStartedAtNanos = 0L
@@ -79,6 +80,7 @@ internal object DesktopPlaybackDiagnostics {
             this.channels = channels
             decoderState = "starting"
             decoderFailureType = null
+            decoderFailureSummary = null
             decodeQueueMs = 0L
             decodeUnderrunMs = 0L
         }
@@ -140,12 +142,14 @@ internal object DesktopPlaybackDiagnostics {
         underrunMs: Long,
         worker: Thread?,
         failureType: String?,
+        failureSummary: String?,
     ) {
         decoderState = state
         decodeQueueMs = queuedPcmMs.coerceAtLeast(0L)
         decodeUnderrunMs = underrunMs.coerceAtLeast(0L)
         decoderWorker = worker
         decoderFailureType = failureType
+        decoderFailureSummary = failureSummary
     }
 
     fun updatePlaybackSnapshot(
@@ -279,6 +283,7 @@ internal object DesktopPlaybackDiagnostics {
         phaseAgeMs = (now - phaseSinceNanos).coerceAtLeast(0L) / 1_000_000L,
         decoderState = decoderState,
         decoderFailureType = decoderFailureType,
+        decoderFailureSummary = decoderFailureSummary,
         decodeQueueMs = decodeQueueMs,
         decodeUnderrunMs = decodeUnderrunMs,
         audioThread = audioThread,
@@ -305,6 +310,7 @@ internal object DesktopPlaybackDiagnostics {
         val phaseAgeMs: Long,
         val decoderState: String,
         val decoderFailureType: String?,
+        val decoderFailureSummary: String?,
         val decodeQueueMs: Long,
         val decodeUnderrunMs: Long,
         val audioThread: Thread?,
@@ -328,6 +334,7 @@ internal object DesktopPlaybackDiagnostics {
             "$kind incident=${snapshot.id} gapMs=${snapshot.gapMs} suspectedCause=$reason " +
                 "positionMs=${snapshot.positionMs} phase=${snapshot.phase} phaseAgeMs=${snapshot.phaseAgeMs} " +
                 "decoderState=${snapshot.decoderState} decoderFailureType=${snapshot.decoderFailureType ?: "none"} " +
+                "decoderFailureSummary=${snapshot.decoderFailureSummary ?: "none"} " +
                 "decodeQueueMs=${snapshot.decodeQueueMs} decodeUnderrunMs=${snapshot.decodeUnderrunMs} " +
                 "framesWritten=${snapshot.framesWritten} framesPlayed=${snapshot.framesPlayed} " +
                 "deviceNoProgressMs=${snapshot.deviceNoProgressMs} " +
