@@ -358,6 +358,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
@@ -1035,6 +1037,10 @@ internal fun BitChordDesktopApp(
     var folderEditorTarget by remember { mutableStateOf<DesktopPlaylistFolder?>(null) }
     var folderDeleteTarget by remember { mutableStateOf<DesktopPlaylistFolder?>(null) }
     var playlistServerSortModes by remember { mutableStateOf<Map<String, PlaylistVideoOrder>>(emptyMap()) }
+    // Cache exact counts by remote playlist identity; null means YouTube answered without a count.
+    var remotePlaylistTrackCounts by remember {
+        mutableStateOf<Map<DesktopPlaylistOrganizationIdentity.Remote, Int?>>(emptyMap())
+    }
     LaunchedEffect(activeAccountId, activeProfileId) {
         // The sort mode belongs to the live YouTube playlist session, not a cached assumption
         // that can survive switching Google accounts or brand profiles.
@@ -7409,9 +7415,38 @@ internal fun BitChordDesktopApp(
                                     folder,
                                     entriesByIdentity.mapValues { it.value.title },
                                 ).mapNotNull(entriesByIdentity::get)
+                                val remoteFolderIdentities = entries.mapNotNull {
+                                    it.identity as? DesktopPlaylistOrganizationIdentity.Remote
+                                }
+                                LaunchedEffect(folder.id, activeAccount?.accountId, remoteFolderIdentities) {
+                                    val missing = remoteFolderIdentities.filterNot(remotePlaylistTrackCounts::containsKey)
+                                    if (missing.isNotEmpty()) {
+                                        val semaphore = Semaphore(2)
+                                        val fetched = coroutineScope {
+                                            missing.map { identity ->
+                                                async {
+                                                    val result = semaphore.withPermit {
+                                                        DesktopSearchClient.playlistTrackCount(identity.browseId)
+                                                    }
+                                                    if (result.isSuccess) identity to result.getOrNull() else null
+                                                }
+                                            }.awaitAll().filterNotNull().toMap()
+                                        }
+                                        remotePlaylistTrackCounts = remotePlaylistTrackCounts + fetched
+                                    }
+                                }
+                                val entriesWithCounts = entries.map { entry ->
+                                    val remote = entry.identity as? DesktopPlaylistOrganizationIdentity.Remote
+                                        ?: return@map entry
+                                    if (remotePlaylistTrackCounts.containsKey(remote)) {
+                                        entry.copy(trackCount = remotePlaylistTrackCounts[remote])
+                                    } else {
+                                        entry
+                                    }
+                                }
                                 DesktopPlaylistFolderPage(
                                     folder = folder,
-                                    entries = entries,
+                                    entries = entriesWithCounts,
                                     contentPadding = contentPadding,
                                     onOpen = { identity ->
                                         when (identity) {
@@ -14715,7 +14750,7 @@ private fun DesktopCollectionSongRow(
                 if (selected) Modifier.border(1.dp, DesktopTheme.palette.navAccent.copy(alpha = 0.52f), RoundedCornerShape(6.dp))
                 else Modifier,
             )
-            .then(dragModifier)
+            .then(if (reorderable) Modifier else dragModifier)
             .desktopSongSelectionClick(
                 onPlay = { onClick(song) },
                 onSelect = { control, shift -> onSelectionClick?.invoke(control, shift) },
@@ -14803,7 +14838,7 @@ private fun DesktopCollectionSongRow(
             Spacer(Modifier.width(12.dp))
         }
         Column(
-            Modifier.weight(0.42f),
+            Modifier.weight(0.42f).then(if (reorderable) dragModifier else Modifier),
             verticalArrangement = Arrangement.spacedBy(1.dp),
         ) {
             Text(
