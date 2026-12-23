@@ -15304,7 +15304,7 @@ internal fun DesktopShelfCard(
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            item.subtitle,
+            if (item.browseId != null) desktopVisiblePlaylistSubtitle(item.subtitle) else item.subtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall,
             maxLines = 1,
