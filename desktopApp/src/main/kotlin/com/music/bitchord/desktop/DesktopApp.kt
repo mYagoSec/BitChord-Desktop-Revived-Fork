@@ -1437,10 +1437,9 @@ internal fun BitChordDesktopApp(
      * over it, which is how an album opened from an artist once went nowhere.
      */
     fun showCollection(collection: DesktopCollection) {
-        // We cannot read the server's current sort mode from a browse page. Forget any old
-        // in-memory choice when opening a collection again; drag reorder must be explicitly
-        // unlocked by selecting Manual playlist order for this visit.
-        playlistServerSortModes = emptyMap()
+        // The sort-mode cache is scoped to the active account/profile and is cleared when either
+        // changes. Preserve it across navigation so reopening a playlist does not set Manual and
+        // reload the same page again.
         openedArtist = null
         openedBrowse = null
         openedLocalShelf = null
@@ -1553,39 +1552,71 @@ internal fun BitChordDesktopApp(
             return@LaunchedEffect
         }
         var firstPage: DesktopCollection? = null
-        DesktopSearchClient.browse(
+        val browseFallback = BrowseItem(
             browseId = pending.browseId,
-            fallback = BrowseItem(
-                browseId = pending.browseId,
-                title = pending.title,
-                subtitle = pending.subtitle,
-                thumbnailUrl = pending.thumbnailUrl,
-                type = pending.type,
-            ),
-        ).fold(
-            onSuccess = { loaded ->
-                firstPage = loaded
-                if (openedCollection?.browseId == pending.browseId) {
-                    // Reserve the paging slot before Compose can render the trailing row.
-                    // The first page is already visible; subsequent pages arrive in the background.
-                    collectionLoadingMore = loaded.type == BrowseType.PLAYLIST && loaded.continuation != null
-                    openedCollection = loaded
-                }
-            },
-            onFailure = {
-                val record = DesktopPlaylistDownloads.recordOf(pending.browseId)
-                if (record != null) {
-                    // The downloaded copy goes up when the live listing cannot be reached.
-                    if (openedCollection?.browseId == pending.browseId) {
-                        collectionError = null
-                        openedCollection = record.toCollection()
-                    }
-                } else {
-                    collectionError = it.message ?: "Could not open ${pending.title.ifBlank { "this page" }}"
-                }
-            },
+            title = pending.title,
+            subtitle = pending.subtitle,
+            thumbnailUrl = pending.thumbnailUrl,
+            type = pending.type,
         )
-        
+        val initial = DesktopSearchClient.browse(
+            browseId = pending.browseId,
+            fallback = browseFallback,
+        ).getOrElse { failure ->
+            val record = DesktopPlaylistDownloads.recordOf(pending.browseId)
+            if (record != null) {
+                // The downloaded copy goes up when the live listing cannot be reached.
+                if (openedCollection?.browseId == pending.browseId) {
+                    collectionError = null
+                    openedCollection = record.toCollection()
+                }
+            } else {
+                collectionError = failure.message ?: "Could not open ${pending.title.ifBlank { "this page" }}"
+            }
+            return@LaunchedEffect
+        }
+
+        var loaded = initial
+        if (
+            loaded.type == BrowseType.PLAYLIST &&
+            loaded.owned == true &&
+            loaded.playlistId.isNotBlank() &&
+            playlistServerSortModes[loaded.browseId] != PlaylistVideoOrder.MANUAL
+        ) {
+            val manualResult = DesktopSearchClient.setPlaylistVideoOrder(
+                loaded.playlistId,
+                PlaylistVideoOrder.MANUAL,
+            )
+            if (manualResult.isSuccess) {
+                playlistServerSortModes = playlistServerSortModes +
+                    (loaded.browseId to PlaylistVideoOrder.MANUAL)
+                loaded = DesktopSearchClient.browse(
+                    browseId = pending.browseId,
+                    fallback = browseFallback,
+                ).getOrElse { failure ->
+                    DesktopTrackLog.log(
+                        "collection: Manual order was set for ${pending.browseId}, but refresh failed: ${failure.message}",
+                    )
+                    collectionError = failure.message ?: "Manual order was set, but the playlist could not be refreshed."
+                    return@LaunchedEffect
+                }
+            } else {
+                val failure = manualResult.exceptionOrNull()
+                DesktopTrackLog.log(
+                    "collection: could not set Manual order for ${pending.browseId}: ${failure?.message}",
+                )
+                DesktopPlayerHost.showMessage(failure?.message ?: "Could not set Manual playlist order")
+            }
+        }
+
+        firstPage = loaded
+        if (openedCollection?.browseId == pending.browseId) {
+            // Keep the initial loader visible until the one correct order is ready. Later pages
+            // still arrive in the background and append without clearing the first page.
+            collectionLoadingMore = loaded.type == BrowseType.PLAYLIST && loaded.continuation != null
+            openedCollection = loaded
+        }
+
         // YouTube Music sends playlists in pages of roughly 100 tracks. Keep the first page
         // responsive, then collect the remaining pages sequentially in the background. The
         // same ten-page ceiling used by YtMusicRepository.allSongs keeps this bounded (~1,000).
@@ -8370,10 +8401,11 @@ internal fun DesktopTopBar(
 }
 
 @Composable
-private fun DesktopPlaylistReorderHandle() {
+private fun DesktopPlaylistReorderHandle(dragModifier: Modifier = Modifier) {
     Box(
         Modifier.size(44.dp)
-            .clip(RoundedCornerShape(7.dp)),
+            .clip(RoundedCornerShape(7.dp))
+            .then(dragModifier),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -12124,7 +12156,6 @@ private fun DesktopCollectionPage(
     var reorderMode by remember(collection.browseId) { mutableStateOf(false) }
     var reorderLoading by remember(collection.browseId) { mutableStateOf(false) }
     var reorderSaving by remember(collection.browseId) { mutableStateOf(false) }
-    var automaticManualOrderRequested by remember(collection.browseId) { mutableStateOf(false) }
     var reorderSongs by remember(collection.browseId) { mutableStateOf<List<Song>?>(null) }
     var originalReorderIds by remember(collection.browseId) { mutableStateOf<List<String>?>(null) }
     var reorderError by remember(collection.browseId) { mutableStateOf<String?>(null) }
@@ -12187,6 +12218,16 @@ private fun DesktopCollectionPage(
     val displayedSongs = remember(shownSongs, showUnavailableTracks) {
         if (showUnavailableTracks) shownSongs else shownSongs.filter { it.value.isAvailable }
     }
+    val inlinePlaylistReorderAvailable = reorderSongs != null &&
+        collection.type == BrowseType.PLAYLIST &&
+        collection.owned == true &&
+        serverSortMode == PlaylistVideoOrder.MANUAL &&
+        sortMode == "default" &&
+        !searching &&
+        listQuery.isBlank() &&
+        showUnavailableTracks &&
+        collection.continuation == null &&
+        !loadingMore
     val playlistDragSourceKind = when {
         collection.type != BrowseType.PLAYLIST -> null
         collection.browseId.startsWith("VL") && collection.owned == true ->
@@ -12767,11 +12808,6 @@ private fun DesktopCollectionPage(
                     } else {
                         reorderSongs = entries
                         originalReorderIds = ids
-                        sortMode = "default"
-                        sortMenuOpen = false
-                        searching = false
-                        listQuery = ""
-                        reorderMode = true
                     }
                 }
                 .onFailure { failure ->
@@ -12801,25 +12837,17 @@ private fun DesktopCollectionPage(
         val canReorderThisPlaylist = collection.type == BrowseType.PLAYLIST &&
             collection.owned == true &&
             collection.playlistId.isNotBlank()
-        if (canReorderThisPlaylist && !automaticManualOrderRequested) {
-            // Evaluate the initial order once per playlist visit. If it is not Manual,
-            // switch to Manual once so dragging is immediately available. Do not override
-            // a later sort choice the user makes from the sort menu.
-            automaticManualOrderRequested = true
-            if (serverSortMode != PlaylistVideoOrder.MANUAL) {
-                onSetPlaylistVideoOrder(PlaylistVideoOrder.MANUAL)
-            } else if (!collection.loading && !loadingMore && collection.continuation == null) {
-                beginPlaylistReorder()
-            }
-        } else if (
+        if (
             canReorderThisPlaylist &&
             serverSortMode == PlaylistVideoOrder.MANUAL &&
             !collection.loading &&
             !loadingMore &&
             collection.continuation == null
         ) {
+            // Fetch the stable complete entry order in the background. The list stays interactive;
+            // drag handles become available on each row when this snapshot is ready.
             beginPlaylistReorder()
-        } else if (serverSortMode != PlaylistVideoOrder.MANUAL && reorderMode) {
+        } else if (serverSortMode != PlaylistVideoOrder.MANUAL && reorderSongs != null) {
             cancelPlaylistReorder()
         }
     }
@@ -14216,7 +14244,7 @@ if (!reorderMode && collection.type == BrowseType.PLAYLIST && songs.isNotEmpty()
                         downloaded = song.videoId in downloadedIds,
                         downloadInProgress = song.videoId in downloadInProgress,
                         number = if (sortMode == "default") index + 1 else position + 1,
-                        reorderable = reorderMode,
+                        reorderable = inlinePlaylistReorderAvailable,
                         reorderIndex = position,
                         reorderItemCount = songs.size,
                         onMove = ::movePlaylistSong,
@@ -14676,7 +14704,6 @@ private fun DesktopCollectionSongRow(
         Modifier
             .fillMaxWidth()
             .onSizeChanged { measuredRowHeightPx = it.height.toFloat() }
-            .then(reorderGestureModifier)
             .hoverable(rowHoverInteraction)
             .clip(RoundedCornerShape(6.dp))
             .background(
@@ -14690,16 +14717,10 @@ private fun DesktopCollectionSongRow(
                 if (selected) Modifier.border(1.dp, DesktopTheme.palette.navAccent.copy(alpha = 0.52f), RoundedCornerShape(6.dp))
                 else Modifier,
             )
-            .then(if (reorderable) Modifier else dragModifier)
-            .then(
-                if (reorderable) {
-                    Modifier.clickable { onClick(song) }
-                } else {
-                    Modifier.desktopSongSelectionClick(
-                        onPlay = { onClick(song) },
-                        onSelect = { control, shift -> onSelectionClick?.invoke(control, shift) },
-                    )
-                },
+            .then(dragModifier)
+            .desktopSongSelectionClick(
+                onPlay = { onClick(song) },
+                onSelect = { control, shift -> onSelectionClick?.invoke(control, shift) },
             )
             .contextClick(onContextMenu?.let { handler -> { handler(song) } })
             .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -14815,10 +14836,10 @@ private fun DesktopCollectionSongRow(
         ) {
             Text(
                 listOfNotNull(song.artist.takeIf(String::isNotBlank), song.viewCountText).joinToString(" · "),
-                Modifier.clickable(enabled = !reorderable && artistBrowseId != null) {
+                Modifier.clickable(enabled = artistBrowseId != null) {
                     artistBrowseId?.let { onOpenArtist(it, artistDisplayName) }
                 },
-                color = if (artistBrowseId != null && !reorderable) DesktopAccent else DesktopSecondary,
+                color = if (artistBrowseId != null) DesktopAccent else DesktopSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -14833,10 +14854,10 @@ private fun DesktopCollectionSongRow(
             ) {
                 Text(
                     song.albumName ?: "—",
-                    Modifier.clickable(enabled = !reorderable && song.albumId != null) {
+                    Modifier.clickable(enabled = song.albumId != null) {
                         song.albumId?.let(onOpenAlbum)
                     },
-                    color = if (song.albumId != null && !reorderable) DesktopAccent else DesktopSecondary,
+                    color = if (song.albumId != null) DesktopAccent else DesktopSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -14851,14 +14872,12 @@ private fun DesktopCollectionSongRow(
         )
         Row(
             Modifier.width(
-                if (reorderable) 44.dp
-                else collectionActionsWidth(onRemove != null, onFindReplacement != null),
+                collectionActionsWidth(onRemove != null, onFindReplacement != null) +
+                    if (reorderable) 44.dp else 0.dp,
             ),
             horizontalArrangement = Arrangement.End,
         ) {
-            if (reorderable) {
-                DesktopPlaylistReorderHandle()
-            } else {
+            if (reorderable) DesktopPlaylistReorderHandle(reorderGestureModifier)
             onRemove?.let { remove ->
                 IconButton(onClick = { remove(song) }, modifier = Modifier.size(34.dp)) {
                     Icon(
@@ -14906,7 +14925,6 @@ private fun DesktopCollectionSongRow(
             // The trailing ellipsis is always on the right of '+' and shares the main
             // player song menu. Spotify placeholders show a safe matching action instead.
             menu?.invoke(song)
-            }
         }
     }
 }
