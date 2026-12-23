@@ -4611,7 +4611,7 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Tests added/updated for folder metrics and parsing, ambience fade stops and seek behavior remains covered by existing exact-target, failure fallback, cancellation and superseding-seek tests.
 
 ### Validation / acceptance status
-- These source changes are staged in unreferenced Git blobs at the time of this note. Do not call them implemented on the branch, tested or manually accepted until the atomic feature commit is pushed and the exact-head Windows workflow passes.
+- The main feature block is committed on `test/integrated-windows-build` as `f6bd11ca900fb44e10849e8f497ada97f37f91dd`; Windows validation run #377 is in progress. A small follow-up is being added to start drag after ordinary pointer movement (no long-press delay) and to ensure the automatic Manual-mode setup does not override later user sort-menu choices. Do not mark the work tested or manually accepted until the exact-head Windows workflow passes.
 - Exact-head validation must include Kotlin compilation, all existing desktop tests and the new folder/ambience tests, plus the portable build pipeline. Inspect the resulting downloadable artifact itself using the mandatory one-extraction checklist above.
 - Manual acceptance after delivery should concentrate on a large forward seek, playlist drag/drop (including click-to-play), folder name versus chevron behavior, hidden unavailable rows, and the new cover/ambience visuals. Do not ask for Spotify testing.
 

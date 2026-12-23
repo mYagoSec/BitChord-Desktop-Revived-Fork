@@ -12794,13 +12794,16 @@ private fun DesktopCollectionPage(
         val canReorderThisPlaylist = collection.type == BrowseType.PLAYLIST &&
             collection.owned == true &&
             collection.playlistId.isNotBlank()
-        if (
-            canReorderThisPlaylist &&
-            !automaticManualOrderRequested &&
-            serverSortMode != PlaylistVideoOrder.MANUAL
-        ) {
+        if (canReorderThisPlaylist && !automaticManualOrderRequested) {
+            // Evaluate the initial order once per playlist visit. If it is not Manual,
+            // switch to Manual once so dragging is immediately available. Do not override
+            // a later sort choice the user makes from the sort menu.
             automaticManualOrderRequested = true
-            onSetPlaylistVideoOrder(PlaylistVideoOrder.MANUAL)
+            if (serverSortMode != PlaylistVideoOrder.MANUAL) {
+                onSetPlaylistVideoOrder(PlaylistVideoOrder.MANUAL)
+            } else if (!collection.loading && !loadingMore && collection.continuation == null) {
+                beginPlaylistReorder()
+            }
         } else if (
             canReorderThisPlaylist &&
             serverSortMode == PlaylistVideoOrder.MANUAL &&
@@ -14063,7 +14066,7 @@ if (!reorderMode && collection.type == BrowseType.PLAYLIST && songs.isNotEmpty()
             if (reorderMode) {
                 item(key = "playlist-reorder-instruction") {
                     Text(
-                        "Hold and drag any track up or down to change the playlist order.",
+                        "Drag a track up or down to change the playlist order. Click to play.",
                         style = MaterialTheme.typography.bodySmall,
                         color = DesktopSecondary,
                         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
@@ -14634,7 +14637,7 @@ private fun DesktopCollectionSongRow(
             var activeIndex = currentReorderIndex
             var accumulatedOffsetPx = 0f
             var movedDuringGesture = false
-            detectDragGesturesAfterLongPress(
+            detectDragGestures(
                 onDragStart = {
                     activeIndex = currentReorderIndex
                     accumulatedOffsetPx = 0f
