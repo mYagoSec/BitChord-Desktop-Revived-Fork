@@ -179,14 +179,6 @@ internal object DesktopPlaybackDiagnostics {
             this.positionMs = positionMs.coerceAtLeast(0L)
             this.framesWritten = framesWritten
             this.framesPlayed = framesPlayed
-            if (framesPlayed < deviceFramesPlayed) {
-                // The native output may reset its frame counter when the sink is reopened.
-                deviceFramesPlayed = framesPlayed
-                lastDeviceProgressAtNanos = now
-            } else if (framesPlayed > deviceFramesPlayed) {
-                deviceFramesPlayed = framesPlayed
-                lastDeviceProgressAtNanos = now
-            }
             this.sinkBufferBytes = sinkBufferBytes.coerceAtLeast(0)
             this.sampleRate = sampleRate.coerceAtLeast(0)
             this.channels = channels.coerceAtLeast(0)
