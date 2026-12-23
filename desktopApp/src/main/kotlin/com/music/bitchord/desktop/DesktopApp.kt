@@ -1565,7 +1565,7 @@ internal fun BitChordDesktopApp(
             thumbnailUrl = pending.thumbnailUrl,
             type = pending.type,
         )
-        val initial = DesktopSearchClient.browse(
+        val initialBrowse = DesktopSearchClient.browse(
             browseId = pending.browseId,
             fallback = browseFallback,
         ).getOrElse { failure ->
@@ -1582,7 +1582,7 @@ internal fun BitChordDesktopApp(
             return@LaunchedEffect
         }
 
-        var loaded = initial
+        var loaded = initialBrowse
         if (
             loaded.type == BrowseType.PLAYLIST &&
             loaded.owned == true &&
