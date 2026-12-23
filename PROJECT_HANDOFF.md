@@ -4835,3 +4835,12 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 4. A ordem inicial newest-to-oldest permanece pendente por conflito com preferência Manual e falta de timestamp remoto por faixa. Não alterar automaticamente a ordem persistida das playlists; planejar uma solução segura separada.
 5. O usuário não consegue enviar novos arquivos e já confirmou ausência de `hs_err_pid*.log` e de erro adicional no log. Não insistir em coleta. Causa do fechamento da JVM permanece não diagnosticada até que exista nova evidência disponível por outro meio.
 6. Manter PR #11 open/draft/unmerged, base `custom`, e todas as alterações exclusivamente na branch `test/integrated-windows-build`. Não editar `custom`, não retarget e não fazer merge sem autorização explícita.
+
+
+## 128. Corrida de compilação #396 e correção de escopo (2026-12-23)
+
+- O Windows Portable workflow #396 (`51367778096`) do commit `483431367c054c8e75f6ee18da7eade661121b5f` falhou em `:desktopApp:compileKotlin`, antes de executar os testes ou empacotar.
+- O erro reportado pelo compilador foi `Conflicting declarations: local val initial: DesktopCollection` nas linhas 1568 e 1629 de `DesktopApp.kt`. A lógica de bootstrap passou a precisar de dois resultados distintos, mas ambos receberam o nome `initial`.
+- Correção aplicada na branch: o resultado da primeira consulta agora se chama `initialBrowse`; `initial` continua reservado à primeira página guardada para a fase de paginação. Confirmado no head atual que há uma única declaração `val initial = firstPage ...` no escopo.
+- Commit de correção: `45cb57a83af3c9c04d5be3c907debe00ad5ba00d` (`fix: avoid duplicate initial declaration in playlist load`). Essa mudança foi commitada com `[skip ci]`; portanto, o workflow #396 não valida o novo head e não deve ser tratado como resultado do código corrigido.
+- O próximo commit do handoff deve disparar nova execução Windows Portable para o head atualizado. Nenhum ZIP deve ser distribuído antes dessa nova execução concluir com sucesso.
