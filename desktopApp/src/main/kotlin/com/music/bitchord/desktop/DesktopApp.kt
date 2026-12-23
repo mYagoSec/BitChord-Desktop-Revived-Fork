@@ -12781,6 +12781,13 @@ private fun DesktopCollectionPage(
         }
     }
 
+    fun cancelPlaylistReorder() {
+        reorderMode = false
+        reorderSongs = null
+        originalReorderIds = null
+        reorderError = null
+    }
+
     LaunchedEffect(
         collection.browseId,
         collection.type,
@@ -12815,13 +12822,6 @@ private fun DesktopCollectionPage(
         } else if (serverSortMode != PlaylistVideoOrder.MANUAL && reorderMode) {
             cancelPlaylistReorder()
         }
-    }
-
-    fun cancelPlaylistReorder() {
-        reorderMode = false
-        reorderSongs = null
-        originalReorderIds = null
-        reorderError = null
     }
 
     fun savePlaylistReorder() {
