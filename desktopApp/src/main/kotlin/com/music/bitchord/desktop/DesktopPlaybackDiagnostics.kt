@@ -1,9 +1,11 @@
 package com.music.bitchord.desktop
 
 import java.lang.management.ManagementFactory
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
-/** Opt in with -Dbitchord.playback.diagnostics=true. No URL/song/account content is logged. */
+/** Opt in with -Dbitchord.playback.diagnostics=true for per-track startup timing details. */
 internal object DesktopPlaybackDiagnostics {
     val enabled = java.lang.Boolean.getBoolean("bitchord.playback.diagnostics")
     private val sequence = AtomicLong()
@@ -13,8 +15,347 @@ internal object DesktopPlaybackDiagnostics {
             { task -> Thread(task, "BitChord-PlaybackTiming").apply { isDaemon = true } },
             java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy()).apply { allowCoreThreadTimeOut(true) }
     }
+
+    private data class ActiveRange(val description: String, val startedAtNanos: Long)
+    private val rangeIds = AtomicLong()
+    private val activeRanges = ConcurrentHashMap<Long, ActiveRange>()
+    private val watchdogStarted = AtomicBoolean()
+    private val incidentIds = AtomicLong()
+    private val stateLock = Any()
+
+    @Volatile private var expectedPlaying = false
+    @Volatile private var firstOutputAtNanos = 0L
+    @Volatile private var lastOutputAtNanos = 0L
+    @Volatile private var audioThread: Thread? = null
+    @Volatile private var decoderWorker: Thread? = null
+    @Volatile private var phase = "idle"
+    @Volatile private var phaseSinceNanos = System.nanoTime()
+    @Volatile private var positionMs = 0L
+    @Volatile private var framesWritten = 0L
+    @Volatile private var framesPlayed = 0L
+    @Volatile private var sinkBufferBytes = 0
+    @Volatile private var sampleRate = 0
+    @Volatile private var channels = 0
+    @Volatile private var decoderState = "unavailable"
+    @Volatile private var decoderFailureType: String? = null
+    @Volatile private var decodeQueueMs = 0L
+    @Volatile private var decodeUnderrunMs = 0L
+    @Volatile private var incidentStartedAtNanos = 0L
+    @Volatile private var incidentId = 0L
+    @Volatile private var nextIncidentSnapshotNanos = 0L
+
     fun report(task: () -> Unit) { logger.execute(task) }
-    fun begin(clickedAt: Long): DesktopPlaybackTrace? = if (enabled) DesktopPlaybackTrace(sequence.incrementAndGet(), clickedAt) else null
+    fun begin(clickedAt: Long): DesktopPlaybackTrace? =
+        if (enabled) DesktopPlaybackTrace(sequence.incrementAndGet(), clickedAt) else null
+
+    /** Called on the audio thread when a new deck becomes the audible deck. */
+    fun playbackStarted(
+        thread: Thread,
+        shouldPlay: Boolean,
+        positionMs: Long,
+        framesWritten: Long,
+        framesPlayed: Long,
+        sinkBufferBytes: Int,
+        sampleRate: Int,
+        channels: Int,
+    ) {
+        synchronized(stateLock) {
+            endIncidentLocked("track-changed")
+            audioThread = thread
+            expectedPlaying = shouldPlay
+            firstOutputAtNanos = 0L
+            lastOutputAtNanos = 0L
+            phase = "audio-loop"
+            phaseSinceNanos = System.nanoTime()
+            this.positionMs = positionMs
+            this.framesWritten = framesWritten
+            this.framesPlayed = framesPlayed
+            this.sinkBufferBytes = sinkBufferBytes
+            this.sampleRate = sampleRate
+            this.channels = channels
+            decoderState = "starting"
+            decoderFailureType = null
+            decodeQueueMs = 0L
+            decodeUnderrunMs = 0L
+        }
+        ensureWatchdog()
+        DesktopTrackLog.log(
+            "playback diagnostics session started expectedPlaying=$shouldPlay " +
+                "sampleRate=$sampleRate channels=$channels sinkBufferBytes=$sinkBufferBytes " +
+                "logFile=${DesktopTrackLog.pathForDiagnostics() ?: "unavailable"}",
+        )
+    }
+
+    fun playbackResumed() {
+        synchronized(stateLock) {
+            if (!expectedPlaying && firstOutputAtNanos != 0L) lastOutputAtNanos = System.nanoTime()
+            expectedPlaying = true
+            if (phase == "idle") {
+                phase = "audio-loop"
+                phaseSinceNanos = System.nanoTime()
+            }
+        }
+        ensureWatchdog()
+    }
+
+    fun playbackPaused() {
+        synchronized(stateLock) {
+            expectedPlaying = false
+            endIncidentLocked("paused-by-user")
+            phase = "paused"
+            phaseSinceNanos = System.nanoTime()
+        }
+    }
+
+    fun playbackStopped() {
+        synchronized(stateLock) {
+            expectedPlaying = false
+            endIncidentLocked("playback-stopped")
+            phase = "stopped"
+            phaseSinceNanos = System.nanoTime()
+        }
+    }
+
+    fun updateAudioThread(thread: Thread) {
+        audioThread = thread
+    }
+
+    /** The current audio-thread operation, set before any potentially blocking native or I/O call. */
+    fun setPhase(value: String) {
+        if (phase != value) {
+            phase = value
+            phaseSinceNanos = System.nanoTime()
+        }
+    }
+
+    fun updateDecoderSnapshot(
+        state: String,
+        queuedPcmMs: Long,
+        underrunMs: Long,
+        worker: Thread?,
+        failureType: String?,
+    ) {
+        decoderState = state
+        decodeQueueMs = queuedPcmMs.coerceAtLeast(0L)
+        decodeUnderrunMs = underrunMs.coerceAtLeast(0L)
+        decoderWorker = worker
+        decoderFailureType = failureType
+    }
+
+    fun updatePlaybackSnapshot(
+        positionMs: Long,
+        framesWritten: Long,
+        framesPlayed: Long,
+        sinkBufferBytes: Int,
+        sampleRate: Int,
+        channels: Int,
+    ) {
+        this.positionMs = positionMs.coerceAtLeast(0L)
+        this.framesWritten = framesWritten
+        this.framesPlayed = framesPlayed
+        this.sinkBufferBytes = sinkBufferBytes.coerceAtLeast(0)
+        this.sampleRate = sampleRate.coerceAtLeast(0)
+        this.channels = channels.coerceAtLeast(0)
+    }
+
+    /** Called only after the sink accepted the block; it is the playback-progress heartbeat. */
+    fun outputProgress(
+        positionMs: Long,
+        framesWritten: Long,
+        framesPlayed: Long,
+        sinkBufferBytes: Int,
+        sampleRate: Int,
+        channels: Int,
+    ) {
+        val now = System.nanoTime()
+        var recovered: Pair<Long, Long>? = null
+        synchronized(stateLock) {
+            this.positionMs = positionMs.coerceAtLeast(0L)
+            this.framesWritten = framesWritten
+            this.framesPlayed = framesPlayed
+            this.sinkBufferBytes = sinkBufferBytes.coerceAtLeast(0)
+            this.sampleRate = sampleRate.coerceAtLeast(0)
+            this.channels = channels.coerceAtLeast(0)
+            if (firstOutputAtNanos == 0L) firstOutputAtNanos = now
+            lastOutputAtNanos = now
+            if (incidentStartedAtNanos != 0L) {
+                recovered = incidentId to ((now - incidentStartedAtNanos).coerceAtLeast(0L) / 1_000_000L)
+                incidentStartedAtNanos = 0L
+                nextIncidentSnapshotNanos = 0L
+            }
+        }
+        recovered?.let { (id, durationMs) ->
+            DesktopTrackLog.log("PLAYBACK_STALL_RECOVERED incident=$id durationMs=$durationMs positionMs=$positionMs")
+        }
+    }
+
+    fun rangeRequestStarted(description: String): Long {
+        val id = rangeIds.incrementAndGet()
+        activeRanges[id] = ActiveRange(description, System.nanoTime())
+        return id
+    }
+
+    fun rangeRequestFinished(id: Long) {
+        activeRanges.remove(id)
+    }
+
+    private fun ensureWatchdog() {
+        if (!watchdogStarted.compareAndSet(false, true)) return
+        Thread(::watchdogLoop, "BitChord-PlaybackWatchdog").apply {
+            isDaemon = true
+            priority = Thread.NORM_PRIORITY
+            start()
+        }
+    }
+
+    private fun watchdogLoop() {
+        while (true) {
+            try {
+                Thread.sleep(WATCHDOG_INTERVAL_MS)
+                inspectPlaybackProgress()
+            } catch (_: InterruptedException) {
+                // The watchdog is process-scoped and intentionally survives individual track changes.
+            } catch (failure: Throwable) {
+                runCatching { DesktopTrackLog.log("playback watchdog observer failed: ${failure.javaClass.simpleName}") }
+            }
+        }
+    }
+
+    private fun inspectPlaybackProgress() {
+        val now = System.nanoTime()
+        val snapshot: StallSnapshot
+        synchronized(stateLock) {
+            if (!expectedPlaying || firstOutputAtNanos == 0L || lastOutputAtNanos == 0L) return
+            val gapMs = (now - lastOutputAtNanos).coerceAtLeast(0L) / 1_000_000L
+            if (gapMs < STALL_THRESHOLD_MS) return
+            if (incidentStartedAtNanos == 0L) {
+                incidentStartedAtNanos = lastOutputAtNanos
+                incidentId = incidentIds.incrementAndGet()
+                nextIncidentSnapshotNanos = now + SNAPSHOT_INTERVAL_MS * 1_000_000L
+                snapshot = snapshotLocked(now, gapMs, first = true)
+            } else {
+                if (now < nextIncidentSnapshotNanos) return
+                nextIncidentSnapshotNanos = now + SNAPSHOT_INTERVAL_MS * 1_000_000L
+                snapshot = snapshotLocked(now, gapMs, first = false)
+            }
+        }
+        writeStallSnapshot(snapshot)
+    }
+
+    private fun snapshotLocked(now: Long, gapMs: Long, first: Boolean) = StallSnapshot(
+        id = incidentId,
+        first = first,
+        gapMs = gapMs,
+        positionMs = positionMs,
+        framesWritten = framesWritten,
+        framesPlayed = framesPlayed,
+        sinkBufferBytes = sinkBufferBytes,
+        sampleRate = sampleRate,
+        channels = channels,
+        phase = phase,
+        phaseAgeMs = (now - phaseSinceNanos).coerceAtLeast(0L) / 1_000_000L,
+        decoderState = decoderState,
+        decoderFailureType = decoderFailureType,
+        decodeQueueMs = decodeQueueMs,
+        decodeUnderrunMs = decodeUnderrunMs,
+        audioThread = audioThread,
+        decoderWorker = decoderWorker,
+        ranges = activeRanges.values.map {
+            it.description + " elapsedMs=" + ((now - it.startedAtNanos).coerceAtLeast(0L) / 1_000_000L)
+        }.take(8),
+        heapUsedBytes = Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory(),
+        threadCount = Thread.activeCount(),
+    )
+
+    private data class StallSnapshot(
+        val id: Long,
+        val first: Boolean,
+        val gapMs: Long,
+        val positionMs: Long,
+        val framesWritten: Long,
+        val framesPlayed: Long,
+        val sinkBufferBytes: Int,
+        val sampleRate: Int,
+        val channels: Int,
+        val phase: String,
+        val phaseAgeMs: Long,
+        val decoderState: String,
+        val decoderFailureType: String?,
+        val decodeQueueMs: Long,
+        val decodeUnderrunMs: Long,
+        val audioThread: Thread?,
+        val decoderWorker: Thread?,
+        val ranges: List<String>,
+        val heapUsedBytes: Long,
+        val threadCount: Int,
+    )
+
+    private fun writeStallSnapshot(snapshot: StallSnapshot) {
+        val reason = classifyPlaybackStall(
+            phase = snapshot.phase,
+            activeRangeRequests = snapshot.ranges.size,
+            decodeUnderrunMs = snapshot.decodeUnderrunMs,
+            decoderState = snapshot.decoderState,
+            decoderStack = snapshot.decoderWorker?.stackTrace.orEmpty().map { it.className + "." + it.methodName },
+        )
+        val kind = if (snapshot.first) "PLAYBACK_STALL_SUSPECTED" else "PLAYBACK_STALL_SNAPSHOT"
+        DesktopTrackLog.log(
+            "$kind incident=${snapshot.id} gapMs=${snapshot.gapMs} suspectedCause=$reason " +
+                "positionMs=${snapshot.positionMs} phase=${snapshot.phase} phaseAgeMs=${snapshot.phaseAgeMs} " +
+                "decoderState=${snapshot.decoderState} decoderFailureType=${snapshot.decoderFailureType ?: "none"} " +
+                "decodeQueueMs=${snapshot.decodeQueueMs} decodeUnderrunMs=${snapshot.decodeUnderrunMs} " +
+                "framesWritten=${snapshot.framesWritten} framesPlayed=${snapshot.framesPlayed} " +
+                "sinkBufferBytes=${snapshot.sinkBufferBytes} format=${snapshot.sampleRate}Hz/${snapshot.channels}ch " +
+                "heapUsedBytes=${snapshot.heapUsedBytes} activeThreads=${snapshot.threadCount} " +
+                "activeRanges=${snapshot.ranges.joinToString(separator = " | ").ifBlank { "none" }}",
+        )
+        logThreadSnapshot("audio", snapshot.audioThread, snapshot.id)
+        logThreadSnapshot("decoder", snapshot.decoderWorker, snapshot.id)
+    }
+
+    private fun logThreadSnapshot(label: String, thread: Thread?, id: Long) {
+        if (thread == null) {
+            DesktopTrackLog.log("PLAYBACK_STALL_THREAD incident=$id name=$label unavailable")
+            return
+        }
+        DesktopTrackLog.log(
+            "PLAYBACK_STALL_THREAD incident=$id name=$label threadName=${thread.name} " +
+                "state=${thread.state} stack=${thread.stackTrace.take(MAX_STACK_FRAMES).joinToString(" <- ")}",
+        )
+    }
+
+    private fun endIncidentLocked(reason: String) {
+        if (incidentStartedAtNanos == 0L) return
+        val durationMs = (System.nanoTime() - incidentStartedAtNanos).coerceAtLeast(0L) / 1_000_000L
+        DesktopTrackLog.log("PLAYBACK_STALL_INTERRUPTED incident=$incidentId durationMs=$durationMs reason=$reason")
+        incidentStartedAtNanos = 0L
+        nextIncidentSnapshotNanos = 0L
+    }
+
+    companion object {
+        private const val WATCHDOG_INTERVAL_MS = 400L
+        private const val STALL_THRESHOLD_MS = 1_500L
+        private const val SNAPSHOT_INTERVAL_MS = 2_500L
+        private const val MAX_STACK_FRAMES = 18
+    }
+}
+
+internal fun classifyPlaybackStall(
+    phase: String,
+    activeRangeRequests: Int,
+    decodeUnderrunMs: Long,
+    decoderState: String,
+    decoderStack: List<String>,
+): String = when {
+    phase == "sink-write" -> "audio-output-write-blocked"
+    activeRangeRequests > 0 -> "network-range-request-pending"
+    decoderState == "FAILED" -> "decoder-worker-failed"
+    decodeUnderrunMs >= 500L && decoderStack.any {
+        it.contains("DesktopRangeStream") || it.contains("okhttp", ignoreCase = true)
+    } -> "decoder-waiting-on-network-range"
+    decodeUnderrunMs >= 500L -> "decoder-pcm-starvation"
+    phase == "decoder-read" -> "decoder-read-not-progressing"
+    else -> "audio-output-progress-gap-unclassified"
 }
 
 internal data class DesktopPlaybackCounts(
