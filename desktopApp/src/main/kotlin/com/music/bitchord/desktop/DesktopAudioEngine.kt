@@ -1480,6 +1480,7 @@ class DesktopPlaybackEngine internal constructor(
                 underrunMs = decode.underrunMs,
                 worker = decode.worker,
                 failureType = decode.failureType,
+                failureSummary = decode.failureSummary,
             )
             DesktopPlaybackDiagnostics.outputProgress(
                 positionMs = _state.value.positionMs,
@@ -2519,6 +2520,7 @@ class DesktopPlaybackEngine internal constructor(
             underrunMs = decode.underrunMs,
             worker = decode.worker,
             failureType = decode.failureType,
+            failureSummary = decode.failureSummary,
         )
         DesktopPlaybackDiagnostics.updatePlaybackSnapshot(
             positionMs = _state.value.positionMs,
