@@ -7,6 +7,58 @@ import kotlin.test.assertTrue
 class DesktopPlaybackDiagnosticsTest {
 
     @Test
+    fun `stall classification prefers a blocked sink write over unrelated decoder activity`() {
+        assertEquals(
+            "audio-output-write-blocked",
+            classifyPlaybackStall(
+                phase = "sink-write",
+                activeRangeRequests = 1,
+                decodeUnderrunMs = 4_000,
+                decoderState = "RUNNING",
+                decoderStack = listOf("DesktopRangeStream.fetchRange"),
+            ),
+        )
+    }
+
+    @Test
+    fun `stall classification identifies outstanding range requests`() {
+        assertEquals(
+            "network-range-request-pending",
+            classifyPlaybackStall(
+                phase = "audio-loop",
+                activeRangeRequests = 1,
+                decodeUnderrunMs = 0,
+                decoderState = "RUNNING",
+                decoderStack = emptyList(),
+            ),
+        )
+    }
+
+    @Test
+    fun `stall classification distinguishes decoder network wait and queue starvation`() {
+        assertEquals(
+            "decoder-waiting-on-network-range",
+            classifyPlaybackStall(
+                phase = "decoder-read",
+                activeRangeRequests = 0,
+                decodeUnderrunMs = 1_200,
+                decoderState = "RUNNING",
+                decoderStack = listOf("DesktopRangeStream.fetchRange"),
+            ),
+        )
+        assertEquals(
+            "decoder-pcm-starvation",
+            classifyPlaybackStall(
+                phase = "audio-loop",
+                activeRangeRequests = 0,
+                decodeUnderrunMs = 1_200,
+                decoderState = "RUNNING",
+                decoderStack = listOf("DesktopDecodeAhead.decodeLoop"),
+            ),
+        )
+    }
+
+    @Test
     fun `playback counters are isolated between traces`() {
         val first = DesktopPlaybackTrace(1, System.nanoTime())
         val second = DesktopPlaybackTrace(2, System.nanoTime())
