@@ -4752,3 +4752,36 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 
 ### Log solicitado
 - Instruções fornecidas: fechar BitChord; abrir %LOCALAPPDATA%\bitchord-custom\ via Win+R; selecionar desktop.log e os backups existentes .1, .2, .3; compactar em ZIP e anexar na conversa. Arquivo atual sozinho também serve. Usuário ainda não anexou o log.
+
+
+## 126. Análise do desktop.zip — HTTP 403 confirmado; causa do encerramento JVM ainda sem dump (2026-12-23)
+
+### Conteúdo recebido
+- Upload do usuário desktop.zip: ZIP de 354.779 bytes contendo somente desktop.log (3.176.718 bytes, 37.897 linhas). Não contém hs_err_pid*.log, dump .dmp, screenshot nem export do Windows Event Viewer.
+- O trecho mais recente datado contém 3.672 linhas em 2026-12-23, cobrindo aproximadamente 10:49:00 até 11:05:23.
+- O arquivo acaba abruptamente em 2026-12-23 11:05:23.072: mel 102ms (1113 frames) infer 4003ms. Não há encerramento normal registrado.
+
+### Causa demonstrada das interrupções de áudio
+- Nesse trecho da sessão há 160 mensagens de range HTTP 403/status=403; 13 falhas explícitas do decoder registram: decode-ahead worker failed: Audio range request returned HTTP 403.
+- O watchdog produziu 6 incidentes PLAYBACK_STALL_SUSPECTED, 9 snapshots e 6 PLAYBACK_STALL_INTERRUPTED.
+- Em cada snapshot de falha analisado: decoderState=FAILED, decoderFailureType=IOException, decodeQueueMs=0, framesWritten == framesPlayed, thread BitChord-Decode em TERMINATED, enquanto a thread de áudio está em polling/sleep no DesktopAudioEngine.step. Portanto, o dispositivo de saída não estava bloqueado; ele ficou sem PCM porque o worker do decoder morreu.
+- A cadeia é coerente com o código: DesktopRangeStream.fetchWindowFor() transforma qualquer resposta diferente de HTTP 200/206 numa IOException("Audio range request returned HTTP $status"); DesktopDecodeAhead marca o worker como FAILED; DesktopAudioEngine então chama recuperação limitada (máximo de 2 tentativas por deck). O callback de recusa CDN pede preparação antecipada de stream alternativo.
+- O log mostra novos streams extraídos/preparados em vários pontos (incluindo fallback NewPipe/WebM Opus a 160 kbps) e 10 instalações de recuperação; também mostra tentativas em que a alternativa perde PCM antes da transferência. Isso confirma que a recuperação está sendo acionada, mas não que todas as URLs novas estejam sendo aceitas pelo CDN.
+- A hipótese imediata para as pausas é recusa HTTP 403 de ranges de mídia do YouTube/googlevideo, frequentemente associada a URL assinada/stream já não utilizável. O log não traz o corpo da resposta do CDN nem permite provar se a causa específica foi expiração, token/assinatura, mudança de política do CDN ou volume de requisições. Não alterar qualidade, codec, bitrate, sample rate ou buffer para tentar mascarar isso.
+- Há falhas adicionais de resolução InnerTube: WEB_EMBEDDED_PLAYER frequentemente volta com falha; WEB_REMIX/WEB_CREATOR/TVHTML5_SIMPLY reportam token/WebView indisponível; em alguns ciclos não há playable client e a resolução depende do fallback NewPipe. Considerar este fator junto com os 403 ao investigar re-resolução, sem declarar que ele é a causa primária do 403.
+- A classificação do watchdog decoder-worker-failed está correta como camada imediata, mas não específica o bastante: em uma melhoria diagnóstica futura, registrar separadamente a mensagem sanitizada da falha (Audio range request returned HTTP 403) e a origem/offset/attempt do último range recusado, sem URL completa, query string, cookies ou headers.
+
+### Fechamento total / Failed to launch JVM
+- O desktop.log não contém OutOfMemoryError, hs_err_pid, EXCEPTION_ACCESS_VIOLATION, FATAL ERROR, Failed to launch JVM, exceção uncaught ou stack trace de falha fatal.
+- O último evento é uma linha de análise (mel ... infer 4003ms) e o arquivo termina; não prova se a JVM caiu em código nativo, recebeu terminação externa, sofreu pressão de memória ou se a mensagem Failed to launch JVM apareceu somente numa tentativa subsequente de inicialização.
+- A gestão de memória registrou memory: trimmed native heap ... RSS com pico observado de aproximadamente 1.144 MiB às 11:01:34. No último trim, às 11:05:15, registrou 642 MiB. Isso merece correlação com o evento de falha, mas não comprova OOM.
+- A configuração extraída do artifact #394 (BitChord/app/BitChord.cfg) tem -Xmx512m, -XX:MaxDirectMemorySize=128m, -XX:MaxMetaspaceSize=256m e -Dorg.bytedeco.javacpp.maxbytes=256M, além de bibliotecas nativas FFmpeg/JavaCPP e ONNX Runtime. O RSS total inclui heap, direct/mapped buffers, bibliotecas e memória nativa; não somar limites como se fossem alocações garantidas, nem alterar esses limites sem dump/Evento do Windows.
+- A mensagem do usuário associa o fechamento a cliques rápidos para avançar músicas, mas o log sozinho não identifica a instrução ou módulo onde o processo terminou. Tratar como crash/encerramento separado do problema HTTP 403 até encontrar evidência de ligação.
+
+### Evidência adicional necessária e próxima ação
+- Pedir screenshot da caixa Failed to launch JVM se ela ainda estiver visível, incluindo texto secundário/código. Não pedir para reinstalar, apagar %LOCALAPPDATA% ou substituir a instalação.
+- Verificar na pasta da build e em %TEMP% se existe hs_err_pid*.log. Se existir, compartilhar esse arquivo.
+- Se não existir, pedir o evento correspondente em Event Viewer → Windows Logs → Application, no horário de 11:05 (ou hora local exata do fechamento): Application Error / Windows Error Reporting, incluindo faulting application, faulting module, exception code e fault offset. Um .dmp em %LOCALAPPDATA%\CrashDumps também é evidência útil, mas não enviar um dump enorme sem confirmar seu tamanho.
+- Só depois de identificar módulo/código de exceção decidir se é falha nativa FFmpeg/JavaCPP/ONNX, memória, driver/GPU ou encerramento externo. Não aumentar heap/limites nem desabilitar aceleração por tentativa.
+- Em paralelo, investigar a cadeia de rejeição HTTP 403 e atualidade de streams assinados/re-resolução; preservar os logs recebidos e não pedir nova reprodução enquanto o usuário coleta evidência do crash.
+- Continuar as demais regressões de playlist/pasta registradas na Seção 125; não misturar correções de UI com mudanças de áudio/memória no mesmo commit. PR #11 permanece draft/open/unmerged; trabalhar apenas em test/integrated-windows-build.
