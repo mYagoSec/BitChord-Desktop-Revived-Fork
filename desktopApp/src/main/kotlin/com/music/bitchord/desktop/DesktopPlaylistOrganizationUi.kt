@@ -291,6 +291,20 @@ internal fun parseDesktopPlaylistEntryTrackCount(subtitle: String): Int? {
     return match.groupValues[1].filter(Char::isDigit).toIntOrNull()
 }
 
+private val PLAYLIST_PRIVACY_SUBTITLE_PARTS = setOf(
+    "public", "private", "unlisted", "particular",
+    "public playlist", "private playlist", "unlisted playlist",
+    "público", "pública", "privado", "privada", "não listado", "não listada",
+    "não listado publicamente", "não listada publicamente",
+)
+
+internal fun desktopVisiblePlaylistSubtitle(subtitle: String): String =
+    subtitle.split(Regex("""\s*[•·]\s*"""))
+        .map(String::trim)
+        .filter(String::isNotBlank)
+        .filterNot { it.lowercase() in PLAYLIST_PRIVACY_SUBTITLE_PARTS }
+        .joinToString(" • ")
+
 internal fun buildDesktopPlaylistFolderStatistics(
     entries: List<DesktopPlaylistFolderPageEntry>,
 ): DesktopPlaylistFolderStatistics {
@@ -402,7 +416,7 @@ internal fun DesktopPlaylistFolderPage(
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(entry.title, color = DesktopForeground, maxLines = 1)
-                            Text(entry.subtitle, color = DesktopSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                            Text(desktopVisiblePlaylistSubtitle(entry.subtitle), color = DesktopSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
                         }
                         Icon(DesktopIcons.Navigation.ChevronRight, contentDescription = null, tint = DesktopSecondary)
                     }
