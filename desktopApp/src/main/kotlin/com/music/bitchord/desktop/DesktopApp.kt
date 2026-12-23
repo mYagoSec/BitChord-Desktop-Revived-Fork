@@ -9452,20 +9452,20 @@ private fun DesktopSidebarPlaylistRow(
         Modifier
             .padding(start = 18.dp)
             .drawWithContent {
-                val railX = 5.dp.toPx()
-                val branchY = size.height * 0.5f
-                val guideColor = DesktopSecondary.copy(alpha = 0.38f)
-                drawLine(
-                    color = guideColor,
-                    start = androidx.compose.ui.geometry.Offset(railX, 0f),
-                    end = androidx.compose.ui.geometry.Offset(railX, size.height),
-                    strokeWidth = 1.dp.toPx(),
-                )
-                drawLine(
-                    color = guideColor,
-                    start = androidx.compose.ui.geometry.Offset(railX, branchY),
-                    end = androidx.compose.ui.geometry.Offset(18.dp.toPx(), branchY),
-                    strokeWidth = 1.dp.toPx(),
+                // A compact accent pill keeps the folder hierarchy visible without
+                // repeating a full-height rail and elbow beside every playlist row.
+                val markerHeight = 14.dp.toPx()
+                drawRoundRect(
+                    color = DesktopTheme.palette.navAccent.copy(alpha = 0.48f),
+                    topLeft = androidx.compose.ui.geometry.Offset(
+                        x = 4.dp.toPx(),
+                        y = ((size.height - markerHeight) / 2f).coerceAtLeast(0f),
+                    ),
+                    size = androidx.compose.ui.geometry.Size(3.dp.toPx(), markerHeight),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(
+                        1.5.dp.toPx(),
+                        1.5.dp.toPx(),
+                    ),
                 )
                 drawContent()
             }
