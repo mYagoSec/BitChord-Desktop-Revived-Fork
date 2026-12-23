@@ -12222,16 +12222,16 @@ private fun DesktopCollectionPage(
     var sortMenuOpen by remember(collection.browseId) { mutableStateOf(false) }
     var sortMode by remember(collection.browseId) { mutableStateOf("default") }
     var showUnavailableTracks by remember(collection.browseId) { mutableStateOf(true) }
-    // Cache normalized search text and title sort keys once per loaded playlist snapshot.
-    // Typing into the filter scans the prebuilt index instead of lowercasing every row again.
-    val playlistSearchIndex = remember(songs, reorderMode) {
-        if (reorderMode) null else buildDesktopPlaylistSearchIndex(songs)
+    // Index the stable collection snapshot, not the mutable drag snapshot: moving a
+    // handle must not rebuild normalized search keys on every pointer update.
+    val playlistSearchIndex = remember(collection.songs, reorderMode) {
+        if (reorderMode) null else buildDesktopPlaylistSearchIndex(collection.songs)
     }
-    val shownSongs = remember(songs, playlistSearchIndex, listQuery, sortMode, reorderMode) {
-        if (reorderMode) {
-            songs.withIndex().toList()
-        } else {
-            filterDesktopPlaylistSearchIndex(
+    val shownSongs = remember(songs, collection.songs, playlistSearchIndex, listQuery, sortMode, reorderMode) {
+        when {
+            reorderMode -> songs.withIndex().toList()
+            reorderSongs != null && listQuery.isBlank() && sortMode == "default" -> songs.withIndex().toList()
+            else -> filterDesktopPlaylistSearchIndex(
                 index = checkNotNull(playlistSearchIndex),
                 query = listQuery,
                 sortMode = sortMode,
