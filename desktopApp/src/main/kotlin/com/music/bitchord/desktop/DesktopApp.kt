@@ -12188,8 +12188,7 @@ private fun DesktopCollectionPage(
     var sortMode by remember(collection.browseId) { mutableStateOf("default") }
     var showUnavailableTracks by remember(collection.browseId) { mutableStateOf(true) }
     // Cache normalized search text and title sort keys once per loaded playlist snapshot.
-    // Typing into the filter now scans the prebuilt index instead of lowercasing every row again.
-    // Reorder mode skips the index entirely, because each drag intentionally replaces the list.
+    // Typing into the filter scans the prebuilt index instead of lowercasing every row again.
     val playlistSearchIndex = remember(songs, reorderMode) {
         if (reorderMode) null else buildDesktopPlaylistSearchIndex(songs)
     }
@@ -14113,7 +14112,6 @@ if (!reorderMode && collection.type == BrowseType.PLAYLIST && songs.isNotEmpty()
             }
             if (
                 collection.type == BrowseType.PLAYLIST &&
-                !reorderMode &&
                 selectedTracks.isNotEmpty()
             ) {
                 item(key = "playlist-selection-toolbar") {
@@ -14196,7 +14194,7 @@ if (!reorderMode && collection.type == BrowseType.PLAYLIST && songs.isNotEmpty()
                     LocalDesktopSongDragModifier.current(song)
                 }
                 Column(Modifier.fillMaxWidth()) {
-                    if (reorderMode && reorderInsertionIndex == position) {
+                    if (inlinePlaylistReorderAvailable && reorderInsertionIndex == position) {
                         Box(
                             Modifier.fillMaxWidth().height(7.dp).padding(horizontal = 8.dp),
                             contentAlignment = Alignment.CenterStart,
@@ -14747,7 +14745,7 @@ private fun DesktopCollectionSongRow(
             currentTitleColor = DesktopForeground,
             inactiveTitleColor = DesktopForeground.copy(alpha = 0.75f),
         )
-        if (!reorderable && onToggleSelection != null) {
+        if (onToggleSelection != null) {
             IconButton(
                 onClick = onToggleSelection,
                 modifier = Modifier.size(if (collectionType == BrowseType.PLAYLIST) 30.dp else 23.dp),
