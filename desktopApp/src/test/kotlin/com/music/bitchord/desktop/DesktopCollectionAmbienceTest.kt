@@ -110,9 +110,10 @@ class DesktopCollectionAmbienceTest {
         assertEquals(0f, stops[1].second.alpha, 0.001f)
         assertEquals(0.04f, stops[2].second.alpha, 0.001f)
         assertEquals(0.13f, stops[3].second.alpha, 0.001f)
-        assertEquals(0.32f, stops[4].second.alpha, 0.001f)
-        assertEquals(0.61f, stops[5].second.alpha, 0.001f)
-        assertEquals(0.88f, stops[6].second.alpha, 0.001f)
+        // Compose's sRGB Color representation rounds these alpha stops to 8-bit channel values.
+        assertEquals(0.32f, stops[4].second.alpha, 0.002f)
+        assertEquals(0.61f, stops[5].second.alpha, 0.002f)
+        assertEquals(0.88f, stops[6].second.alpha, 0.002f)
         assertEquals(background, stops[7].second)
         assertEquals(0.92f, COLLECTION_AMBIENCE_FADE_END_FRACTION, 0.001f)
     }
@@ -153,7 +154,8 @@ class DesktopCollectionAmbienceTest {
             ),
             0.001f,
         )
-    } 
+    }
+
     @Test
     fun horizontalArtworkWashUsesSmootherDarkAndLightThemeStops() {
         val dark = collectionAmbienceHorizontalAlphaStops(isDark = true)
@@ -171,5 +173,4 @@ class DesktopCollectionAmbienceTest {
         assertTrue(dark.all { (_, alpha) -> alpha in 0f..1f })
         assertTrue(light.all { (_, alpha) -> alpha in 0f..1f })
     }
-
 }
