@@ -4715,3 +4715,40 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Depois da reprodução, solicitar somente `desktop.log` e cópias rotacionadas relevantes em `%LOCALAPPDATA%\\bitchord-custom\\`. Não pedir áudio, URLs, cookies ou tokens. O usuário deve revisar o conteúdo dos logs antes de compartilhar, pois logs gerais do app podem conter metadados de faixa.
 - Na análise, cruzar cada `PLAYBACK_STALL_SUSPECTED`/snapshot/`PLAYBACK_STALL_RECOVERED` com fila PCM, underrun, stack do decoder, ranges ativos, fases do áudio, contador de frames WASAPI e eventos de recovery. `suspectedCause` continua sendo uma hipótese, não uma confirmação. Só então corrigir a causa demonstrada e repetir a reprodução para confirmar.
 - PR #11 permanece open/draft/unmerged com base `custom`. Continuar apenas em `test/integrated-windows-build`; sem merge, retarget, alteração em `custom` ou push ao upstream sem aprovação explícita.
+
+
+## 125. Feedback de aceitação real da build #394 — regressões de playlist e página de pasta (2026-12-23)
+
+### Feedback do usuário após executar o artifact #394
+- O usuário executou a build de diagnóstico #394 e reportou uma falha de áudio durante a sessão. A coleta de %LOCALAPPDATA%\bitchord-custom\desktop.log e arquivos rotacionados foi solicitada; aguardar esses arquivos para correlacionar a travada com as métricas já instrumentadas.
+- A ambiência da página de playlist e o efeito/profundidade da imagem foram aprovados pelo usuário. A troca de capa ainda não foi testada por ele; não alterar nem reverter a ambiência/imagem aprovada durante o retrabalho de playlist.
+- A página de pasta foi considerada visualmente muito boa, mas a contagem de faixas e a maior playlist não carregam; o usuário também pediu um redesenho visual da guia/linha que acompanha playlists membros de pasta.
+- O usuário reportou a etiqueta de privacidade “Particular” ainda aparecendo, apesar da regra explícita de remover Public/Private/Unlisted. Remover visibilidade de qualquer superfície visual de playlist, não apenas do metadata line do cabeçalho.
+- Não pedir ao usuário que teste outro ZIP intermediário. Agrupar correções, testes e um único novo Windows Portable build após fechar o bloco.
+
+### Causa concreta da regressão de reorder identificada no código
+- Em DesktopApp.kt, no composable da página de coleção:
+  - automaticManualOrderRequested e o LaunchedEffect nas proximidades das linhas 12804–12825 mudam o modo do servidor para PlaylistVideoOrder.MANUAL depois que a playlist já foi aberta.
+  - setOpenPlaylistVideoOrder() nas proximidades das linhas 4707–4723 zera openedCollection.songs, coloca loading = true e incrementa collectionReloads. Isso explica a segunda carga/loader de aproximadamente 2–3 segundos.
+  - Quando o modo Manual e a paginação estão completos, o mesmo efeito chama beginPlaylistReorder() automaticamente; esse helper busca DesktopSearchClient.playlistEntries() e muda reorderMode = true sem gesto do usuário.
+  - Vários controles do cabeçalho, sort, artwork, search, statistics, More, seleção e menus são condicionados a !reorderMode, portanto somem quando o usuário só queria ouvir ou navegar.
+- O usuário rejeita um modo persistente de reorder: manter Manual como regra padrão e permitir gesto direto de segurar/arrastar uma linha, sem botão/modo Enable reorder nem estado persistente de edição. Clique comum continua tocando a faixa. Salvar automaticamente no drop e mostrar somente feedback de inserção durante o gesto. Os controles existentes devem permanecer acessíveis.
+- O usuário descreveu a sequência de faixas desejada como Manual com a ordem inicial mais recente primeiro (newest-to-oldest), mantendo possibilidade de rearranjar manualmente. O modelo Song atualmente não contém timestamp remoto de inclusão; antes de ordenar/regravar listas, verificar se o Innertube fornece identidade/ordem cronológica confiável. Não inventar timestamp nem reverter a ordem de playlists sem validar a lista real. Preservar IDs setVideoId e todas as ocorrências repetidas.
+- A correção deve retirar a troca de sort mode/reload após a playlist já estar visível. Se for necessário estabelecer Manual, fazê-lo como parte do caminho inicial de abertura e só uma vez por playlist/identidade, sem limpar uma página já carregada e disparar reload visível; evitar qualquer pré-carga que ative a edição de forma automática.
+
+### Contagens e metadados da página de pasta
+- DesktopApp.kt constrói DesktopPlaylistFolderPageEntry copiando diretamente item.subtitle e chama parseDesktopPlaylistEntryTrackCount(item.subtitle).
+- DesktopPlaylistOrganizationUi.kt calcula TRACKS COUNTED e LARGEST PLAYLIST exclusivamente de entry.trackCount. Quando o subtítulo não traz texto numericamente parseável, os cartões ficam em branco/—; não existe atualmente uma busca alternativa de contagem para playlists remotas.
+- Projetar uma fonte confiável e limitada de contagem remota (preferir metadado real do provider; se for inevitável buscar entradas, limitar concorrência, cancelar requests ao sair/trocar conta e cachear por identidade account-safe). Não carregar o conteúdo inteiro de todas as playlists sem necessidade, não bloquear a página de pasta e nunca inventar contagens.
+- O subtítulo remoto da página de pasta é renderizado como item.subtitle sem sanitização. Essa é uma superfície que pode continuar exibindo “Private/Particular/Public/Unlisted”; sanitizar tokens e separadores sem remover dados úteis como quantidade/duração/autor. Auditar também o subtítulo da página da playlist e outras superfícies relacionadas.
+- Redesenhar a guia/linha de hierarquia que acompanha playlists dentro das pastas com acabamento discreto, alinhado ao tema e aos recuos dos rows. Preservar a boa estrutura geral da página de pasta aprovada.
+
+### Ordem de execução
+1. Receber e analisar desktop.log + cópias rotacionadas relevantes da sessão de #394; isso é a primeira fonte para a falha de áudio. Não mudar codec, bitrate, sample rate, qualidade ou buffers sem evidência.
+2. Corrigir o fluxo de abertura/Manual e o gesto de reorder direto no item; remover o auto-beginPlaylistReorder e todas as condições que ocultam controles por um modo persistente. Adicionar testes para: abrir não entra em reorder, não dispara reload tardio quando já está visível, clique comum toca, drag real move, drop salva e cancelar restaura; testar também que seleção/context menus e controles continuam disponíveis fora do gesto.
+3. Corrigir privacidade residual em todos os subtítulos/metadata visuais e consertar a origem de contagem da página de pasta com dados reais, além do redesign da guia visual. Testar strings localizadas (incluindo “Particular”) e contagens desconhecidas.
+4. Agrupar as alterações acima num único ciclo de aplicação, validar a suíte desktop completa e todo o pipeline Windows portable. Baixar e inspecionar o artifact real antes de pedir novo teste.
+5. Preservar ambiência e efeito da imagem aprovados; evitar mexer no fluxo de playback até que o log sustente uma causa específica. Manter PR #11 aberto/draft/unmerged e trabalhar somente em test/integrated-windows-build.
+
+### Log solicitado
+- Instruções fornecidas: fechar BitChord; abrir %LOCALAPPDATA%\bitchord-custom\ via Win+R; selecionar desktop.log e os backups existentes .1, .2, .3; compactar em ZIP e anexar na conversa. Arquivo atual sozinho também serve. Usuário ainda não anexou o log.
