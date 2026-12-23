@@ -25,6 +25,14 @@ internal enum class DesktopDecodeState {
     CLOSED,
 }
 
+internal data class DesktopDecodeAheadDiagnosticsSnapshot(
+    val state: DesktopDecodeState,
+    val queuedPcmMs: Long,
+    val underrunMs: Long,
+    val worker: Thread,
+    val failureType: String?,
+)
+
 /**
  * Decodes a track a few seconds ahead of the speakers, on a thread of its own.
  *
@@ -162,6 +170,19 @@ internal class DesktopDecodeAhead(
             if (underrunSinceNanos == 0L) 0L
             else (System.nanoTime() - underrunSinceNanos).coerceAtLeast(0L) / 1_000_000
         }
+
+    /** A compact thread-safe snapshot used only by the playback stall watchdog. */
+    fun diagnosticsSnapshot(): DesktopDecodeAheadDiagnosticsSnapshot = lock.withLock {
+        val samplesPerSecond = (outputFormat.sampleRate.toLong() * outputFormat.channels).coerceAtLeast(1L)
+        DesktopDecodeAheadDiagnosticsSnapshot(
+            state = lifecycle,
+            queuedPcmMs = queuedSamples.toLong() * 1_000L / samplesPerSecond,
+            underrunMs = if (underrunSinceNanos == 0L) 0L
+                else (System.nanoTime() - underrunSinceNanos).coerceAtLeast(0L) / 1_000_000L,
+            worker = worker,
+            failureType = failure?.javaClass?.simpleName,
+        )
+    }
 
     /** Compatibility for callers that only need terminal-vs-temporary-null semantics. */
     val isEnded: Boolean
