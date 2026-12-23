@@ -1,3 +1,4 @@
+# Executes the full Windows portable regression build on the dedicated playlist development branch.
 name: Windows Portable Quick Build
 
 on:
