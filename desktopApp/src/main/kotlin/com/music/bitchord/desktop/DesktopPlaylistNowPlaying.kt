@@ -1,5 +1,6 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.isSameTrackAs
 import com.music.bitchord.playback.PlaybackPosition
@@ -70,4 +71,35 @@ internal fun Song.matchesPlaylistNowPlayingEntry(
     }
     if (ambiguousVideoId) return false
     return isSameTrackAs(current)
+}
+
+
+/** True only for a playlist origin, not an album, artist, history, or queue source. */
+internal fun isDesktopPlaylistPlaybackOrigin(
+    sourceType: PlaybackSourceType?,
+    sourceId: String?,
+    localPlaylistIds: Set<String>,
+): Boolean {
+    if (sourceType != PlaybackSourceType.BROWSE || sourceId.isNullOrBlank()) return false
+    return sourceId.startsWith("VL") ||
+        sourceId.startsWith("spotify:playlist:") ||
+        sourceId in localPlaylistIds
+}
+
+/** Match a playing playlist to the actual remote/local row currently visible in the sidebar. */
+internal fun desktopSidebarPlaylistIsNowPlaying(
+    identity: DesktopPlaylistOrganizationIdentity,
+    sourceType: PlaybackSourceType?,
+    sourceId: String?,
+    activeAccountId: String?,
+): Boolean {
+    if (sourceType != PlaybackSourceType.BROWSE || sourceId.isNullOrBlank()) return false
+    return when (identity) {
+        is DesktopPlaylistOrganizationIdentity.Remote ->
+            identity.browseId == sourceId &&
+                !activeAccountId.isNullOrBlank() &&
+                identity.accountId == activeAccountId
+        is DesktopPlaylistOrganizationIdentity.Local ->
+            identity.localPlaylistId == sourceId
+    }
 }

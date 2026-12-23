@@ -51,6 +51,12 @@ data class PlaylistOwnershipSnapshot(
     val unknown: Set<String>,
 )
 
+/** The verified result of explicitly seeding a Manual playlist with newest-added order. */
+data class PlaylistManualOrderResult(
+    val previousOrder: List<String>,
+    val songs: List<Song>,
+)
+
 /** Classifies only what the playlist page actually confirms. */
 internal fun classifyPlaylistOwnership(
     rows: List<Pair<String, Boolean?>>,
@@ -1158,6 +1164,93 @@ object YtMusicRepository {
     /** Updates the server-side sort preference for an owned YouTube Music playlist. */
     suspend fun setPlaylistVideoOrder(playlistId: String, order: PlaylistVideoOrder): Result<Unit> =
         call("playlist:sort") { Innertube.setPlaylistVideoOrder(playlistId, order) }
+
+    /**
+     * Explicitly seeds Manual with the provider's newest-added sequence.
+     *
+     * YouTube does not expose an add timestamp on each Song. The reliable source
+     * of that ordering is its NEWEST_FIRST server sort. We snapshot the current
+     * entries, read the provider's newest-first sequence, switch to Manual, then
+     * move those exact stable entry IDs into that sequence. Every phase verifies
+     * the same playlist membership; on failure we make a best-effort restoration
+     * rather than silently leaving a partial reorder behind.
+     */
+    suspend fun setManualPlaylistOrderFromNewestFirst(
+        playlistId: String,
+        browseId: String,
+    ): Result<PlaylistManualOrderResult> = call("playlist:manual-newest-first") {
+        require(playlistId.isNotBlank() && browseId.isNotBlank()) {
+            "A playlist ID is required to initialize Manual order."
+        }
+
+        fun entryIds(entries: List<Song>): List<String> {
+            val ids = entries.map { song ->
+                song.setVideoId?.takeIf(String::isNotBlank)
+                    ?: error("A playlist entry has no stable ID; Manual order was not changed.")
+            }
+            require(ids.isNotEmpty()) { "The playlist is empty; there is no order to initialize." }
+            require(ids.size == ids.distinct().size) {
+                "The playlist contains ambiguous entry IDs; Manual order was not changed."
+            }
+            return ids
+        }
+
+        fun sameEntries(first: List<String>, second: List<String>): Boolean =
+            first.size == second.size &&
+                first.distinct().size == first.size &&
+                second.distinct().size == second.size &&
+                first.toSet() == second.toSet()
+
+        val originalEntries = playlistEntries(browseId).getOrThrow()
+        val originalIds = entryIds(originalEntries)
+        var providerSortChanged = false
+        try {
+            // Treat the provider call as possibly applied even if its response is lost.
+            // The rollback is safe because it re-reads and verifies the exact entry set.
+            providerSortChanged = true
+            Innertube.setPlaylistVideoOrder(playlistId, PlaylistVideoOrder.NEWEST_FIRST)
+
+            val newestIds = entryIds(playlistEntries(browseId).getOrThrow())
+            require(sameEntries(originalIds, newestIds)) {
+                "The playlist changed while its newest-first order was being read. No tracks were moved."
+            }
+
+            Innertube.setPlaylistVideoOrder(playlistId, PlaylistVideoOrder.MANUAL)
+            val manualIds = entryIds(playlistEntries(browseId).getOrThrow())
+            require(sameEntries(originalIds, manualIds)) {
+                "The playlist changed while Manual order was being enabled. No tracks were moved."
+            }
+
+            playlistMoves(manualIds, newestIds).chunked(MOVE_BATCH).forEach { batch ->
+                Innertube.movePlaylistItems(playlistId, batch)
+            }
+
+            val verified = playlistEntries(browseId).getOrThrow()
+            check(entryIds(verified) == newestIds) {
+                "YouTube did not confirm the complete newest-first Manual order."
+            }
+            PlaylistManualOrderResult(previousOrder = originalIds, songs = verified)
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            if (providerSortChanged) {
+                runCatching {
+                    Innertube.setPlaylistVideoOrder(playlistId, PlaylistVideoOrder.MANUAL)
+                    val currentIds = entryIds(playlistEntries(browseId).getOrThrow())
+                    if (!sameEntries(originalIds, currentIds)) {
+                        error("The playlist membership changed; rollback was skipped to avoid moving the wrong entries.")
+                    }
+                    playlistMoves(currentIds, originalIds).chunked(MOVE_BATCH).forEach { batch ->
+                        Innertube.movePlaylistItems(playlistId, batch)
+                    }
+                    check(entryIds(playlistEntries(browseId).getOrThrow()) == originalIds) {
+                        "The previous playlist order could not be verified after rollback."
+                    }
+                }.onFailure(failure::addSuppressed)
+            }
+            throw failure
+        }
+    }
 
     private const val MOVE_BATCH = 50
 

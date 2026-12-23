@@ -762,6 +762,8 @@ fun NowPlayingScreen(
     legacyBackdropMotionVisible: Boolean = true,
     /** Desktop opts out of the AutoPlay queue label without changing queue behavior. */
     showAutoplayHeading: Boolean = true,
+    /** Keep a playlist's source caption visible even when generic song status is hidden. */
+    showPlaylistOrigin: Boolean = false,
 ) {
     val density = LocalDensity.current
     val haptics = rememberHaptics()
@@ -1849,7 +1851,7 @@ fun NowPlayingScreen(
             LandscapeTrackHeader(
                 compact = compact,
                 song = song,
-                caption = if (hideSongStatus) null else playbackOriginText(song, playedBy),
+                caption = if (hideSongStatus && !showPlaylistOrigin) null else playbackOriginText(song, playedBy),
                 onOpenCaption = openPlaybackOrigin,
                 onOpenAlbum = onOpenAlbum,
                 onOpenArtist = onOpenArtist,
@@ -1939,7 +1941,7 @@ fun NowPlayingScreen(
                 fullArtworkBlurContent(Modifier.fillMaxSize())
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .55f)))
                 DesktopMusicVideoLayout(
-                    caption = if (hideSongStatus) "" else playbackOriginText(song, playedBy),
+                    caption = if (hideSongStatus && !showPlaylistOrigin) "" else playbackOriginText(song, playedBy),
                     onOpenCaption = openPlaybackOrigin,
                     video = {
                         if (!videoRendered) VideoLoadingBackdrop(Modifier.fillMaxSize())
@@ -2773,7 +2775,7 @@ fun NowPlayingScreen(
                         // composition until its final frame gives the caption a real
                         // fade on both entry and exit, but removes its click target
                         // entirely once lyrics or the queue owns the player.
-                        if (!hideSongStatus) {
+                        if (!hideSongStatus || showPlaylistOrigin) {
                             WhileShown({ !collapseAlmostDone }) {
                                 PlaybackOriginCaption(
                                     text = playbackOriginText(song, playedBy),

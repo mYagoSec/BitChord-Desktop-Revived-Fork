@@ -4898,3 +4898,26 @@ O usuário testou a build #397 e reportou que as correções anteriores de playl
 - O usuário não consegue enviar novos logs/arquivos pelo ChatGPT. Não insistir em upload nem repetir pedido de hs_err_pid; usar somente evidência já disponível e instrumentação segura do app, sem alegar diagnóstico não comprovado.
 - Depois da CI, entregar uma única build de teste e pedir somente uma rodada consolidada de validação manual. Conferir: 100+ faixas/carregamento completo; ordem Newest/Oldest e a migração Manual/newest; drag pelo handle e persistência após soltar; A–Z/Z–A; Show/Hide unavailable estável na mesma fileira; pasta com PLAYLISTS/TRACKS COUNTED/LARGEST PLAYLIST e total real; ausência de rótulos de status; quadrados de mesmo tamanho.
 - PR #11 permanece open/draft/unmerged, base custom; toda alteração permanece exclusivamente em test/integrated-windows-build. Não editar custom, não retarget e não fazer merge sem aprovação explícita.
+
+## 131. Biblioteca no cabeçalho e playlist de origem no Now Playing (2026-12-23)
+
+O usuário pediu três integrações de navegação: ações visíveis para adicionar/remover a playlist da biblioteca, indicação clicável da playlist de origem no Now Playing sem deslocar a geometria do player, e indicador de reprodução na playlist correspondente da barra lateral.
+
+### Resultado da investigação e alterações preparadas
+
+- A operação oficial já existente é YtMusicRepository.setSaved(playlistId, saved). A ação anteriormente só aparecia no menu More; a tela agora reutiliza uma única função de toggle, com bloqueio enquanto a requisição está ativa, tanto no menu quanto no cabeçalho.
+- O cabeçalho da playlist mostra **Add to library** ou **Remove from library** conforme o estado retornado pelo YouTube Music. A ação remove o salvamento da biblioteca, não apaga a playlist. O comando separado de excluir playlist continua restrito ao proprietário.
+- O Now Playing reutiliza a legenda clicável PlaybackOriginCaption que já existia no strip superior do player. Não foi acrescentada uma linha ao layout nem movidos controles; o texto de origem da playlist permanece visível mesmo quando a preferência de ocultar status genérico está ativada.
+- O clique na origem agora roteia corretamente: ID local abre a playlist local; ID remoto VL… abre a playlist YouTube Music; spotify:playlist:… abre a página Spotify; outros IDs do tipo BROWSE continuam abrindo o álbum/página correspondente.
+- Foi corrigido o stamping da origem: quando uma chamada de reprodução informa explicitamente que a fila veio de uma playlist, essa origem passa a prevalecer sobre metadados antigos que a música possa carregar. Assim, o nome e o ID da playlist sobrevivem às próximas faixas da fila e podem ser usados pelo player e pela sidebar sem busca em todas as playlists.
+- A barra lateral recebe o tipo/ID da origem da música atual. Uma pequena glyph de play é desenhada junto à linha da playlist correspondente, sem substituir capa, nome ou posição. Para entradas remotas, a correspondência também exige a conta ativa; para playlists locais, compara o ID local. No modo sidebar recolhido, o indicador aparece como um pequeno overlay sobre o ícone/capa.
+- Testes de unidade foram adicionados para distinguir origem de playlist de álbum/artista/fila e para verificar o indicador remoto/local, inclusive troca de conta.
+
+### Correção da validação anterior e pendências
+
+- Windows Portable #399 (51458941718) e Windows Portable Quick Build (51458927348), no head 268ca61981c23e13dea39ad8ddc78730cd4b637b, falharam na etapa :desktopApp:compileKotlin: o wrapper desktop já chamava setManualPlaylistOrderFromNewestFirst, mas a primeira alteração no repository compartilhado não havia incluído a implementação exportada PlaylistManualOrderResult + método. A origem foi corrigida acrescentando o modelo público e a operação transacional completa em YtMusicRepository.kt; a próxima CI deve validar esse método e as mudanças novas em conjunto.
+- A operação Manual/newest-first agora marca a possibilidade de alteração remota antes de enviar o primeiro pedido de ordenação, para também executar rollback caso o YouTube aplique a alteração mas a resposta se perca. Ela continua a reler o conjunto de IDs antes/depois e verificar a ordem final.
+- O head com as ações de biblioteca, identidade de origem e sidebar marker ainda precisa passar pela CI Windows completa. Não entregar ZIP nem declarar pronto antes da execução verde e do audit do artifact.
+- Depois da CI, validar em uma única rodada manual: Add to library e Remove from library atualizam a biblioteca sem excluir a playlist; Now Playing mostra a playlist sob o handle/na legenda de origem e abre a página correta ao clicar, sem deslocar controles; o play aparece somente na playlist de origem que esteja presente na sidebar, inclusive com sidebar recolhida; verificar também conta remota e playlist local.
+- Os problemas de carregamento/ordenação de playlists continuam sob a validação consolidada da seção 130. Os travamentos de áudio ainda não estão resolvidos e não devem ser marcados como tal sem nova evidência.
+- PR #11 permanece open/draft/unmerged, base custom; todas as alterações permanecem exclusivamente em test/integrated-windows-build. Não editar custom, não retarget e não fazer merge sem autorização explícita.

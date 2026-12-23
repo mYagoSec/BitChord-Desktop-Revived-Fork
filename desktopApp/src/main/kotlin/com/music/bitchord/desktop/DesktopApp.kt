@@ -6182,6 +6182,8 @@ internal fun BitChordDesktopApp(
                         accountPlaylists = sidebarAccountPlaylists,
                         localPlaylists = playlists,
                         openedCollectionId = openedCollection?.browseId,
+                        nowPlayingSourceType = playback.song?.playbackSourceType,
+                        nowPlayingSourceId = playback.song?.playbackSourceId,
                         openedPlaylistFolderId = openedPlaylistFolderId,
                         organization = playlistOrganization,
                         onOpenPlaylistFolder = ::openPlaylistFolder,
@@ -6548,11 +6550,30 @@ internal fun BitChordDesktopApp(
                                     }
                                 }
                             },
+                            showPlaylistOrigin = isDesktopPlaylistPlaybackOrigin(
+                                sourceType = playerSong.playbackSourceType,
+                                sourceId = playerSong.playbackSourceId,
+                                localPlaylistIds = playlists.mapTo(HashSet(), DesktopPlaylist::id),
+                            ),
                             onOpenPlaybackSource = {
                                 val id = playerSong.playbackSourceId
                                 overlays.nowPlaying = false
                                 if (playerSong.playbackSourceType == PlaybackSourceType.BROWSE && id != null) {
-                                    openAlbum(id)
+                                    val localPlaylist = playlists.firstOrNull { it.id == id }
+                                    when {
+                                        localPlaylist != null -> openPlaylist(localPlaylist)
+                                        id.startsWith("VL") || id.startsWith(SPOTIFY_PAGE_PREFIX) -> openCollection(
+                                            id,
+                                            BrowseItem(
+                                                browseId = id,
+                                                title = playerSong.playbackSource.orEmpty(),
+                                                subtitle = "",
+                                                thumbnailUrl = null,
+                                                type = BrowseType.PLAYLIST,
+                                            ),
+                                        )
+                                        else -> openAlbum(id)
+                                    }
                                 }
                             },
                             onListenTogether = {
@@ -8673,6 +8694,8 @@ private fun DesktopSidebar(
     accountPlaylists: List<ShelfItem>,
     localPlaylists: List<DesktopPlaylist>,
     openedCollectionId: String?,
+    nowPlayingSourceType: PlaybackSourceType?,
+    nowPlayingSourceId: String?,
     openedPlaylistFolderId: String?,
     organization: DesktopPlaylistOrganization,
     onOpenPlaylistFolder: (String) -> Unit,
@@ -8694,6 +8717,14 @@ private fun DesktopSidebar(
     onDropLocalPlaylist: (DesktopPlaylist, DesktopSongDragPayload) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    fun playlistIsNowPlaying(identity: DesktopPlaylistOrganizationIdentity): Boolean =
+        desktopSidebarPlaylistIsNowPlaying(
+            identity = identity,
+            sourceType = nowPlayingSourceType,
+            sourceId = nowPlayingSourceId,
+            activeAccountId = accountId,
+        )
+
     var playlistFilter by remember(accountIdentity) {
         mutableStateOf(DesktopPlaylistSidebarFilter.ALL)
     }
@@ -9263,6 +9294,7 @@ private fun DesktopSidebar(
                                                 currentFolderId = folder.id,
                                                 organization = organization,
                                                 showPlaylistCovers = showPlaylistCovers,
+                                                nowPlaying = playlistIsNowPlaying(identity),
                                                 onBuildPlaylistMenuActions = onBuildPlaylistMenuActions,
                                                 onCreateFolder = onCreateFolder,
                                                 onTogglePin = { togglePlaylistPin(identity) },
@@ -9300,6 +9332,7 @@ private fun DesktopSidebar(
                                                 currentFolderId = DesktopPlaylistOrganizationStore.folderFor(organization, identity),
                                                 organization = organization,
                                                 showPlaylistCovers = showPlaylistCovers,
+                                                nowPlaying = playlistIsNowPlaying(identity),
                                                 onBuildPlaylistMenuActions = onBuildPlaylistMenuActions,
                                                 onCreateFolder = onCreateFolder,
                                                 onTogglePin = { DesktopAppUiHost.toggleRemotePin(pin.accountId, pin.browseId) },
@@ -9335,6 +9368,7 @@ private fun DesktopSidebar(
                                                 currentFolderId = DesktopPlaylistOrganizationStore.folderFor(organization, identity),
                                                 organization = organization,
                                                 showPlaylistCovers = showPlaylistCovers,
+                                                nowPlaying = playlistIsNowPlaying(identity),
                                                 onBuildPlaylistMenuActions = onBuildPlaylistMenuActions,
                                                 onCreateFolder = onCreateFolder,
                                                 onTogglePin = { DesktopAppUiHost.toggleLocalPin(pin.localPlaylistId) },
@@ -9407,6 +9441,7 @@ private fun DesktopSidebar(
                                     currentFolderId = folder.id,
                                     organization = organization,
                                     showPlaylistCovers = showPlaylistCovers,
+                                    nowPlaying = playlistIsNowPlaying(identity),
                                     onBuildPlaylistMenuActions = onBuildPlaylistMenuActions,
                                     onCreateFolder = onCreateFolder,
                                     onTogglePin = { togglePlaylistPin(identity) },
@@ -9453,6 +9488,7 @@ private fun DesktopSidebar(
                             currentFolderId = null,
                             organization = organization,
                             showPlaylistCovers = showPlaylistCovers,
+                            nowPlaying = playlistIsNowPlaying(identity),
                             onBuildPlaylistMenuActions = onBuildPlaylistMenuActions,
                             onCreateFolder = onCreateFolder,
                             onTogglePin = { togglePlaylistPin(identity) },
@@ -9581,6 +9617,7 @@ private fun DesktopSidebarPlaylistRow(
     currentFolderId: String?,
     organization: DesktopPlaylistOrganization,
     showPlaylistCovers: Boolean,
+    nowPlaying: Boolean,
     onCreateFolder: () -> Unit,
     onTogglePin: () -> Unit,
     onMoveToFolder: (String?) -> Unit,
@@ -9633,6 +9670,7 @@ private fun DesktopSidebarPlaylistRow(
         label = title,
         selected = selected,
         thumbnailUrl = thumbnailUrl.takeIf { showPlaylistCovers },
+        nowPlaying = nowPlaying,
         modifier = folderGuide.then(
             songDrop.desktopPlaylistOrganizationDropTarget(
                 onDrop = onDropOrganization,
@@ -9716,6 +9754,7 @@ private fun DesktopSidebarItem(
     onContextMenu: (() -> Unit)? = null,
     dragItem: DesktopPlaylistOrganizationDragItem? = null,
     pinned: Boolean = false,
+    nowPlaying: Boolean = false,
     trailingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     onTrailingIconClick: (() -> Unit)? = null,
     onClick: () -> Unit,
@@ -9761,6 +9800,21 @@ private fun DesktopSidebarItem(
                     DesktopArtwork(thumbnailUrl, Modifier.size(20.dp).clip(RoundedCornerShape(5.dp)), px = ROW_ART_PX)
                 } else {
                     Icon(icon, label, tint = if (selected) DesktopTheme.palette.navAccent else DesktopSecondary, modifier = Modifier.size(20.dp))
+                }
+                if (nowPlaying) {
+                    Box(
+                        Modifier.align(Alignment.BottomEnd).size(12.dp)
+                            .clip(CircleShape)
+                            .background(DesktopTheme.palette.navSelectedSurface),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            DesktopIcons.Player.Play,
+                            contentDescription = "Now playing",
+                            tint = DesktopTheme.palette.navAccent,
+                            modifier = Modifier.size(8.dp),
+                        )
+                    }
                 }
             }
         }
@@ -9828,6 +9882,15 @@ private fun DesktopSidebarItem(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (nowPlaying) {
+            Icon(
+                DesktopIcons.Player.Play,
+                contentDescription = "Now playing",
+                tint = DesktopTheme.palette.navAccent,
+                modifier = Modifier.size(13.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+        }
         if (pinned) {
             TooltipBox(
                 positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
@@ -11399,14 +11462,12 @@ private fun Song.queueSource(): QueueSource = QueueSource(
 )
 
 /** Stamps [source] onto a row, leaving one that already names its origin alone. */
-private fun Song.withSource(source: DesktopQueueSource?): Song = when {
-    source == null || playbackSource != null -> this
-    else -> copy(
+private fun Song.withSource(source: DesktopQueueSource?): Song =
+    if (source == null) this else copy(
         playbackSource = source.title,
         playbackSourceType = source.type,
         playbackSourceId = source.id,
     )
-}
 
 private data class DesktopArtistTarget(val browseId: String, val name: String)
 private data class DesktopPendingPlaylistAdd(
@@ -13101,6 +13162,28 @@ private fun DesktopCollectionPage(
     var libraryState by remember(collection.browseId) {
         mutableStateOf<com.music.bitchord.data.model.LibraryState?>(null)
     }
+    var libraryActionBusy by remember(collection.browseId) { mutableStateOf(false) }
+    fun toggleCollectionLibrarySaved() {
+        val current = libraryState ?: return
+        if (libraryActionBusy) return
+        libraryActionBusy = true
+        scope.launch {
+            try {
+                YtMusicRepository.setSaved(current.playlistId, !current.saved)
+                    .onSuccess {
+                        libraryState = current.copy(saved = !current.saved)
+                        onLibraryChanged()
+                    }
+                    .onFailure { failure ->
+                        DesktopPlayerHost.showMessage(
+                            "Could not update library: ${failure.message ?: "Unknown error"}",
+                        )
+                    }
+            } finally {
+                libraryActionBusy = false
+            }
+        }
+    }
     LaunchedEffect(collection.browseId, signedIn) {
         libraryState = if (signedIn && !collection.browseId.startsWith(SPOTIFY_PAGE_PREFIX)) {
             YtMusicRepository.releaseLibraryState(collection.browseId).getOrNull()
@@ -13961,6 +14044,25 @@ private fun DesktopCollectionPage(
                                         )
                                     }
                                 }
+                                if (!reorderMode && collection.type == BrowseType.PLAYLIST && libraryState != null) {
+                                    TextButton(
+                                        onClick = ::toggleCollectionLibrarySaved,
+                                        enabled = !libraryActionBusy,
+                                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp),
+                                    ) {
+                                        Icon(
+                                            if (libraryState?.saved == true) DesktopIcons.Actions.RemoveCircle else DesktopIcons.Actions.Add,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            if (libraryState?.saved == true) "Remove from library" else "Add to library",
+                                            color = DesktopSecondary,
+                                            style = MaterialTheme.typography.labelMedium,
+                                        )
+                                    }
+                                }
                                 if (!reorderMode && collection.type == BrowseType.PLAYLIST && songs.isNotEmpty()) {
                                     Box {
                                         TextButton(
@@ -14132,22 +14234,7 @@ private fun DesktopCollectionPage(
                                                 { exportPlaylist(DesktopPlaylistExport.Format.CSV) }
                                             } else null,
                                             onShare = onShare,
-                                            onSaveToLibrary = libraryState?.let { status ->
-                                                {
-                                                    scope.launch {
-                                                        YtMusicRepository.setSaved(status.playlistId, !status.saved)
-                                                            .onSuccess {
-                                                                libraryState = status.copy(saved = !status.saved)
-                                                                onLibraryChanged()
-                                                            }
-                                                            .onFailure {
-                                                                DesktopPlayerHost.showMessage(
-                                                                    "Could not update library: ${it.message ?: "Unknown error"}",
-                                                                )
-                                                            }
-                                                    }
-                                                }
-                                            },
+                                            onSaveToLibrary = libraryState?.let { { toggleCollectionLibrarySaved() } },
                                             savedToLibrary = libraryState?.saved == true,
                                             onPin = if (collection.type == BrowseType.PLAYLIST && !activeAccount?.accountId.isNullOrBlank()) {
                                                 { DesktopAppUiHost.toggleRemotePin(activeAccount!!.accountId, collection.browseId) }

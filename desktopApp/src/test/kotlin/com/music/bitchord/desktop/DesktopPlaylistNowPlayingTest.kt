@@ -1,5 +1,6 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.PlaybackPosition
 import kotlin.test.Test
@@ -119,4 +120,49 @@ class DesktopPlaylistNowPlayingTest {
         assertTrue(row.matchesPlaylistNowPlayingEntry(currentWithoutEntryId, ambiguousVideoId = false))
         assertFalse(row.matchesPlaylistNowPlayingEntry(null, ambiguousVideoId = false))
     }
+
+    @Test
+    fun `playlist origin is distinguished from album artist and queue origins`() {
+        val localIds = setOf("local-playlist-1")
+        assertTrue(isDesktopPlaylistPlaybackOrigin(PlaybackSourceType.BROWSE, "VLremote123", localIds))
+        assertTrue(isDesktopPlaylistPlaybackOrigin(PlaybackSourceType.BROWSE, "spotify:playlist:abc", localIds))
+        assertTrue(isDesktopPlaylistPlaybackOrigin(PlaybackSourceType.BROWSE, "local-playlist-1", localIds))
+        assertFalse(isDesktopPlaylistPlaybackOrigin(PlaybackSourceType.BROWSE, "MPREb-album", localIds))
+        assertFalse(isDesktopPlaylistPlaybackOrigin(PlaybackSourceType.BROWSE, "UCartist", localIds))
+        assertFalse(isDesktopPlaylistPlaybackOrigin(PlaybackSourceType.QUEUE, "VLremote123", localIds))
+        assertFalse(isDesktopPlaylistPlaybackOrigin(PlaybackSourceType.BROWSE, null, localIds))
+    }
+
+    @Test
+    fun `sidebar playing marker matches only the current account remote playlist or local playlist`() {
+        val remote = DesktopPlaylistOrganizationIdentity.Remote("account-one", "VLplaylist")
+        val local = DesktopPlaylistOrganizationIdentity.Local("local-playlist")
+
+        assertTrue(
+            desktopSidebarPlaylistIsNowPlaying(
+                remote, PlaybackSourceType.BROWSE, "VLplaylist", "account-one",
+            ),
+        )
+        assertFalse(
+            desktopSidebarPlaylistIsNowPlaying(
+                remote, PlaybackSourceType.BROWSE, "VLplaylist", "account-two",
+            ),
+        )
+        assertFalse(
+            desktopSidebarPlaylistIsNowPlaying(
+                remote, PlaybackSourceType.BROWSE, "VLother", "account-one",
+            ),
+        )
+        assertTrue(
+            desktopSidebarPlaylistIsNowPlaying(
+                local, PlaybackSourceType.BROWSE, "local-playlist", "account-one",
+            ),
+        )
+        assertFalse(
+            desktopSidebarPlaylistIsNowPlaying(
+                local, PlaybackSourceType.QUEUE, "local-playlist", "account-one",
+            ),
+        )
+    }
+
 }
