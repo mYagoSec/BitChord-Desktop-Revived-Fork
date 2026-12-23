@@ -190,7 +190,19 @@ internal object DesktopPlaybackDiagnostics {
             this.sinkBufferBytes = sinkBufferBytes.coerceAtLeast(0)
             this.sampleRate = sampleRate.coerceAtLeast(0)
             this.channels = channels.coerceAtLeast(0)
-            if (firstOutputAtNanos == 0L) firstOutputAtNanos = now
+            if (firstOutputAtNanos == 0L) {
+                firstOutputAtNanos = now
+                // The first accepted block establishes a fresh device-clock baseline.
+                deviceFramesPlayed = framesPlayed
+                lastDeviceProgressAtNanos = now
+            } else if (framesPlayed < deviceFramesPlayed) {
+                // The native output may reset its frame counter when the sink is reopened.
+                deviceFramesPlayed = framesPlayed
+                lastDeviceProgressAtNanos = now
+            } else if (framesPlayed > deviceFramesPlayed) {
+                deviceFramesPlayed = framesPlayed
+                lastDeviceProgressAtNanos = now
+            }
             lastOutputAtNanos = now
             if (incidentStartedAtNanos != 0L) {
                 recovered = incidentId to ((now - incidentStartedAtNanos).coerceAtLeast(0L) / 1_000_000L)
