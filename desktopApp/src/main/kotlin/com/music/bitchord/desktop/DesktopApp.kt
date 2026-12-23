@@ -13847,22 +13847,6 @@ if (!reorderMode && collection.type == BrowseType.PLAYLIST && songs.isNotEmpty()
                                                         onSetPlaylistVideoOrder(PlaylistVideoOrder.MANUAL)
                                                     },
                                                 )
-                                                DropdownMenuItem(
-                                                    text = { Text("Added: newest first") },
-                                                    onClick = {
-                                                        sortMode = "default"
-                                                        sortMenuOpen = false
-                                                        onSetPlaylistVideoOrder(PlaylistVideoOrder.NEWEST_FIRST)
-                                                    },
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text("Added: oldest first") },
-                                                    onClick = {
-                                                        sortMode = "default"
-                                                        sortMenuOpen = false
-                                                        onSetPlaylistVideoOrder(PlaylistVideoOrder.NEWEST_LAST)
-                                                    },
-                                                )
                                             } else {
                                                 DropdownMenuItem(
                                                     text = { Text("Default order") },
