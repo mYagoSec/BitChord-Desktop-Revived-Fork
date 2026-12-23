@@ -31,6 +31,18 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.TimeoutException
 
+internal enum class DesktopRangeRequestSource(val logName: String) {
+    PREFETCH("prefetch"),
+    ON_DEMAND("on-demand"),
+}
+
+internal class DesktopRangeRequestFailure(
+    val statusCode: Int,
+    val offset: Long,
+    val requestSource: DesktopRangeRequestSource,
+    val attempt: Int,
+) : IOException("Audio range request returned HTTP $statusCode")
+
 /** Reads/caches bounded windows. FFmpeg's native HTTP remains responsible for HLS/DASH/add-ons. */
 internal class DesktopRangeStream(
     private val url: String,
@@ -122,7 +134,12 @@ internal class DesktopRangeStream(
         }
         if (status != 200 && status != 206) {
             reportPlaybackRefusal(start, status)
-            failure = IOException("Audio range request returned HTTP $status")
+            failure = DesktopRangeRequestFailure(
+                statusCode = status,
+                offset = start,
+                requestSource = response.requestSource,
+                attempt = response.attempt,
+            )
             return false
         }
         val body = response.body
@@ -238,7 +255,7 @@ internal class DesktopRangeStream(
             val diagnosticRequest = DesktopPlaybackDiagnostics.rangeRequestStarted(
                 "prefetch offset=$nextStart attempt=$attempt",
             )
-            val requestFuture = enqueueRange(request)
+            val requestFuture = enqueueRange(request, DesktopRangeRequestSource.PREFETCH, attempt)
             activeCall.set(requestFuture)
             requestFuture.whenComplete { response, failure ->
                 DesktopPlaybackDiagnostics.rangeRequestFinished(diagnosticRequest)
@@ -308,7 +325,7 @@ internal class DesktopRangeStream(
             val diagnosticRequest = DesktopPlaybackDiagnostics.rangeRequestStarted(
                 "on-demand offset=$start attempt=${attempt + 1} timeoutMs=$requestTimeoutMs",
             )
-            val callFuture = enqueueRange(request)
+            val callFuture = enqueueRange(request, DesktopRangeRequestSource.ON_DEMAND, attempt + 1)
             try {
                 val response = callFuture.get(requestTimeoutMs, TimeUnit.MILLISECONDS)
                 val elapsedMs = (System.nanoTime() - startedAt).coerceAtLeast(0L) / 1_000_000L
@@ -351,7 +368,11 @@ internal class DesktopRangeStream(
         return null
     }
 
-    private fun enqueueRange(request: Request): CompletableFuture<RangeResponse> {
+    private fun enqueueRange(
+        request: Request,
+        requestSource: DesktopRangeRequestSource,
+        attempt: Int,
+    ): CompletableFuture<RangeResponse> {
         val future = CompletableFuture<RangeResponse>()
         val call = rangeClient.newCall(request)
         future.whenComplete { _, _ -> if (future.isCancelled) call.cancel() }
@@ -371,6 +392,8 @@ internal class DesktopRangeStream(
                                 contentRange = res.header("Content-Range"),
                                 cacheControl = res.header("Cache-Control"),
                                 hasSetCookie = res.header("Set-Cookie") != null,
+                                requestSource = requestSource,
+                                attempt = attempt,
                             ),
                         )
                     }
@@ -388,6 +411,8 @@ internal class DesktopRangeStream(
         val contentRange: String?,
         val cacheControl: String?,
         val hasSetCookie: Boolean,
+        val requestSource: DesktopRangeRequestSource,
+        val attempt: Int,
     )
 
     companion object {
