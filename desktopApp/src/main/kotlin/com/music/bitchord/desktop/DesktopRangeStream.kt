@@ -235,9 +235,13 @@ internal class DesktopRangeStream(
         fun issueAttempt(attempt: Int) {
             if (prefetched.isDone || cancelled() || Thread.currentThread().isInterrupted) return
             val startedAt = System.nanoTime()
+            val diagnosticRequest = DesktopPlaybackDiagnostics.rangeRequestStarted(
+                "prefetch offset=$nextStart attempt=$attempt",
+            )
             val requestFuture = enqueueRange(request)
             activeCall.set(requestFuture)
             requestFuture.whenComplete { response, failure ->
+                DesktopPlaybackDiagnostics.rangeRequestFinished(diagnosticRequest)
                 if (!prefetched.isDone) {
                     val elapsedMs = (System.nanoTime() - startedAt).coerceAtLeast(0L) / 1_000_000L
                     val retryableStatus = response != null && response.statusCode in 502..504
@@ -301,6 +305,9 @@ internal class DesktopRangeStream(
         repeat(PREFETCH_ATTEMPTS) { attempt ->
             if (cancelled() || Thread.currentThread().isInterrupted) return null
             val startedAt = System.nanoTime()
+            val diagnosticRequest = DesktopPlaybackDiagnostics.rangeRequestStarted(
+                "on-demand offset=$start attempt=${attempt + 1} timeoutMs=$requestTimeoutMs",
+            )
             val callFuture = enqueueRange(request)
             try {
                 val response = callFuture.get(requestTimeoutMs, TimeUnit.MILLISECONDS)
@@ -337,6 +344,8 @@ internal class DesktopRangeStream(
                         (if (attempt < PREFETCH_ATTEMPTS - 1) "; retrying" else ""),
                 )
                 if (attempt == PREFETCH_ATTEMPTS - 1) failure = IOException("Audio range request failed", e.cause)
+            } finally {
+                DesktopPlaybackDiagnostics.rangeRequestFinished(diagnosticRequest)
             }
         }
         return null
