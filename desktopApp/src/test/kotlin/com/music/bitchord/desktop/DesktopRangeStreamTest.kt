@@ -222,6 +222,15 @@ class DesktopRangeStreamTest {
             assertEquals(-1, stream.read(ByteArray(16), 16))
             assertEquals(listOf(url to 403), refused)
             assertEquals("Audio range request returned HTTP 403", stream.failure?.message)
+            val rangeFailure = stream.failure as DesktopRangeRequestFailure
+            assertEquals(403, rangeFailure.statusCode)
+            assertEquals(1_048_576L, rangeFailure.offset)
+            assertEquals(DesktopRangeRequestSource.ON_DEMAND, rangeFailure.requestSource)
+            assertEquals(1, rangeFailure.attempt)
+            assertEquals(
+                "range-http-403-source-on-demand-offset-1048576-attempt-1",
+                desktopDecoderFailureSummary(rangeFailure),
+            )
             assertEquals(listOf("bytes=1048576-1114111"), requested)
         } finally {
             server.stop(0)
@@ -284,6 +293,15 @@ class DesktopRangeStreamTest {
             )
             assertEquals(listOf(url to 403), refused.toList())
             assertEquals("Audio range request returned HTTP 403", stream.failure?.message)
+            val rangeFailure = stream.failure as DesktopRangeRequestFailure
+            assertEquals(403, rangeFailure.statusCode)
+            assertEquals(windowBytes.toLong(), rangeFailure.offset)
+            assertEquals(DesktopRangeRequestSource.PREFETCH, rangeFailure.requestSource)
+            assertEquals(1, rangeFailure.attempt)
+            assertEquals(
+                "range-http-403-source-prefetch-offset-${windowBytes}-attempt-1",
+                desktopDecoderFailureSummary(rangeFailure),
+            )
         } finally {
             stream.close()
             server.stop(0)
