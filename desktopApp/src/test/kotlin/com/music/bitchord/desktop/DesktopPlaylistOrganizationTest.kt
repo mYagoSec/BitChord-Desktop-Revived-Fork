@@ -226,4 +226,44 @@ class DesktopPlaylistOrganizationTest {
         assertEquals(listOf(remoteB), normalized.folders[1].members)
         assertEquals(listOf(local), normalized.unfiledOrder)
     }
+    @Test
+    fun `folder statistics sum known track counts and identify the largest playlist`() {
+        val first = DesktopPlaylistFolderPageEntry(
+            DesktopPlaylistOrganizationIdentity.Local("first"),
+            "Short set",
+            "4 songs",
+            null,
+            4,
+        )
+        val second = DesktopPlaylistFolderPageEntry(
+            DesktopPlaylistOrganizationIdentity.Local("second"),
+            "Long set",
+            "12 videos",
+            null,
+            12,
+        )
+        val unknown = DesktopPlaylistFolderPageEntry(
+            DesktopPlaylistOrganizationIdentity.Local("unknown"),
+            "Unknown set",
+            "Playlist",
+            null,
+        )
+
+        val statistics = buildDesktopPlaylistFolderStatistics(listOf(first, second, unknown))
+
+        assertEquals(3, statistics.playlistCount)
+        assertEquals(2, statistics.playlistsWithKnownCount)
+        assertEquals(16, statistics.tracksWithKnownCount)
+        assertEquals("Long set", statistics.largestPlaylistTitle)
+        assertEquals(12, statistics.largestPlaylistTrackCount)
+    }
+
+    @Test
+    fun `folder page parses song video and track counts from provider subtitles`() {
+        assertEquals(4, parseDesktopPlaylistEntryTrackCount("4 songs"))
+        assertEquals(1200, parseDesktopPlaylistEntryTrackCount("1,200 videos"))
+        assertEquals(13, parseDesktopPlaylistEntryTrackCount("Playlist · 13 tracks"))
+        assertEquals(null, parseDesktopPlaylistEntryTrackCount("Playlist by creator"))
+    }
+
 }

@@ -2547,6 +2547,7 @@ class DesktopPlaybackEngine internal constructor(
         seekJob = scope.launch {
             var candidate: Track? = null
             try {
+                val openStartedAt = System.nanoTime()
                 val opened = openTrack(
                     song = original.song,
                     stream = original.stream,
@@ -2554,6 +2555,8 @@ class DesktopPlaybackEngine internal constructor(
                     recoveryAttempt = original.recoveryAttempt,
                 ).getOrElse { throw it }
                 candidate = opened
+                val openElapsedMs = (System.nanoTime() - openStartedAt).coerceAtLeast(0L) / 1_000_000L
+                DesktopTrackLog.log("large seek target decoder opened in ${openElapsedMs}ms at ${millis}ms")
                 val channels = opened.decoder.outputFormat.channels.coerceAtLeast(1)
                 val remainingSeconds = opened.decoder.durationUs?.let { durationUs ->
                     ((durationUs - millis * 1_000L).coerceAtLeast(0L) / 1_000_000.0)
@@ -2562,9 +2565,12 @@ class DesktopPlaybackEngine internal constructor(
                     ?.coerceAtLeast(0.1) ?: SEEK_PRIME_SECONDS.toDouble()
                 val minSamples = (opened.decoder.outputFormat.sampleRate * channels * primeSeconds).toInt()
                     .coerceAtLeast(1_024)
+                val primeStartedAt = System.nanoTime()
                 val ready = runInterruptible {
                     opened.decoder.awaitBuffered(minSamples, SEEK_PRIME_TIMEOUT_MS)
                 }
+                val primeElapsedMs = (System.nanoTime() - primeStartedAt).coerceAtLeast(0L) / 1_000_000L
+                DesktopTrackLog.log("large seek target PCM primed in ${primeElapsedMs}ms")
                 currentCoroutineContext().ensureActive()
                 if (!ready) error("target decoder did not buffer enough audio")
                 if (generation != seekGeneration.get()) return@launch
@@ -3361,7 +3367,9 @@ class DesktopPlaybackEngine internal constructor(
         private const val RECOVERY_SOURCE_TIMEOUT_MS = 15_000L
         private const val MAX_DECODE_RECOVERY_ATTEMPTS = 2
         private const val SEEK_STAGING_THRESHOLD_MS = 3_000L
-        private const val SEEK_PRIME_SECONDS = 2
+        // A short but real PCM cushion keeps large seeks responsive without changing audio quality.
+        // The decode-ahead worker continues filling its normal queue after the deck is installed.
+        private const val SEEK_PRIME_SECONDS = 0.75
         private const val SEEK_PRIME_TIMEOUT_MS = 20_000L
 
         /** How many times a lossy substitute is asked to be beaten before the question is closed. */

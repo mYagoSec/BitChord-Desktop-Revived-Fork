@@ -52,6 +52,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -273,7 +274,38 @@ internal data class DesktopPlaylistFolderPageEntry(
     val title: String,
     val subtitle: String,
     val artworkUrl: String?,
+    val trackCount: Int? = null,
 )
+
+internal data class DesktopPlaylistFolderStatistics(
+    val playlistCount: Int,
+    val tracksWithKnownCount: Int,
+    val playlistsWithKnownCount: Int,
+    val largestPlaylistTitle: String?,
+    val largestPlaylistTrackCount: Int?,
+)
+
+internal fun parseDesktopPlaylistEntryTrackCount(subtitle: String): Int? {
+    val match = Regex("""(?i)(\d[\d,.]*)\s*(?:songs?|tracks?|videos?)""").find(subtitle)
+        ?: return null
+    return match.groupValues[1].filter(Char::isDigit).toIntOrNull()
+}
+
+internal fun buildDesktopPlaylistFolderStatistics(
+    entries: List<DesktopPlaylistFolderPageEntry>,
+): DesktopPlaylistFolderStatistics {
+    val known = entries.mapNotNull { entry ->
+        entry.trackCount?.takeIf { it >= 0 }?.let { entry to it }
+    }
+    val largest = known.maxByOrNull { it.second }
+    return DesktopPlaylistFolderStatistics(
+        playlistCount = entries.size,
+        tracksWithKnownCount = known.sumOf { it.second },
+        playlistsWithKnownCount = known.size,
+        largestPlaylistTitle = largest?.first?.title,
+        largestPlaylistTrackCount = largest?.second,
+    )
+}
 
 @Composable
 internal fun DesktopPlaylistFolderPage(
@@ -284,6 +316,7 @@ internal fun DesktopPlaylistFolderPage(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val statistics = remember(entries) { buildDesktopPlaylistFolderStatistics(entries) }
     Column(Modifier.fillMaxSize().padding(contentPadding)) {
         Row(
             Modifier.fillMaxWidth().padding(start = 28.dp, end = 24.dp, top = 16.dp, bottom = 18.dp),
@@ -308,6 +341,34 @@ internal fun DesktopPlaylistFolderPage(
             TextButton(onClick = onDelete) { Text("Delete") }
         }
         HorizontalDivider(color = DesktopForeground.copy(alpha = 0.14f))
+        if (entries.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                PlaylistFolderStatisticCard(
+                    label = "PLAYLISTS",
+                    value = statistics.playlistCount.toString(),
+                    detail = "inside this folder",
+                    modifier = Modifier.weight(1f),
+                )
+                PlaylistFolderStatisticCard(
+                    label = "TRACKS COUNTED",
+                    value = if (statistics.playlistsWithKnownCount > 0) {
+                        statistics.tracksWithKnownCount.toString()
+                    } else "—",
+                    detail = "${statistics.playlistsWithKnownCount} with a known count",
+                    modifier = Modifier.weight(1f),
+                )
+                PlaylistFolderStatisticCard(
+                    label = "LARGEST PLAYLIST",
+                    value = statistics.largestPlaylistTitle ?: "—",
+                    detail = statistics.largestPlaylistTrackCount?.let { "$it tracks" }
+                        ?: "Track count unavailable",
+                    modifier = Modifier.weight(1.2f),
+                )
+            }
+        }
         if (entries.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("This folder is empty. Move playlists here from the sidebar menu.", color = DesktopSecondary)
@@ -348,6 +409,45 @@ internal fun DesktopPlaylistFolderPage(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PlaylistFolderStatisticCard(
+    label: String,
+    value: String,
+    detail: String,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f))
+            .border(1.dp, DesktopForeground.copy(alpha = 0.07f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text(
+            label,
+            color = DesktopSecondary,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+        )
+        Text(
+            value,
+            color = DesktopForeground,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            detail,
+            color = DesktopSecondary,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

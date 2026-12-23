@@ -105,14 +105,16 @@ class DesktopCollectionAmbienceTest {
         val background = Color(0xFF101014)
         val stops = collectionAmbienceFadeStops(background)
 
-        assertEquals(listOf(0f, 0.42f, 0.58f, 0.72f, 0.86f, 0.95f, 1f), stops.map { it.first })
+        assertEquals(listOf(0f, 0.30f, 0.46f, 0.60f, 0.74f, 0.86f, 0.94f, 1f), stops.map { it.first })
         assertEquals(0f, stops[0].second.alpha, 0.001f)
         assertEquals(0f, stops[1].second.alpha, 0.001f)
-        assertEquals(0.08f, stops[2].second.alpha, 0.003f)
-        assertEquals(0.22f, stops[3].second.alpha, 0.001f)
-        assertEquals(0.46f, stops[4].second.alpha, 0.003f)
-        assertEquals(0.78f, stops[5].second.alpha, 0.001f)
-        assertEquals(background, stops[6].second)
+        assertEquals(0.04f, stops[2].second.alpha, 0.001f)
+        assertEquals(0.13f, stops[3].second.alpha, 0.001f)
+        assertEquals(0.32f, stops[4].second.alpha, 0.001f)
+        assertEquals(0.61f, stops[5].second.alpha, 0.001f)
+        assertEquals(0.88f, stops[6].second.alpha, 0.001f)
+        assertEquals(background, stops[7].second)
+        assertEquals(0.92f, COLLECTION_AMBIENCE_FADE_END_FRACTION, 0.001f)
     }
 
     @Test

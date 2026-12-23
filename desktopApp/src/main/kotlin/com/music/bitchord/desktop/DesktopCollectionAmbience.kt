@@ -50,18 +50,21 @@ internal fun collectionReleaseAmbienceColor(
 }
 
 /**
- * A longer, gentler fade that blends the artwork wash into the page surface near the
- * lower edge of the release header, without extending the wash into the track list.
+ * A longer, gentler fade starts higher in the header and resolves to the page surface
+ * before the lower boundary, leaving a clean strip above the first playlist rows.
  */
 internal fun collectionAmbienceFadeStops(background: Color): Array<Pair<Float, Color>> = arrayOf(
     0f to Color.Transparent,
-    0.42f to Color.Transparent,
-    0.58f to background.copy(alpha = 0.08f),
-    0.72f to background.copy(alpha = 0.22f),
-    0.86f to background.copy(alpha = 0.46f),
-    0.95f to background.copy(alpha = 0.78f),
+    0.30f to Color.Transparent,
+    0.46f to background.copy(alpha = 0.04f),
+    0.60f to background.copy(alpha = 0.13f),
+    0.74f to background.copy(alpha = 0.32f),
+    0.86f to background.copy(alpha = 0.61f),
+    0.94f to background.copy(alpha = 0.88f),
     1f to background,
 )
+
+internal const val COLLECTION_AMBIENCE_FADE_END_FRACTION = 0.92f
 
 /**
  * A seven-stop horizontal field softens the colour roll-off while keeping a little more
