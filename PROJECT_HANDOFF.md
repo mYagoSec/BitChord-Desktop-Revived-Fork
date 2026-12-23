@@ -4785,3 +4785,53 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Só depois de identificar módulo/código de exceção decidir se é falha nativa FFmpeg/JavaCPP/ONNX, memória, driver/GPU ou encerramento externo. Não aumentar heap/limites nem desabilitar aceleração por tentativa.
 - Em paralelo, investigar a cadeia de rejeição HTTP 403 e atualidade de streams assinados/re-resolução; preservar os logs recebidos e não pedir nova reprodução enquanto o usuário coleta evidência do crash.
 - Continuar as demais regressões de playlist/pasta registradas na Seção 125; não misturar correções de UI com mudanças de áudio/memória no mesmo commit. PR #11 permanece draft/open/unmerged; trabalhar apenas em test/integrated-windows-build.
+
+
+## 127. Continuação após a análise do crash e correções agrupadas de playlist/pastas (2026-12-23)
+
+### Estado da investigação do encerramento
+- O usuário esclareceu que não consegue enviar mais arquivos pela conversa e que não há `hs_err_pid*.log` no TEMP nem erro adicional no `desktop.log`. Não insistir em screenshot, novos uploads ou logs do Event Viewer.
+- A causa do encerramento total/da mensagem `Failed to launch JVM` continua **indeterminada**. O `desktop.log` recebido termina abruptamente, sem uma exceção fatal, OutOfMemoryError, crash report da JVM ou identificação de módulo. A ausência de dump não comprova nem exclui falha nativa, terminação externa ou pressão de memória.
+- Manter separadas as duas conclusões: as pausas de áudio têm evidência concreta de HTTP 403 nas requisições de range; a causa do processo inteiro fechar ainda não foi provada. Não atribuir uma à outra sem evidência.
+- Não alterar heap, direct memory, metaspace, JavaCPP, ONNX, aceleração nativa, codec, bitrate, sample rate ou buffers por tentativa.
+
+### Diagnóstico mais específico das recusas HTTP 403
+- O commit `5b7c9d2b8fb86a9f427a1507c4baa5976dcc09dd` preserva contexto tipado quando uma leitura HTTP de áudio falha: status HTTP, offset de range, origem (`prefetch` ou `on-demand`) e tentativa.
+- `DesktopRangeRequestFailure` substitui a IOException genérica na falha de status; `DesktopDecodeAheadDiagnosticsSnapshot`, `DesktopPlaybackDiagnostics` e `DesktopAudioEngine` propagam um resumo seguro para o log/watchdog.
+- O resumo não inclui URL, query string, URL assinada, cookies nem headers. Exemplo: `range-http-403-source-on-demand-offset-1048576-attempt-1`. Outras exceções expõem somente o nome simples da classe; não copiar mensagens arbitrárias de exceções para o snapshot.
+- `DesktopRangeStreamTest` cobre metadados e resumo para falha de prefetch e leitura on-demand. Não foi adicionado retry da mesma URL em 403: uma URL assinada recusada precisa de re-resolução/alternativa, não de repetição cega.
+- A inspeção de `StreamResolver`, `InnerTubeXResolver`, `DesktopAudioEngine` e do fluxo de recovery confirmou invalidação/abandono da fonte recusada e preparação de um decoder alternativo com PCM antes da troca. Manter essa política de handoff; não relaxar a troca nem aumentar buffers sem nova evidência.
+
+### Correção do carregamento e reorder inline de playlists
+- `DesktopApp.kt`: a preferência Manual agora é estabelecida durante a carga inicial, antes de a primeira página completa ser exposta como carregada. A página não mostra primeiro a ordem antiga para depois limpar a lista e iniciar um segundo loader visível de 2–3 s.
+- O cache em memória `playlistServerSortModes` deixou de ser apagado a cada navegação; continua sendo limpo quando muda a conta/perfil. Reabrir uma playlist na mesma sessão não força uma troca Manual e reload repetidos.
+- Removida a transição automática para `reorderMode = true`. `beginPlaylistReorder()` apenas obtém em segundo plano a fotografia estável da ordem e os `setVideoId`; não limpa controles, não troca o estado da página e não cria uma tela persistente de edição.
+- A alça de reorder aparece inline na extremidade direita da faixa quando a playlist própria está em Manual, a lista inteira terminou de carregar e não há filtro/ordem local incompatível. O gesto move itens pelo mesmo fluxo transacional já protegido contra mudanças remotas e salva no drop.
+- A alça de reorder interno tem sua própria área de gesto. A coluna do título mantém o arraste externo para adicionar a faixa a outra playlist; o clique da linha continua tocando/selecionando. Ações de remover, favoritar, baixar, menu, artista/álbum e seleção permanecem fora de um modo de edição persistente.
+- O índice de busca é construído a partir do snapshot estável de `collection.songs`, não da lista mutável do gesto. Durante o drag, o índice de texto/título não é reconstruído a cada movimento do ponteiro; o resultado de lista acompanha o snapshot de reorder até a gravação terminar.
+- Removidas do menu as opções de ordenação remota `Added: newest first` e `Added: oldest first`, para manter a preferência de servidor Manual como regra. Permanecem os filtros locais A–Z/Z–A.
+- Limite ainda aberto: o modelo remoto `Song` não fornece timestamp por faixa. O YouTube trata `NEWEST_FIRST` e `MANUAL` como preferências distintas do servidor; mudar para a ordenação cronológica e depois para Manual pode alterar/restaurar a ordem armazenada, e a API de reorder é uma mutação real da playlist. Não executar essa conversão automaticamente nem fingir que a ordem inicial newest-to-oldest está resolvida. É necessário projetar uma migração remota explícita e segura antes de mexer na ordem existente do usuário.
+
+### Contagens reais e superfícies de privacidade nas pastas
+- `InnertubeParser.BrowseHeader` agora expõe `trackCount` opcional obtido de `secondSubtitle.runs` do cabeçalho da playlist.
+- O parser aceita números exatos com separadores de milhar e rótulos em inglês/português (songs/tracks/videos/músicas/faixas/vídeos). Valores compactados/arredondados como `1.2K songs` não são interpretados como exatos; retorno ausente permanece `null`.
+- `YtMusicRepository.playlistTrackCount()` e `DesktopSearchClient.playlistTrackCount()` fazem uma única consulta ao cabeçalho de uma playlist remota `VL...`; não seguem continuations nem baixam todas as faixas.
+- A página de pasta dispara consultas em segundo plano com concorrência limitada a duas. O cache mantém resultados por identidade remota da playlist; resposta bem-sucedida sem contagem é cacheada como desconhecida, falhas de rede não são tratadas como zero. A consulta é cancelada quando o efeito da pasta/conta muda.
+- Ao aplicar a resposta, um total exato do cabeçalho tem preferência; se ele vier ausente, uma contagem exata já extraída do subtítulo é preservada. Não preencher estatísticas com valores aproximados.
+- `desktopVisiblePlaylistSubtitle()` remove tokens isolados de privacidade (incluindo `Particular`, `Private`, `Public`, `Unlisted` e variantes PT-BR) dos subtítulos renderizados da página de pasta e dos cards de navegação; o crédito da página de playlist também exclui `particular`.
+- `DesktopPlaylistStatisticsTest` agora cobre remoção de tokens de privacidade e preservação do restante do subtítulo. `PlaylistTrackCountParserTest` cobre números exatos, separadores, português, número arredondado e metadado ausente.
+- O marcador hierárquico ao lado dos membros da pasta foi redesenhado: saiu a linha vertical de altura completa com cotovelo repetido; entrou um pequeno marcador arredondado e discreto, mantendo o recuo dos itens e o layout da página de pasta aprovado.
+
+### Validação confirmada até aqui
+- O Windows Portable workflow [#395](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51362426386), head `5b7c9d2b8fb86a9f427a1507c4baa5976dcc09dd`, concluiu com sucesso: testes Windows, build portable, runtime nativo/modelos, ZIP, updater in-place e verificação de extração única passaram.
+- Artifact #395 existe (`BitChord-Custom-Portable-dev-test`, ID `17676441180`, SHA-256 publicado `d2de54a38f228207e7b5125e2b0987cb8ea94f80097f546ee1bf76f39320502a`), mas representa somente o commit de diagnóstico #395. **Não** é o build das correções de playlist/pasta que vieram depois e não deve ser entregue como se fosse.
+- Head atual antes deste handoff: `64461c73bee94c965762b2a49982d6bc0fd05d34`. Os commits posteriores a #395 alteram `DesktopApp.kt`, o parser e repository de contagens, UI de pasta, testes de privacy/count e o resumo de falha de range. Ainda sem CI exato para esse conjunto; a validação completa do head precisa ser disparada agora.
+- Não declarar as correções de playlist/pastas aprovadas nem entregar um ZIP antes de uma execução Windows Portable do head atual, com os testes de desktop e shared concluídos.
+
+### Próximas ações
+1. Disparar a validação Windows Portable do head atual (incluindo esta atualização do handoff). Verificar todos os passos e falhas dos testes; corrigir e repetir no head exato se necessário.
+2. Se o workflow passar, baixar e inspecionar o artifact exato: raiz `BitChord/` após uma única extração, launcher único `BitChord.exe`, marcador portable e `app/.jpackage.xml`, sem ZIP/MSI interno, caminhos inseguros ou entradas duplicadas, CRC válido e SHA-256 compatível com o artifact.
+3. Só depois entregar uma build ao usuário para uma rodada consolidada: abrir/reabrir playlist sem segundo reload visível; verificar que não entra em reorder mode; clicar para tocar/selecionar; usar a alça para mover e salvar; testar drag externo para outra playlist; confirmar controles visíveis; abrir pasta e conferir contagens/Largest Playlist; conferir remoção de Particular/Private/Public/Unlisted e o novo marcador lateral.
+4. A ordem inicial newest-to-oldest permanece pendente por conflito com preferência Manual e falta de timestamp remoto por faixa. Não alterar automaticamente a ordem persistida das playlists; planejar uma solução segura separada.
+5. O usuário não consegue enviar novos arquivos e já confirmou ausência de `hs_err_pid*.log` e de erro adicional no log. Não insistir em coleta. Causa do fechamento da JVM permanece não diagnosticada até que exista nova evidência disponível por outro meio.
+6. Manter PR #11 open/draft/unmerged, base `custom`, e todas as alterações exclusivamente na branch `test/integrated-windows-build`. Não editar `custom`, não retarget e não fazer merge sem autorização explícita.
