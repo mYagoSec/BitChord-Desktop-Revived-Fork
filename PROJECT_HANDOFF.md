@@ -4844,3 +4844,18 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - Correção aplicada na branch: o resultado da primeira consulta agora se chama `initialBrowse`; `initial` continua reservado à primeira página guardada para a fase de paginação. Confirmado no head atual que há uma única declaração `val initial = firstPage ...` no escopo.
 - Commit de correção: `45cb57a83af3c9c04d5be3c907debe00ad5ba00d` (`fix: avoid duplicate initial declaration in playlist load`). Essa mudança foi commitada com `[skip ci]`; portanto, o workflow #396 não valida o novo head e não deve ser tratado como resultado do código corrigido.
 - O próximo commit do handoff deve disparar nova execução Windows Portable para o head atualizado. Nenhum ZIP deve ser distribuído antes dessa nova execução concluir com sucesso.
+
+
+## 129. Windows Portable #397 aprovado e artifact conferido (2026-12-23)
+
+- Windows Portable workflow #397: [run 51368937016](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51368937016).
+- Commit de código validado: `4e01d1a6e658d6ef99353ef048831493c6f99b88`.
+- Resultado: `success`. Passaram os testes Windows (`:shared:jvmTest`, `:desktopRuntime:test`, `:desktopUi:jvmTest`, `:desktopApp:test`), build portable, verificação do runtime/modelos Automix, empacotamento ZIP, atualização in-place e verificação de extração única. Não houve etapa de falha de teste.
+- Artifact: `BitChord-Custom-Portable-dev-test`, ID `17679556515`, tamanho reportado `411116798` bytes, digest publicado `sha256:d6fafab98d61489b8cb2e331b025fda215651256525519ebf1e0e72f7c35e518`, expira em 2026-12-30.
+- O artifact foi baixado e o ZIP exato foi inspecionado no ambiente. SHA-256 calculado: `d6fafab98d61489b8cb2e331b025fda215651256525519ebf1e0e72f7c35e518`, igual ao digest do GitHub.
+- Inspeção do ZIP: 348 entradas; `testzip()` sem erro/CRC; raiz única `BitChord/`; launcher `BitChord/BitChord.exe` diretamente na raiz; `BitChord/.bitchord-portable`; `BitChord/app/BitChord.cfg`; `BitChord/app/.jpackage.xml` (Windows, app version `1.8.1397`, main launcher `BitChord`, main class `com.music.bitchord.desktop.MainKt`); runtime incorporado sob `BitChord/runtime/`.
+- Não há ZIP/7z/RAR internos, entradas duplicadas, caminhos absolutos, backslashes ou segmentos `.`/`..`. O pacote contém apenas a raiz `BitChord/` e seus arquivos.
+- O ZIP verificado está disponibilizado como `/mnt/data/BitChord-Custom-Portable-dev-test.zip` na sessão de trabalho. Esse é o pacote de código do commit validado no run #397.
+- A entrega ainda requer uma rodada consolidada de teste manual do usuário na aplicação real: playlist abre sem reload tardio; sem troca automática para modo de reorder; clique/seleção preservados; drag interno pela alça salva a ordem; drag externo do título continua movendo faixa para outra playlist; controles permanecem visíveis; contagens/Largest Playlist carregam sem bloquear a página; status de privacidade não aparece; marcador de pasta está discreto.
+- A compilação/CI não comprova por si só ausência de crash JVM em runtime. O crash anterior permanece sem causa confirmada, e os HTTP 403 de ranges permanecem uma hipótese separada para interrupções do áudio.
+- Commit posterior do handoff é documentação בלבד e não altera o código/bytes da build #397. Se necessário, comparar a versão binária do artifact com o commit de código acima, e não com o SHA do commit documental.
