@@ -31,7 +31,17 @@ internal data class DesktopDecodeAheadDiagnosticsSnapshot(
     val underrunMs: Long,
     val worker: Thread,
     val failureType: String?,
+    val failureSummary: String?,
 )
+
+internal fun desktopDecoderFailureSummary(failure: Throwable?): String? {
+    failure ?: return null
+    return when (failure) {
+        is DesktopRangeRequestFailure ->
+            "range-http-${failure.statusCode}-source-${failure.requestSource.logName}-offset-${failure.offset}-attempt-${failure.attempt}"
+        else -> failure.javaClass.simpleName
+    }
+}
 
 /**
  * Decodes a track a few seconds ahead of the speakers, on a thread of its own.
@@ -181,6 +191,7 @@ internal class DesktopDecodeAhead(
                 else (System.nanoTime() - underrunSinceNanos).coerceAtLeast(0L) / 1_000_000L,
             worker = worker,
             failureType = failure?.javaClass?.simpleName,
+            failureSummary = desktopDecoderFailureSummary(failure),
         )
     }
 
@@ -288,8 +299,8 @@ internal class DesktopDecodeAhead(
                 wake.signalAll()
             }
             report?.let { failed ->
-                val message = failed.message?.takeIf { it.isNotBlank() } ?: failed.javaClass.simpleName
-                runCatching { DesktopTrackLog.log("decode-ahead worker failed: $message") }
+                val summary = desktopDecoderFailureSummary(failed) ?: "unknown"
+                runCatching { DesktopTrackLog.log("decode-ahead worker failed: $summary") }
             }
         }
     }
