@@ -1070,6 +1070,8 @@ object InnertubeParser {
         val authorThumbnailUrl: String? = null,
         /** True when the facepile represents collaborators rather than one creator. */
         val collaborative: Boolean = false,
+        /** Exact playlist size reported by YouTube's secondSubtitle metadata, when available. */
+        val trackCount: Int? = null,
     )
 
     /**
@@ -1133,7 +1135,21 @@ object InnertubeParser {
             authorBrowseId = authorBrowseId,
             authorThumbnailUrl = authorThumbnailUrl,
             collaborative = collaborative,
+            trackCount = parsePlaylistTrackCount(header),
         )
+    }
+
+    /**
+     * The exact item count shown in YouTube Music's secondSubtitle. A compact
+     * count such as "1.2K songs" is intentionally not treated as exact.
+     */
+    private fun parsePlaylistTrackCount(header: JsonObject): Int? {
+        val runs = header.o("secondSubtitle").a("runs").orEmpty()
+        return runs.firstNotNullOfOrNull { run ->
+            val text = run.s("text").orEmpty()
+            val match = PLAYLIST_TRACK_COUNT.find(text) ?: return@firstNotNullOfOrNull null
+            match.groupValues[1].filter(Char::isDigit).toIntOrNull()
+        }
     }
 
     /**
@@ -1693,6 +1709,10 @@ object InnertubeParser {
      * "Daily Top Music Videos".
      */
     private val VIDEO_WORD = Regex("""\bvideos?\b""", RegexOption.IGNORE_CASE)
+    private val PLAYLIST_TRACK_COUNT = Regex(
+        """(\d[\d.,]*)\s+(?:songs?|tracks?|videos?|m[úu]sicas?|faixas?|v[ií]deos?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
 }
 
 // ---- Tiny JSON navigation helpers (null-safe, never throw) ------------------
