@@ -15,6 +15,7 @@ class DesktopPlaybackDiagnosticsTest {
                 activeRangeRequests = 1,
                 decodeUnderrunMs = 4_000,
                 decoderState = "RUNNING",
+                deviceNoProgressMs = 0,
                 decoderStack = listOf("DesktopRangeStream.fetchRange"),
             ),
         )
@@ -29,6 +30,22 @@ class DesktopPlaybackDiagnosticsTest {
                 activeRangeRequests = 1,
                 decodeUnderrunMs = 0,
                 decoderState = "RUNNING",
+                deviceNoProgressMs = 0,
+                decoderStack = emptyList(),
+            ),
+        )
+    }
+
+    @Test
+    fun `stall classification notices a frozen audio device clock`() {
+        assertEquals(
+            "audio-device-clock-not-advancing",
+            classifyPlaybackStall(
+                phase = "audio-loop",
+                activeRangeRequests = 0,
+                decodeUnderrunMs = 0,
+                decoderState = "RUNNING",
+                deviceNoProgressMs = 2_000,
                 decoderStack = emptyList(),
             ),
         )
@@ -43,6 +60,7 @@ class DesktopPlaybackDiagnosticsTest {
                 activeRangeRequests = 0,
                 decodeUnderrunMs = 1_200,
                 decoderState = "RUNNING",
+                deviceNoProgressMs = 0,
                 decoderStack = listOf("DesktopRangeStream.fetchRange"),
             ),
         )
@@ -53,6 +71,7 @@ class DesktopPlaybackDiagnosticsTest {
                 activeRangeRequests = 0,
                 decodeUnderrunMs = 1_200,
                 decoderState = "RUNNING",
+                deviceNoProgressMs = 0,
                 decoderStack = listOf("DesktopDecodeAhead.decodeLoop"),
             ),
         )
