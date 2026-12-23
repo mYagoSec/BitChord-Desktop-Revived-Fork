@@ -89,6 +89,10 @@ object DesktopSearchClient {
         YtMusicRepository.moodGenreArtwork(browseId, params)
 
     /** An album, playlist or artist song list, in the shape the desktop's collection page draws. */
+    /** One metadata-only lookup for a remote playlist's authoritative track count. */
+    suspend fun playlistTrackCount(browseId: String): Result<Int?> =
+        YtMusicRepository.playlistTrackCount(browseId)
+
     suspend fun browse(browseId: String, fallback: BrowseItem? = null): Result<DesktopCollection> =
         YtMusicRepository.browseSongs(browseId).map { page ->
             val header = page.header
