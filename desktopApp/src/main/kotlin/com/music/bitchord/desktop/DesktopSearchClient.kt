@@ -1,6 +1,7 @@
 package com.music.bitchord.desktop
 
 import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.PlaylistManualOrderResult
 import com.music.bitchord.data.innertube.Innertube
 import com.music.bitchord.data.model.ArtistPage
 import com.music.bitchord.data.model.BrowseItem
@@ -184,6 +185,13 @@ object DesktopSearchClient {
         playlistId: String,
         order: PlaylistVideoOrder,
     ): Result<Unit> = YtMusicRepository.setPlaylistVideoOrder(playlistId, order)
+
+    /** Explicitly converts the playlist's current contents to newest-first Manual order. */
+    suspend fun setManualPlaylistOrderFromNewestFirst(
+        playlistId: String,
+        browseId: String,
+    ): Result<PlaylistManualOrderResult> =
+        YtMusicRepository.setManualPlaylistOrderFromNewestFirst(playlistId, browseId)
 
     suspend fun searchTypeahead(input: String): Result<List<SearchResult>> =
         YtMusicRepository.searchTypeahead(input).map { it.rows }

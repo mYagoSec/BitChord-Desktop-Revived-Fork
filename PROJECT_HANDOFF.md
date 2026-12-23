@@ -4859,3 +4859,42 @@ PR #11 remains open/draft/unmerged on test/integrated-windows-build, base custom
 - A entrega ainda requer uma rodada consolidada de teste manual do usuário na aplicação real: playlist abre sem reload tardio; sem troca automática para modo de reorder; clique/seleção preservados; drag interno pela alça salva a ordem; drag externo do título continua movendo faixa para outra playlist; controles permanecem visíveis; contagens/Largest Playlist carregam sem bloquear a página; status de privacidade não aparece; marcador de pasta está discreto.
 - A compilação/CI não comprova por si só ausência de crash JVM em runtime. O crash anterior permanece sem causa confirmada, e os HTTP 403 de ranges permanecem uma hipótese separada para interrupções do áudio.
 - Commit posterior do handoff é documentação בלבד e não altera o código/bytes da build #397. Se necessário, comparar a versão binária do artifact com o commit de código acima, e não com o SHA do commit documental.
+
+## 130. Correção profunda do fluxo de playlists após teste manual (2026-12-23)
+
+O usuário testou a build #397 e reportou que as correções anteriores de playlist/pastas não haviam resolvido os problemas na aplicação real. O relato inclui playlist truncada em 100 faixas, ordem Manual invertida (mais antigas primeiro), alças de arraste ausentes, mudança de sort que reiniciava a lista, botão de indisponíveis desaparecendo/fora da fileira de ações, estatísticas de pastas vazias, rótulos de playlist automática/privacidade ainda visíveis, tamanho irregular do quadrado da pasta e travamentos de áudio ainda presentes. O teste manual é a evidência dominante; CI #397 não cobriu essas interações em runtime.
+
+### Causas verificadas no código anterior
+
+- A paginação automática da tela limitava o carregamento a 10 páginas (~1.000 faixas), e havia um segundo LaunchedEffect paginador dentro de DesktopCollectionPage concorrendo com o paginador da janela.
+- O botão de retry carregava uma única página, embora a playlist pudesse ter várias páginas restantes.
+- A abertura da playlist forçava Manual sempre que o modo em memória não era Manual, sem recuperar a escolha Newest/Oldest feita pelo usuário em sessões anteriores.
+- O menu realmente não oferecia mais as opções de data: Newest/Oldest só apareciam como possíveis rótulos, não como ações.
+- A mudança de sort limpava songs e mostrava outra carga completa, em vez de preservar a lista visível enquanto o novo sort era obtido.
+- As alças de reorder dependiam de uma segunda leitura completa de playlistEntries() depois de a playlist já ter sido carregada e paginada na tela.
+- O contador de indisponíveis era derivado da lista mostrada/filtrada, e o controle ficava numa linha abaixo dos botões principais.
+- O parser de contagem do cabeçalho lia apenas runs individuais em secondSubtitle; o parser de subtítulo das pastas reconhecia nomes em inglês, mas não “músicas”, “faixas” e “vídeos” em PT-BR. A consulta de total remoto também desistia se o cabeçalho não trouxesse um número.
+- Os cartões de estatística da página da pasta eram ocultados quando a pasta estava vazia ou quando ainda não havia contagem conhecida.
+
+### Alterações preparadas na branch
+
+- Unificado o carregamento de continuação na janela; removido o paginador automático duplicado dentro da página. O paginador não tem teto fixo de 10 páginas, verifica tokens repetidos e preserva o token ao falhar para permitir retry do restante. O retry explícito agora tenta carregar as páginas restantes até concluir, com proteção contra respostas obsoletas ao trocar de playlist/sort.
+- Newest first e Oldest first foram restaurados no menu e a escolha fica persistida por conta/perfil/playlist. Manual continua como padrão inicial quando não há preferência armazenada; as escolhas explícitas não são mais sobrescritas ao reabrir.
+- A mudança de sort mantém a lista antiga visível até a primeira página do novo sort chegar e depois completa a paginação no mesmo fluxo.
+- Foi acrescentada a ação explícita **Manual · start with newest added**. Como o modelo Song não possui timestamp de adição individual, a implementação consulta a sequência real NEWEST_FIRST do YouTube Music, valida que os mesmos setVideoId ainda existem, muda para Manual, aplica movimentos em lotes de 50, lê de volta para verificar a ordem final e tenta restaurar a sequência anterior em falha. Essa migração só acontece quando o usuário escolhe a ação; não se altera silenciosamente uma ordem Manual já salva.
+- A alça de reorder usa a lista completa já carregada e validada, sem nova leitura para habilitar o gesto. O efeito acompanha mudanças em collection.songs, para que a alça volte após um reorder salvo. Não foi reintroduzido um modo persistente de reorganização.
+- O contador de indisponíveis usa o snapshot da playlist completa e seu botão foi movido para a mesma fileira de ações de sort/busca/mais.
+- Contagem das pastas: cabeçalho junta runs fragmentados e procura count em campos alternativos. Se o cabeçalho não informa o total, a consulta agora percorre as continuações reais e conta as entradas da playlist, sem incluir sugestões e sem excluir indisponíveis. Fallbacks PT-BR foram adicionados.
+- Cartões de estatística permanecem visíveis mesmo quando a contagem ainda é desconhecida ou a pasta não tem itens. O status “Playlist automática”/equivalentes foi adicionado à lista de segmentos não exibíveis, junto aos rótulos de privacidade já filtrados.
+- O quadrado da pasta na página de detalhes passou a usar 42 dp, radius 7 dp e ícone 19 dp, igual ao tamanho dos quadrados das capas de playlist na própria lista da pasta.
+- Testes adicionados para count fragmentado em runs, count em campo alternativo, subtítulos PT-BR e remoção dos rótulos de playlist automática. Os testes existentes de busca alfabética A–Z/Z–A e de gesto de reorder permanecem como cobertura das funções puras.
+
+### Limites e validação ainda necessários
+
+- Essas alterações ainda precisam compilar e passar a execução Windows Portable do head exato. Não declarar a rodada aprovada nem preparar entrega ao usuário até a CI terminar com sucesso.
+- O workflow build-windows-portable.yml agora também dispara em push apenas para test/integrated-windows-build, além de continuar disponível por workflow_dispatch/workflow_call; assim, o head de código desta rodada recebe uma execução Windows Portable automática sem depender de disparo manual.
+- A migração Manual/newest-first é deliberadamente explícita para não destruir a ordem personalizada já salva de uma playlist antiga. A ordem Manual atual só é convertida quando o usuário escolhe a ação correspondente no menu.
+- O usuário reportou que os travamentos de reprodução continuam. O código atual já possui reação a HTTP 403/404/410 de ranges do YouTube, prepara uma fonte alternativa e recupera o decoder quando ele falha; o log previamente fornecido comprovava 403 em pedidos de range, mas não identificava por que a troca de fonte não eliminou os cortes. Nenhuma alteração cega de codec, qualidade ou buffer foi feita nesta rodada. Marcar áudio como **não resolvido** e não dizer que foi corrigido.
+- O usuário não consegue enviar novos logs/arquivos pelo ChatGPT. Não insistir em upload nem repetir pedido de hs_err_pid; usar somente evidência já disponível e instrumentação segura do app, sem alegar diagnóstico não comprovado.
+- Depois da CI, entregar uma única build de teste e pedir somente uma rodada consolidada de validação manual. Conferir: 100+ faixas/carregamento completo; ordem Newest/Oldest e a migração Manual/newest; drag pelo handle e persistência após soltar; A–Z/Z–A; Show/Hide unavailable estável na mesma fileira; pasta com PLAYLISTS/TRACKS COUNTED/LARGEST PLAYLIST e total real; ausência de rótulos de status; quadrados de mesmo tamanho.
+- PR #11 permanece open/draft/unmerged, base custom; toda alteração permanece exclusivamente em test/integrated-windows-build. Não editar custom, não retarget e não fazer merge sem aprovação explícita.

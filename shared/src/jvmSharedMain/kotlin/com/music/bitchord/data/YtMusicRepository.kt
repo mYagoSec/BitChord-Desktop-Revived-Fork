@@ -811,13 +811,33 @@ object YtMusicRepository {
     }
 
     /**
-     * The count already present in a playlist header. This reads one browse
-     * response and parses only its metadata; it never follows track continuations.
+     * An exact playlist total. Prefer the provider's header count; when a saved
+     * playlist omits it, count the actual playlist shelf across every continuation.
+     * Suggestions are excluded by parsePlaylistShelf and unavailable entries remain
+     * included because the count is about playlist membership, not playability.
      */
     suspend fun playlistTrackCount(browseId: String): Result<Int?> =
         call("playlist-count:$browseId") {
             if (!browseId.startsWith("VL")) return@call null
-            InnertubeParser.parseBrowseHeader(Innertube.browse(browseId))?.trackCount
+            val first = Innertube.browse(browseId)
+            InnertubeParser.parseBrowseHeader(first)?.trackCount?.let { return@call it }
+
+            val firstPage = InnertubeParser.parsePlaylistShelf(first)
+                ?: return@call null
+            var total = firstPage.songs.size
+            var token = firstPage.continuation
+            val seenTokens = HashSet<String>()
+            while (token != null) {
+                if (!seenTokens.add(token)) {
+                    error("Playlist track-count continuation repeated; refusing to report an incomplete total.")
+                }
+                val response = Innertube.browseContinuation(token)
+                val page = InnertubeParser.parsePlaylistShelf(response)
+                    ?: error("Playlist track-count continuation did not contain a playlist page.")
+                total += page.songs.size
+                token = page.continuation
+            }
+            total
         }
 
     private fun pageOf(response: JsonObject): SongPage {

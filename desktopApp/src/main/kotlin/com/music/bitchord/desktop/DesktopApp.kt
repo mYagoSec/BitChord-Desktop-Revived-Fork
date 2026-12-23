@@ -1049,6 +1049,7 @@ internal fun BitChordDesktopApp(
     var collectionLoadingMore by remember { mutableStateOf(false) }
     var collectionError by remember { mutableStateOf<String?>(null) }
     var collectionReloads by remember { mutableStateOf(0) }
+    var playlistSortRevision by remember { mutableStateOf(0) }
     var openedBrowse by remember { mutableStateOf<DesktopBrowseTarget?>(null) }
     // Shelves without a server-side See All route still open their loaded items in a browse page.
     var openedLocalShelf by remember { mutableStateOf<HomeShelf?>(null) }
@@ -1583,11 +1584,18 @@ internal fun BitChordDesktopApp(
         }
 
         var loaded = initialBrowse
+        val rememberedSortMode = playlistServerSortModes[loaded.browseId]
+            ?: DesktopPlaylistServerSortPreferences.get(activeAccountId, activeProfileId, loaded.browseId)
+        if (rememberedSortMode != null) {
+            playlistServerSortModes = playlistServerSortModes + (loaded.browseId to rememberedSortMode)
+        }
+        // Manual remains the first-use default, but a deliberate Newest/Oldest
+        // selection is preserved across navigation and app restarts.
         if (
             loaded.type == BrowseType.PLAYLIST &&
             loaded.owned == true &&
             loaded.playlistId.isNotBlank() &&
-            playlistServerSortModes[loaded.browseId] != PlaylistVideoOrder.MANUAL
+            rememberedSortMode == null
         ) {
             val manualResult = DesktopSearchClient.setPlaylistVideoOrder(
                 loaded.playlistId,
@@ -1596,6 +1604,12 @@ internal fun BitChordDesktopApp(
             if (manualResult.isSuccess) {
                 playlistServerSortModes = playlistServerSortModes +
                     (loaded.browseId to PlaylistVideoOrder.MANUAL)
+                DesktopPlaylistServerSortPreferences.save(
+                    activeAccountId,
+                    activeProfileId,
+                    loaded.browseId,
+                    PlaylistVideoOrder.MANUAL,
+                )
                 loaded = DesktopSearchClient.browse(
                     browseId = pending.browseId,
                     fallback = browseFallback,
@@ -1623,55 +1637,66 @@ internal fun BitChordDesktopApp(
             openedCollection = loaded
         }
 
-        // YouTube Music sends playlists in pages of roughly 100 tracks. Keep the first page
-        // responsive, then collect the remaining pages sequentially in the background. The
-        // same ten-page ceiling used by YtMusicRepository.allSongs keeps this bounded (~1,000).
+        // Playlists are loaded page-by-page until the provider has no continuation.
+        // A repeated token or network failure leaves the current token available for
+        // an explicit retry; no arbitrary 10-page/1,000-track ceiling truncates the list.
         val initial = firstPage ?: return@LaunchedEffect
         if (initial.type != BrowseType.PLAYLIST || initial.browseId.startsWith("spotify:playlist:")) {
             notePlaylistDownloadState(initial)
             return@LaunchedEffect
         }
+        val requestReload = collectionReloads
         var continuation = initial.continuation
         var pageCount = 1
         var allPagesLoaded = continuation == null
         val seenTokens = HashSet<String>()
         try {
-            while (continuation != null && pageCount < 10) {
+            while (continuation != null) {
                 val token = continuation
                 if (!seenTokens.add(token)) {
                     DesktopTrackLog.log("collection: repeated continuation token for ${pending.browseId}; stopping auto-load")
-                    val current = openedCollection
-                    if (current?.browseId == pending.browseId) {
-                        openedCollection = current.copy(continuation = null)
-                    }
+                    collectionError = "YouTube Music repeated a playlist page token. Use Retry loading tracks to try again."
                     break
                 }
-                delay(200L)
-                val current = openedCollection?.takeIf { it.browseId == pending.browseId } ?: break
-                val page = DesktopSearchClient.moreCollectionSongs(token, current.songs.firstOrNull()?.artist)
-                val nextPage = page.getOrElse { failure ->
-                    // Keep the current continuation token. The footer becomes a retry button after
-                    // this background attempt stops, so a temporary network error cannot strand
-                    // the rest of a large playlist.
-                    DesktopTrackLog.log("collection: auto-load stopped for ${pending.browseId}: ${failure.message}")
-                    null
+                val current = openedCollection?.takeIf {
+                    it.browseId == pending.browseId && collectionReloads == requestReload
                 } ?: break
-                val (songs, next) = nextPage
-                val latest = openedCollection?.takeIf { it.browseId == pending.browseId } ?: break
-                openedCollection = latest.copy(
-                    songs = (latest.songs + songs).distinctBy { it.setVideoId ?: it.videoId },
-                    continuation = next,
+                val pageResult = DesktopSearchClient.moreCollectionSongs(
+                    token,
+                    current.songs.firstOrNull()?.artist,
                 )
+                val pageFailure = pageResult.exceptionOrNull()
+                if (pageFailure != null) {
+                    DesktopTrackLog.log("collection: auto-load stopped for ${pending.browseId}: ${pageFailure.message}")
+                    collectionError = pageFailure.message ?: "Could not load the rest of this playlist."
+                    break
+                }
+                val (pageSongs, next) = pageResult.getOrThrow()
+                val latest = openedCollection?.takeIf {
+                    it.browseId == pending.browseId && collectionReloads == requestReload
+                } ?: break
+                val combined = (latest.songs + pageSongs).distinctBy { it.setVideoId ?: it.videoId }
+                openedCollection = latest.copy(
+                    songs = combined,
+                    continuation = next,
+                    loading = false,
+                )
+                pageCount++
+                if (next != null && next in seenTokens) {
+                    DesktopTrackLog.log("collection: continuation cycle for ${pending.browseId}; stopping auto-load")
+                    collectionError = "YouTube Music repeated a playlist page. The remaining tracks can be retried."
+                    break
+                }
                 continuation = next
                 if (next == null) allPagesLoaded = true
-                pageCount++
             }
         } finally {
-            collectionLoadingMore = false
-            if (allPagesLoaded) {
-                openedCollection
-                    ?.takeIf { it.browseId == pending.browseId }
-                    ?.let { notePlaylistDownloadState(it) }
+            if (openedCollection?.browseId == pending.browseId && collectionReloads == requestReload) {
+                collectionLoadingMore = false
+                if (allPagesLoaded) {
+                    openedCollection?.let { notePlaylistDownloadState(it) }
+                    DesktopTrackLog.log("collection: loaded ${pageCount} playlist pages for ${pending.browseId}")
+                }
             }
         }
     }
@@ -4713,59 +4738,189 @@ internal fun BitChordDesktopApp(
         }
     }
 
-    /** The next page of the open collection, appended in place. */
+    /** Fetches the rest of a collection, retaining the current page while retrying. */
     fun loadMoreCollectionSongs() {
         val collection = openedCollection ?: return
-        val token = collection.continuation ?: return
-        if (collectionLoadingMore) return
+        if (collection.continuation == null || collectionLoadingMore) return
+        val requestReload = collectionReloads
         collectionLoadingMore = true
         scope.launch {
-            DesktopSearchClient.moreCollectionSongs(token, collection.songs.firstOrNull()?.artist)
-                .onSuccess { (songs, next) ->
-                    val current = openedCollection
-                    if (current != null && current.browseId == collection.browseId) {
-                        val updated = current.copy(
-                            songs = (current.songs + songs).distinctBy { it.setVideoId ?: it.videoId },
-                            continuation = next,
-                        )
-                        openedCollection = updated
-                        if (next == null) notePlaylistDownloadState(updated)
+            try {
+                var token = collection.continuation
+                val seenTokens = HashSet<String>()
+                while (token != null) {
+                    if (!seenTokens.add(token)) {
+                        DesktopPlayerHost.showMessage("YouTube Music repeated a playlist page token.")
+                        break
                     }
+                    val current = openedCollection?.takeIf {
+                        it.browseId == collection.browseId && collectionReloads == requestReload
+                    } ?: break
+                    val page = DesktopSearchClient.moreCollectionSongs(
+                        token,
+                        current.songs.firstOrNull()?.artist,
+                    )
+                    val pageFailure = page.exceptionOrNull()
+                    if (pageFailure != null) {
+                        DesktopTrackLog.log("collection: could not load more for ${collection.browseId}: ${pageFailure.message}")
+                        DesktopPlayerHost.showMessage(pageFailure.message ?: "Could not load more tracks")
+                        break
+                    }
+                    val (pageSongs, next) = page.getOrThrow()
+                    val latest = openedCollection?.takeIf {
+                        it.browseId == collection.browseId && collectionReloads == requestReload
+                    } ?: break
+                    val combined = (latest.songs + pageSongs).distinctBy { it.setVideoId ?: it.videoId }
+                    openedCollection = latest.copy(songs = combined, continuation = next, loading = false)
+                    if (next != null && next in seenTokens) {
+                        DesktopPlayerHost.showMessage("YouTube Music repeated a playlist page token.")
+                        break
+                    }
+                    token = next
+                    if (token == null) openedCollection?.let(::notePlaylistDownloadState)
                 }
-                .onFailure {
-                    // Leave the token available. The collection footer offers an explicit retry
-                    // after this attempt finishes.
-                    DesktopTrackLog.log("collection: could not load the next page for ${collection.browseId}: ${it.message}")
+            } finally {
+                if (openedCollection?.browseId == collection.browseId && collectionReloads == requestReload) {
+                    collectionLoadingMore = false
                 }
-            collectionLoadingMore = false
+            }
         }
     }
 
-    /** Changes the playlist's server-side order, then reloads the collection from YouTube Music. */
+    /** Changes remote sort without clearing the visible playlist while the new pages load. */
     fun setOpenPlaylistVideoOrder(order: PlaylistVideoOrder) {
         val collection = openedCollection ?: return
         if (collection.type != BrowseType.PLAYLIST || collection.owned != true) return
+        val request = ++playlistSortRevision
+        collectionReloads++
+        val requestReload = collectionReloads
+        collectionLoadingMore = false
         scope.launch {
-            DesktopSearchClient.setPlaylistVideoOrder(collection.playlistId, order)
-                .onSuccess {
-                    val current = openedCollection
-                    if (current?.browseId == collection.browseId) {
-                        playlistServerSortModes = playlistServerSortModes + (collection.browseId to order)
-                        collectionLoadingMore = false
-                        openedCollection = current.copy(
-                            songs = emptyList(),
-                            continuation = null,
-                            loading = true,
-                        )
-                        collectionReloads++
-                    }
-                }
-                .onFailure { failure ->
-                    DesktopTrackLog.log(
-                        "playlist: could not change sort order for ${collection.browseId}: ${failure.message}",
+            fun isCurrentRequest(): Boolean =
+                playlistSortRevision == request &&
+                    collectionReloads == requestReload &&
+                    openedCollection?.browseId == collection.browseId
+
+            try {
+                val changed = DesktopSearchClient.setPlaylistVideoOrder(collection.playlistId, order)
+                val changeFailure = changed.exceptionOrNull()
+                if (changeFailure != null) {
+                    if (isCurrentRequest()) DesktopPlayerHost.showMessage(
+                        changeFailure.message ?: "Could not change playlist order",
                     )
-                    DesktopPlayerHost.showMessage(failure.message ?: "Could not change playlist order")
+                    return@launch
                 }
+                if (!isCurrentRequest()) return@launch
+
+                playlistServerSortModes = playlistServerSortModes + (collection.browseId to order)
+                DesktopPlaylistServerSortPreferences.save(
+                    activeAccountId,
+                    activeProfileId,
+                    collection.browseId,
+                    order,
+                )
+                val refreshed = DesktopSearchClient.browse(collection.browseId).getOrElse { failure ->
+                    DesktopTrackLog.log("playlist: sort changed but refresh failed for ${collection.browseId}: ${failure.message}")
+                    if (isCurrentRequest()) DesktopPlayerHost.showMessage(
+                        failure.message ?: "Sort changed, but the playlist could not be refreshed.",
+                    )
+                    return@launch
+                }
+                if (!isCurrentRequest()) return@launch
+
+                openedCollection = refreshed.copy(loading = false)
+                var token = refreshed.continuation
+                val seenTokens = HashSet<String>()
+                collectionLoadingMore = token != null
+                while (token != null) {
+                    if (!seenTokens.add(token)) {
+                        DesktopPlayerHost.showMessage("YouTube Music repeated a playlist page token.")
+                        break
+                    }
+                    val latest = openedCollection?.takeIf {
+                        it.browseId == collection.browseId && isCurrentRequest()
+                    } ?: break
+                    val page = DesktopSearchClient.moreCollectionSongs(token, latest.songs.firstOrNull()?.artist)
+                    val pageFailure = page.exceptionOrNull()
+                    if (pageFailure != null) {
+                        DesktopTrackLog.log("playlist: sorted page load failed for ${collection.browseId}: ${pageFailure.message}")
+                        DesktopPlayerHost.showMessage(pageFailure.message ?: "Could not load the full sorted playlist")
+                        break
+                    }
+                    val (pageSongs, next) = page.getOrThrow()
+                    val current = openedCollection?.takeIf {
+                        it.browseId == collection.browseId && isCurrentRequest()
+                    } ?: break
+                    val combined = (current.songs + pageSongs).distinctBy { it.setVideoId ?: it.videoId }
+                    openedCollection = current.copy(songs = combined, continuation = next, loading = false)
+                    if (next != null && next in seenTokens) {
+                        DesktopPlayerHost.showMessage("YouTube Music repeated a playlist page token.")
+                        break
+                    }
+                    token = next
+                }
+                if (token == null && isCurrentRequest()) {
+                    openedCollection?.let(::notePlaylistDownloadState)
+                }
+            } finally {
+                if (isCurrentRequest()) collectionLoadingMore = false
+            }
+        }
+    }
+
+    /** Explicitly seeds the Manual playlist order with the provider's newest-added sequence. */
+    fun setOpenPlaylistManualNewestFirst() {
+        val collection = openedCollection ?: return
+        if (collection.type != BrowseType.PLAYLIST || collection.owned != true) return
+        val request = ++playlistSortRevision
+        collectionReloads++
+        val requestReload = collectionReloads
+        collectionLoadingMore = false
+        DesktopPlayerHost.showMessage("Building Manual order from newest-added tracks…")
+        scope.launch {
+            fun isCurrentRequest(): Boolean =
+                playlistSortRevision == request &&
+                    collectionReloads == requestReload &&
+                    openedCollection?.browseId == collection.browseId
+
+            try {
+                val result = DesktopSearchClient.setManualPlaylistOrderFromNewestFirst(
+                    playlistId = collection.playlistId,
+                    browseId = collection.browseId,
+                )
+                val migration = result.getOrElse { failure ->
+                    if (isCurrentRequest()) DesktopPlayerHost.showMessage(
+                        failure.message ?: "Could not build the newest-first Manual order.",
+                    )
+                    return@launch
+                }
+                if (!isCurrentRequest()) return@launch
+
+                DesktopPlaylistHistory.recordReorder(
+                    playlistId = collection.playlistId,
+                    playlistTitle = collection.title,
+                    beforeOrder = migration.previousOrder,
+                    afterOrder = migration.songs.mapNotNull(Song::setVideoId),
+                ).onFailure { failure ->
+                    DesktopTrackLog.log("playlist history: could not record newest-first baseline: ${failure.message}")
+                }
+                playlistServerSortModes = playlistServerSortModes +
+                    (collection.browseId to PlaylistVideoOrder.MANUAL)
+                DesktopPlaylistServerSortPreferences.save(
+                    activeAccountId,
+                    activeProfileId,
+                    collection.browseId,
+                    PlaylistVideoOrder.MANUAL,
+                )
+                openedCollection = openedCollection?.copy(
+                    songs = migration.songs,
+                    continuation = null,
+                    loading = false,
+                )
+                collectionError = null
+            } finally {
+                if (isCurrentRequest()) collectionLoadingMore = false
+            }
         }
     }
 
@@ -7594,6 +7749,7 @@ internal fun BitChordDesktopApp(
                                 )
                             },
                             onSetPlaylistVideoOrder = ::setOpenPlaylistVideoOrder,
+                            onSetManualPlaylistOrderFromNewestFirst = ::setOpenPlaylistManualNewestFirst,
                             serverSortMode = playlistServerSortModes[openedCollection!!.browseId],
                             likedIds = likedIds,
                             onPlaySongs = { songs, index ->
@@ -12158,6 +12314,7 @@ private fun DesktopCollectionPage(
     onPlaylistOrderRestored: (List<Song>) -> Unit,
     onPlaylistReordered: (List<String>, List<Song>) -> Unit,
     onSetPlaylistVideoOrder: (PlaylistVideoOrder) -> Unit,
+    onSetManualPlaylistOrderFromNewestFirst: () -> Unit,
     serverSortMode: PlaylistVideoOrder?,
     likedIds: Set<String>,
     onPlaySongs: (List<Song>, Int) -> Unit,
@@ -12191,7 +12348,6 @@ private fun DesktopCollectionPage(
     onOpenAlbum: (String) -> Unit,
 ) {
     var reorderMode by remember(collection.browseId) { mutableStateOf(false) }
-    var reorderLoading by remember(collection.browseId) { mutableStateOf(false) }
     var reorderSaving by remember(collection.browseId) { mutableStateOf(false) }
     var reorderSongs by remember(collection.browseId) { mutableStateOf<List<Song>?>(null) }
     var originalReorderIds by remember(collection.browseId) { mutableStateOf<List<String>?>(null) }
@@ -12248,8 +12404,8 @@ private fun DesktopCollectionPage(
             emptySet()
         }
     }
-    val unavailableTrackCount = remember(shownSongs) {
-        shownSongs.count { !it.value.isAvailable }
+    val unavailableTrackCount = remember(collection.songs) {
+        collection.songs.count { !it.isAvailable }
     }
     val displayedSongs = remember(shownSongs, showUnavailableTracks) {
         if (showUnavailableTracks) shownSongs else shownSongs.filter { it.value.isAvailable }
@@ -12792,22 +12948,6 @@ private fun DesktopCollectionPage(
         }
     }
 
-    // Automatically follow every continuation when a collection opens. Remember the token
-    // before requesting it so a failed page does not create an automatic retry loop; the
-    // footer remains available as an explicit retry path.
-    var autoLoadAttemptedToken by remember(collection.browseId) { mutableStateOf<String?>(null) }
-    LaunchedEffect(collection.browseId, collection.continuation, collection.type, loadingMore) {
-        val token = collection.continuation
-        if (collection.type == BrowseType.PLAYLIST &&
-            token != null &&
-            !loadingMore &&
-            token != autoLoadAttemptedToken
-        ) {
-            autoLoadAttemptedToken = token
-            onLoadMore()
-        }
-    }
-
     fun movePlaylistSong(from: Int, to: Int) {
         val current = reorderSongs ?: return
         if (from !in current.indices || to !in current.indices || from == to) return
@@ -12828,28 +12968,21 @@ private fun DesktopCollectionPage(
     }
 
     fun beginPlaylistReorder() {
-        if (reorderLoading || reorderSaving || reorderMode) return
-        if (serverSortMode != PlaylistVideoOrder.MANUAL) {
-            reorderError = "Choose Manual playlist order before moving tracks."
-            return
-        }
-        reorderLoading = true
+        if (reorderSongs != null || reorderSaving || reorderMode) return
+        if (serverSortMode != PlaylistVideoOrder.MANUAL) return
         reorderError = null
-        scope.launch {
-            DesktopSearchClient.playlistEntries(collection.browseId)
-                .onSuccess { entries ->
-                    val ids = entries.mapNotNull(Song::setVideoId)
-                    if (entries.isEmpty() || ids.size != entries.size || ids.any(String::isBlank) || ids.distinct().size != ids.size) {
-                        reorderError = "This playlist does not expose stable entry IDs for every track."
-                    } else {
-                        reorderSongs = entries
-                        originalReorderIds = ids
-                    }
-                }
-                .onFailure { failure ->
-                    reorderError = failure.message ?: "Could not load the complete playlist order."
-                }
-            reorderLoading = false
+        // The complete page has already been loaded before this effect runs. Reuse
+        // that stable snapshot rather than making a second full playlist request just
+        // to make the drag handles appear.
+        val entries = collection.songs
+        val ids = entries.mapNotNull(Song::setVideoId)
+        if (entries.isEmpty() || ids.size != entries.size ||
+            ids.any(String::isBlank) || ids.distinct().size != ids.size
+        ) {
+            reorderError = "This playlist does not expose stable entry IDs for every track."
+        } else {
+            reorderSongs = entries
+            originalReorderIds = ids
         }
     }
 
@@ -12865,6 +12998,7 @@ private fun DesktopCollectionPage(
         collection.type,
         collection.owned,
         collection.playlistId,
+        collection.songs,
         serverSortMode,
         collection.loading,
         loadingMore,
@@ -12880,8 +13014,8 @@ private fun DesktopCollectionPage(
             !loadingMore &&
             collection.continuation == null
         ) {
-            // Fetch the stable complete entry order in the background. The list stays interactive;
-            // drag handles become available on each row when this snapshot is ready.
+            // Reuse the stable, fully loaded page snapshot. The list stays interactive;
+            // each row gets its handle without another network walk over the playlist.
             beginPlaylistReorder()
         } else if (serverSortMode != PlaylistVideoOrder.MANUAL && reorderSongs != null) {
             cancelPlaylistReorder()
@@ -12977,7 +13111,8 @@ private fun DesktopCollectionPage(
         .map(String::trim)
         .filter(String::isNotBlank)
     val credit = subtitleParts.firstOrNull {
-        it.lowercase() !in setOf(
+        desktopVisiblePlaylistSubtitle(it).isNotBlank() &&
+            it.lowercase() !in setOf(
             "album", "single", "ep", "playlist", "artist",
             "private", "unlisted", "public", "particular",
             "privado", "privada", "não listado", "não listada",
@@ -13810,14 +13945,23 @@ private fun DesktopCollectionPage(
                                 horizontalArrangement = Arrangement.spacedBy(if (compactCollectionHeader) 8.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                if (reorderLoading) {
-                                    Text(
-                                        "Preparing drag…",
-                                        color = DesktopSecondary,
-                                        style = MaterialTheme.typography.labelSmall,
-                                    )
+                                if (!reorderMode && collection.type == BrowseType.PLAYLIST && unavailableTrackCount > 0) {
+                                    TextButton(
+                                        onClick = { showUnavailableTracks = !showUnavailableTracks },
+                                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp),
+                                    ) {
+                                        Text(
+                                            if (showUnavailableTracks) {
+                                                "Hide unavailable ($unavailableTrackCount)"
+                                            } else {
+                                                "Show unavailable ($unavailableTrackCount)"
+                                            },
+                                            color = DesktopSecondary,
+                                            style = MaterialTheme.typography.labelMedium,
+                                        )
+                                    }
                                 }
-if (!reorderMode && collection.type == BrowseType.PLAYLIST && songs.isNotEmpty()) {
+                                if (!reorderMode && collection.type == BrowseType.PLAYLIST && songs.isNotEmpty()) {
                                     Box {
                                         TextButton(
                                             onClick = { sortMenuOpen = true },
@@ -13842,11 +13986,35 @@ if (!reorderMode && collection.type == BrowseType.PLAYLIST && songs.isNotEmpty()
                                         ) {
                                             if (collection.owned == true) {
                                                 DropdownMenuItem(
-                                                    text = { Text("Manual order · drag to rearrange") },
+                                                    text = { Text("Added: newest first") },
+                                                    onClick = {
+                                                        sortMode = "default"
+                                                        sortMenuOpen = false
+                                                        onSetPlaylistVideoOrder(PlaylistVideoOrder.NEWEST_FIRST)
+                                                    },
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("Added: oldest first") },
+                                                    onClick = {
+                                                        sortMode = "default"
+                                                        sortMenuOpen = false
+                                                        onSetPlaylistVideoOrder(PlaylistVideoOrder.NEWEST_LAST)
+                                                    },
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("Manual order · keep saved arrangement") },
                                                     onClick = {
                                                         sortMode = "default"
                                                         sortMenuOpen = false
                                                         onSetPlaylistVideoOrder(PlaylistVideoOrder.MANUAL)
+                                                    },
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("Manual · start with newest added") },
+                                                    onClick = {
+                                                        sortMode = "default"
+                                                        sortMenuOpen = false
+                                                        onSetManualPlaylistOrderFromNewestFirst()
                                                     },
                                                 )
                                             } else {
@@ -14084,31 +14252,6 @@ if (!reorderMode && collection.type == BrowseType.PLAYLIST && songs.isNotEmpty()
                         color = DesktopSecondary,
                         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                     )
-                }
-            }
-            if (
-                collection.type == BrowseType.PLAYLIST &&
-                unavailableTrackCount > 0 &&
-                !reorderMode
-            ) {
-                item(key = "playlist-unavailable-visibility") {
-                    Row(
-                        Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "$unavailableTrackCount unavailable video${if (unavailableTrackCount == 1) "" else "s"}",
-                            color = DesktopSecondary,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Spacer(Modifier.weight(1f))
-                        TextButton(
-                            onClick = { showUnavailableTracks = !showUnavailableTracks },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        ) {
-                            Text(if (showUnavailableTracks) "Hide unavailable" else "Show unavailable")
-                        }
-                    }
                 }
             }
             if (reorderMode) {

@@ -1,6 +1,9 @@
 name: Windows Portable Quick Build
 
 on:
+  push:
+    branches:
+      - test/integrated-windows-build
   workflow_call:
     inputs:
       version:

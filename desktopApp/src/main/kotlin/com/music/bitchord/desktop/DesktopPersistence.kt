@@ -443,3 +443,51 @@ internal fun DesktopPlaylist.availableDownloads(downloads: List<Song>): List<Son
     val localById = downloads.filter(DesktopDownloadManager::isSaved).associateBy(Song::videoId)
     return songs.mapNotNull { localById[it.videoId] }.distinctBy(Song::videoId)
 }
+
+
+/** Server-side playlist sort choices remembered per signed-in account/profile. */
+internal object DesktopPlaylistServerSortPreferences {
+    private const val KEY = "playlist_server_sort_modes_v1"
+    private val persistence = DesktopPersistence()
+    private val lock = Any()
+    private var cache: MutableMap<String, com.music.bitchord.data.model.PlaylistVideoOrder>? = null
+
+    private fun identity(accountId: String?, profileId: String?, browseId: String): String =
+        listOf(accountId.orEmpty(), profileId.orEmpty(), browseId).joinToString("\u0000")
+
+    private fun entries(): MutableMap<String, com.music.bitchord.data.model.PlaylistVideoOrder> {
+        cache?.let { return it }
+        val decoder = Base64.getUrlDecoder()
+        val parsed = persistence.string(KEY).lineSequence().mapNotNull { line ->
+            val separator = line.indexOf(':')
+            if (separator <= 0) return@mapNotNull null
+            val key = runCatching {
+                String(decoder.decode(line.substring(0, separator)), StandardCharsets.UTF_8)
+            }.getOrNull() ?: return@mapNotNull null
+            val order = runCatching {
+                com.music.bitchord.data.model.PlaylistVideoOrder.valueOf(line.substring(separator + 1))
+            }.getOrNull() ?: return@mapNotNull null
+            key to order
+        }.toMap().toMutableMap()
+        cache = parsed
+        return parsed
+    }
+
+    fun get(accountId: String?, profileId: String?, browseId: String): com.music.bitchord.data.model.PlaylistVideoOrder? =
+        synchronized(lock) { entries()[identity(accountId, profileId, browseId)] }
+
+    fun save(
+        accountId: String?,
+        profileId: String?,
+        browseId: String,
+        order: com.music.bitchord.data.model.PlaylistVideoOrder,
+    ) = synchronized(lock) {
+        val updated = entries().apply { put(identity(accountId, profileId, browseId), order) }
+        val encoder = Base64.getUrlEncoder().withoutPadding()
+        val encoded = updated.entries.sortedBy { it.key }
+            .joinToString("\n") { (key, value) ->
+                encoder.encodeToString(key.toByteArray(StandardCharsets.UTF_8)) + ":" + value.name
+            }
+        persistence.saveString(KEY, encoded)
+    }
+}

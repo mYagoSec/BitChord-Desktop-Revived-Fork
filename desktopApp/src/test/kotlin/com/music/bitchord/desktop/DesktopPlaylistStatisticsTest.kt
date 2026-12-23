@@ -117,10 +117,20 @@ class DesktopPlaylistStatisticsTest {
     }
 
     @Test
+    fun parsesExactTrackCountsFromPortugueseShelfSubtitles() {
+        assertEquals(42, parseDesktopPlaylistEntryTrackCount("Particular • 42 músicas"))
+        assertEquals(128, parseDesktopPlaylistEntryTrackCount("Pública • 128 faixas"))
+        assertEquals(9, parseDesktopPlaylistEntryTrackCount("9 vídeos"))
+    }
+
+    @Test
     fun hidesPrivacyStatusWordsFromPlaylistSubtitles() {
         assertEquals("42 songs", desktopVisiblePlaylistSubtitle("Particular • 42 songs"))
         assertEquals("Creator • 12 tracks", desktopVisiblePlaylistSubtitle("Private • Creator • 12 tracks"))
         assertEquals("42 songs", desktopVisiblePlaylistSubtitle("PUBLIC • 42 songs"))
         assertEquals("", desktopVisiblePlaylistSubtitle("Unlisted"))
+        assertEquals("Creator • 20 songs", desktopVisiblePlaylistSubtitle("Playlist automática • Creator • 20 songs"))
+        assertEquals("Creator • 20 songs", desktopVisiblePlaylistSubtitle("Automatic playlist • Creator • 20 songs"))
+        assertEquals("", desktopVisiblePlaylistSubtitle("Playlist automatica"))
     }
 }

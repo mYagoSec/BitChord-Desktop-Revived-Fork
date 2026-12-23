@@ -38,6 +38,44 @@ class PlaylistTrackCountParserTest {
     }
 
     @Test
+    fun joinsFragmentedRunsBeforeParsingExactCount() {
+        val fragmented = Json.parseToJsonElement(
+            """
+            {
+              "header": {
+                "musicResponsiveHeaderRenderer": {
+                  "title": {"runs": [{"text": "Playlist"}]},
+                  "secondSubtitle": {
+                    "runs": [{"text": "1"}, {"text": ",234"}, {"text": " songs"}]
+                  },
+                  "thumbnail": {}
+                }
+              }
+            }
+            """.trimIndent(),
+        )
+        assertEquals(1234, InnertubeParser.parseBrowseHeader(fragmented)?.trackCount)
+    }
+
+    @Test
+    fun acceptsExactCountFromSubtitleWhenSecondSubtitleIsAbsent() {
+        val alternate = Json.parseToJsonElement(
+            """
+            {
+              "header": {
+                "musicResponsiveHeaderRenderer": {
+                  "title": {"runs": [{"text": "Playlist"}]},
+                  "subtitle": {"runs": [{"text": "56"}, {"text": " faixas"}]},
+                  "thumbnail": {}
+                }
+              }
+            }
+            """.trimIndent(),
+        )
+        assertEquals(56, InnertubeParser.parseBrowseHeader(alternate)?.trackCount)
+    }
+
+    @Test
     fun leavesCountUnknownWhenSecondSubtitleHasNoTrackTotal() {
         assertNull(InnertubeParser.parseBrowseHeader(response("Private playlist"))?.trackCount)
         assertNull(InnertubeParser.parseBrowseHeader(response(null))?.trackCount)

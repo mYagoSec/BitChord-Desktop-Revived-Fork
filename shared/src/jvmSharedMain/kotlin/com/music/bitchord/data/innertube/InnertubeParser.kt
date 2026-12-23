@@ -1140,13 +1140,15 @@ object InnertubeParser {
     }
 
     /**
-     * The exact item count shown in YouTube Music's secondSubtitle. A compact
-     * count such as "1.2K songs" is intentionally not treated as exact.
+     * The exact track total in the playlist header. YouTube may split the number
+     * and its label across separate runs, or place the count in a different
+     * subtitle line depending on the header renderer. Compact values such as
+     * "1.2K songs" remain unknown rather than being treated as exact.
      */
     private fun parsePlaylistTrackCount(header: JsonObject): Int? {
-        val runs = header.o("secondSubtitle").a("runs").orEmpty()
-        return runs.firstNotNullOfOrNull { run ->
-            val text = run.s("text").orEmpty()
+        val candidates = listOf("secondSubtitle", "subtitle", "straplineTextOne", "straplineTextTwo")
+        return candidates.firstNotNullOfOrNull { field ->
+            val text = header.o(field).runs()
             val match = PLAYLIST_TRACK_COUNT.find(text) ?: return@firstNotNullOfOrNull null
             match.groupValues[1].filter(Char::isDigit).toIntOrNull()
         }

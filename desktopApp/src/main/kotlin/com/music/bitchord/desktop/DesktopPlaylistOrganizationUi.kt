@@ -286,7 +286,7 @@ internal data class DesktopPlaylistFolderStatistics(
 )
 
 internal fun parseDesktopPlaylistEntryTrackCount(subtitle: String): Int? {
-    val match = Regex("""(?i)(\d[\d,.]*)\s*(?:songs?|tracks?|videos?)""").find(subtitle)
+    val match = Regex("""(?iu)(\d[\d,.]*)\s*(?:songs?|tracks?|videos?|m[uú]sicas?|faixas?|v[ií]deos?|can[cç][õo]es?)""").find(subtitle)
         ?: return null
     return match.groupValues[1].filter(Char::isDigit).toIntOrNull()
 }
@@ -294,6 +294,8 @@ internal fun parseDesktopPlaylistEntryTrackCount(subtitle: String): Int? {
 private val PLAYLIST_PRIVACY_SUBTITLE_PARTS = setOf(
     "public", "private", "unlisted", "particular",
     "public playlist", "private playlist", "unlisted playlist",
+    "playlist automática", "playlist automatica", "playlist automática do youtube music",
+    "automatic playlist", "automatically generated playlist", "auto playlist",
     "público", "pública", "privado", "privada", "não listado", "não listada",
     "não listado publicamente", "não listada publicamente",
 )
@@ -337,10 +339,10 @@ internal fun DesktopPlaylistFolderPage(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.size(56.dp).clip(RoundedCornerShape(15.dp)).background(Color(folder.colorArgb.toInt())),
+                Modifier.size(42.dp).clip(RoundedCornerShape(7.dp)).background(Color(folder.colorArgb.toInt())),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(DesktopIcons.Settings.Folder, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+                Icon(DesktopIcons.Settings.Folder, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
             }
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
@@ -355,33 +357,31 @@ internal fun DesktopPlaylistFolderPage(
             TextButton(onClick = onDelete) { Text("Delete") }
         }
         HorizontalDivider(color = DesktopForeground.copy(alpha = 0.14f))
-        if (entries.isNotEmpty()) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                PlaylistFolderStatisticCard(
-                    label = "PLAYLISTS",
-                    value = statistics.playlistCount.toString(),
-                    detail = "inside this folder",
-                    modifier = Modifier.weight(1f),
-                )
-                PlaylistFolderStatisticCard(
-                    label = "TRACKS COUNTED",
-                    value = if (statistics.playlistsWithKnownCount > 0) {
-                        statistics.tracksWithKnownCount.toString()
-                    } else "—",
-                    detail = "${statistics.playlistsWithKnownCount} with a known count",
-                    modifier = Modifier.weight(1f),
-                )
-                PlaylistFolderStatisticCard(
-                    label = "LARGEST PLAYLIST",
-                    value = statistics.largestPlaylistTitle ?: "—",
-                    detail = statistics.largestPlaylistTrackCount?.let { "$it tracks" }
-                        ?: "Track count unavailable",
-                    modifier = Modifier.weight(1.2f),
-                )
-            }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            PlaylistFolderStatisticCard(
+                label = "PLAYLISTS",
+                value = statistics.playlistCount.toString(),
+                detail = "inside this folder",
+                modifier = Modifier.weight(1f),
+            )
+            PlaylistFolderStatisticCard(
+                label = "TRACKS COUNTED",
+                value = if (statistics.playlistsWithKnownCount > 0) {
+                    statistics.tracksWithKnownCount.toString()
+                } else "—",
+                detail = "${statistics.playlistsWithKnownCount} with a known count",
+                modifier = Modifier.weight(1f),
+            )
+            PlaylistFolderStatisticCard(
+                label = "LARGEST PLAYLIST",
+                value = statistics.largestPlaylistTitle ?: "—",
+                detail = statistics.largestPlaylistTrackCount?.let { "$it tracks" }
+                    ?: "Track count unavailable",
+                modifier = Modifier.weight(1.2f),
+            )
         }
         if (entries.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
