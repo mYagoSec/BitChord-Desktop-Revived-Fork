@@ -116,7 +116,12 @@ internal class DesktopDecodeAhead(
         while (queuedSamples < minSamples && lifecycle == DesktopDecodeState.RUNNING && remaining > 0L) {
             remaining = ready.awaitNanos(remaining)
         }
-        queuedSamples >= minSamples
+        // A queue left behind by a dead network decoder is not a healthy replacement.
+        // It may play for a moment, then stop at the same refused range. EOF is distinct:
+        // already-decoded tail PCM is still valid, but FAILED/CLOSED sources cannot hand off.
+        queuedSamples >= minSamples &&
+            lifecycle != DesktopDecodeState.FAILED &&
+            lifecycle != DesktopDecodeState.CLOSED
     }
 
     /** The next decoded block, waiting for the decoder only if it has fallen behind. */
