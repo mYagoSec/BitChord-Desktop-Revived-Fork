@@ -111,7 +111,7 @@ internal object DesktopArtworkCache {
         if (memoryHit != null) return memoryHit
 
         return cache.load(url) {
-            val diagnostics = DesktopStartupDiagnostics.isEnabled
+            val diagnostics = DesktopPlaybackDiagnostics.enabled
             val totalStarted = if (diagnostics) System.nanoTime() else 0L
             var diskReadNanos = 0L
             var decodeNanos = 0L

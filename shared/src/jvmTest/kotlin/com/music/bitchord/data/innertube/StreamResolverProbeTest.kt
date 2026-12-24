@@ -18,6 +18,19 @@ import kotlin.test.assertTrue
 
 class StreamResolverProbeTest {
 
+
+    @Test
+    fun `desktop NewPipe fallback keeps one retry while shared playback keeps its existing policy`() {
+        assertEquals(
+            StreamResolver.ExtractionRetryPolicy(maxAttempts = 2, retryDelayMs = 250L),
+            StreamResolver.extractionRetryPolicy(desktopPlayback = true),
+        )
+        assertEquals(
+            StreamResolver.ExtractionRetryPolicy(maxAttempts = 3, retryDelayMs = 1_000L),
+            StreamResolver.extractionRetryPolicy(desktopPlayback = false),
+        )
+    }
+
     @Test
     fun `VISIONOS fast path remains Android-only and desktop preflights every client`() {
         assertFalse(StreamResolver.shouldPreflightProbe(VisionOsClient.CLIENT_NAME))

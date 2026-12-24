@@ -469,7 +469,10 @@ object StreamResolver {
                 else timed("$videoId live HLS") { liveHlsStream(videoId) } ?: found
             } ?: run {
                 TrackLog.w(TAG, "InnerTubeX found no usable stream for $videoId; falling back to extraction")
-                val extracted = timed("$videoId newPipeStream") { newPipeStream(videoId, ::pickForQuality) }
+                val retryPolicy = extractionRetryPolicy(desktopPlayback)
+                val extracted = timed("$videoId newPipeStream attempts=${retryPolicy.maxAttempts}") {
+                    newPipeStream(videoId, ::pickForQuality, retryPolicy)
+                }
                 if (!desktopPlayback) {
                     extracted
                 } else {
@@ -492,10 +495,16 @@ object StreamResolver {
                                 VisionOsClient.clearCache(videoId)
                             }
                         }
-                        innerTubeXStream(videoId, desktopPlayback = true)
-                            ?: throw IOException(
-                                "YouTube did not provide a verified desktop audio stream ($verdict)",
+                        val recovered = withTimeoutOrNull(DESKTOP_FINAL_CLIENT_RETRY_TIMEOUT_MS) {
+                            innerTubeXStream(
+                                videoId,
+                                desktopPlayback = true,
+                                maxAttempts = 1,
                             )
+                        }
+                        recovered ?: throw IOException(
+                            "YouTube did not provide a verified desktop audio stream ($verdict)",
+                        )
                     }
                 }
             }
@@ -563,9 +572,10 @@ object StreamResolver {
         maxKbps: Int = maxKbps(),
         requireM4a: Boolean = false,
         desktopPlayback: Boolean = false,
+        maxAttempts: Int = INNERTUBEX_ATTEMPTS,
     ): Stream? {
         val skip = mutableSetOf<String>()
-        repeat(INNERTUBEX_ATTEMPTS) {
+        repeat(maxAttempts.coerceIn(1, INNERTUBEX_ATTEMPTS)) {
             val found = try {
                 InnerTubeXResolver.extract(videoId, maxKbps, skip, requireM4a)
             } catch (e: CancellationException) {
@@ -1174,56 +1184,44 @@ object StreamResolver {
      * pays that transform four or five times instead: measured on-device at
      * 49.8s against 2.3s for the same track over the same connection.
      */
+    internal data class ExtractionRetryPolicy(
+        val maxAttempts: Int,
+        val retryDelayMs: Long,
+    )
+
+    /** Desktop retries one transient NewPipe failure; Android/download paths keep three attempts. */
+    internal fun extractionRetryPolicy(desktopPlayback: Boolean): ExtractionRetryPolicy =
+        if (desktopPlayback) {
+            ExtractionRetryPolicy(DESKTOP_EXTRACTION_ATTEMPTS, DESKTOP_EXTRACTION_RETRY_MS)
+        } else {
+            ExtractionRetryPolicy(EXTRACTION_ATTEMPTS, EXTRACTION_RETRY_MS)
+        }
+
     private suspend fun newPipeStream(
         videoId: String,
         select: (List<Pair<Int, AudioStream>>) -> AudioStream?,
+        retryPolicy: ExtractionRetryPolicy = extractionRetryPolicy(desktopPlayback = false),
     ): Stream {
+        require(retryPolicy.maxAttempts in 1..EXTRACTION_ATTEMPTS)
         var failure: Exception? = null
-        repeat(EXTRACTION_ATTEMPTS) { attempt ->
-            if (attempt > 0) delay(EXTRACTION_RETRY_MS * attempt)
+        repeat(retryPolicy.maxAttempts) { attempt ->
+            if (attempt > 0) delay(retryPolicy.retryDelayMs * attempt)
             try {
                 return extractStream(videoId, select)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: LinkageError) {
-                // Not a failed extraction — a method or class the extractor was
-                // compiled against that this OS version does not have, which is
-                // the same answer every time and so is not worth the remaining
-                // attempts. It reaches here as an Error rather than an Exception,
-                // and an Error let past this point does not fail the track: it
-                // unwinds through ExoPlayer's loader thread, where nothing is
-                // catching it, and takes the process with it. That is what a
-                // NoSuchMethodError out of NewPipe's URL codec did on every
-                // Android below 13 — see the note in the vendored
-                // `org.schabi.newpipe.extractor.utils.Utils`. Reported as an
-                // Exception so the layers above treat it as the load failure it
-                // is, with the type name kept because the message alone ("No
-                // static method ...") reads like nothing.
+                // A missing runtime method is deterministic; repeating the same extractor cannot fix it.
                 throw IOException("Extractor cannot run on this device: $e", e)
             } catch (e: Exception) {
-                // A verdict about the content, not about this minute. There was
-                // no classification here at all, so the most expensive retry in
-                // the app was spent on the one class of failure that cannot
-                // benefit from it: an age-restricted track threw
-                // AgeRestrictedContentException, which extends
-                // ContentNotAvailableException extends ParsingException extends
-                // Exception, landed in this clause, and was granted all three
-                // attempts with 1s and 2s backoffs — each one re-fetching the
-                // watch page and holding [extractionGate] against every other
-                // resolve in the process while it did. Three identical refusals
-                // per walk, and the walk itself repeated. Named and rethrown on
-                // the first one instead.
                 permanentReason(e)?.let { reason ->
                     TrackLog.w(TAG, "extraction will not succeed for $videoId: $reason")
                     throw e
                 }
-                // Worth another go rather than worth giving up on: the common
-                // failure here is a shaped or cut-off watch page, which is a
-                // fact about this minute rather than about the track, and this
-                // is the last thing standing between the listener and silence.
                 TrackLog.w(
                     TAG,
-                    "extraction attempt ${attempt + 1} of $EXTRACTION_ATTEMPTS failed for $videoId: ${e.message}",
+                    "extraction attempt ${attempt + 1} of ${retryPolicy.maxAttempts} failed for $videoId: " +
+                        "${e.javaClass.simpleName}: ${e.message}",
                 )
                 failure = e
             }
@@ -1232,6 +1230,7 @@ object StreamResolver {
     }
 
     /**
+     * Whether [url] is a window onto a live broadcast.    /**
      * Whether [url] is a window onto a live broadcast. googlevideo marks those
      * with `live=1` and `source=yt_live_broadcast`; a finished video has neither.
      */
@@ -1308,7 +1307,12 @@ object StreamResolver {
     /** How many times the watch page is worth asking for before giving up. */
     private const val EXTRACTION_ATTEMPTS = 3
 
-    /** Multiplied by the attempt number, so the wait grows if the first retry doesn't take. */
+    /** Desktop still retries one transient extractor failure without a third full watch-page scrape. */
+    private const val DESKTOP_EXTRACTION_ATTEMPTS = 2
+    private const val DESKTOP_EXTRACTION_RETRY_MS = 250L
+    private const val DESKTOP_FINAL_CLIENT_RETRY_TIMEOUT_MS = 4_000L
+
+    /** Multiplied by the attempt number, so the wait grows if the shared retry doesn't take. */
     private const val EXTRACTION_RETRY_MS = 1000L
 
     /**

@@ -3,6 +3,7 @@ package com.music.bitchord.desktop
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.Song
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -138,7 +139,13 @@ internal object DesktopSourceRegistry {
         song: Song,
         quality: String?,
     ): DesktopStream? {
+        val originalStartedAtNanos = System.nanoTime()
         val original = youtube.resolve(song, quality)
+        val originalElapsedMs = (System.nanoTime() - originalStartedAtNanos) / 1_000_000L
+        DesktopTrackLog.log(
+            "source-stage=original-youtube elapsedMs=$originalElapsedMs " +
+                "outcome=${if (original.isSuccess) "success" else original.exceptionOrNull()?.javaClass?.simpleName ?: "failed"}",
+        )
         val originalStream = original.getOrNull()
         if (originalStream != null && playableHere(youtube, originalStream)) {
             return originalStream
@@ -154,9 +161,14 @@ internal object DesktopSourceRegistry {
             return null
         }
 
+        val alternativeStartedAtNanos = System.nanoTime()
         val alternative = withTimeoutOrNull(YOUTUBE_MATCH_TIMEOUT_MS) {
             openBest(youtube, song, quality, excludeVideoId = song.videoId)
         }
+        DesktopTrackLog.log(
+            "source-stage=matching-alternative elapsedMs=${(System.nanoTime() - alternativeStartedAtNanos) / 1_000_000L} " +
+                "outcome=${if (alternative == null) "not-found-or-timeout" else "success"}",
+        )
         if (alternative != null) {
             DesktopTrackLog.log(
                 "YouTube Music found another matching recording for '${song.title}' at " +
@@ -382,6 +394,7 @@ internal object DesktopSourceRegistry {
         }
         val fallback = scope.async { resolveYouTubeWithFallback(youtube, song, quality) }
 
+        val raceStartedAtNanos = System.nanoTime()
         var keepLookup = false
         try {
             val quick: DesktopStream? = select {
@@ -395,8 +408,14 @@ internal object DesktopSourceRegistry {
                     "substituted: '${song.title}' served by ${sourceNameFor(quick)} over YouTube" +
                         " at ${quick.format.summary.ifBlank { "an unstated format" }}",
                 )
+                val pendingBetter = betterThan(quick, higher, song, quality)
+                DesktopTrackLog.log(
+                    "source-stage=initial-selection winner=${sourceNameFor(quick)} " +
+                        "elapsedMs=${(System.nanoTime() - raceStartedAtNanos) / 1_000_000L} " +
+                        "pendingBetter=${pendingBetter != null}",
+                )
                 // Winning the race is not the same as being the best copy.
-                return@runCatching DesktopLiveResolution(quick, betterThan(quick, higher, song, quality))
+                return@runCatching DesktopLiveResolution(quick, pendingBetter)
             }
 
             val youtubeStream = fallback.await()
@@ -411,6 +430,11 @@ internal object DesktopSourceRegistry {
             if (pending != null) {
                 DesktopTrackLog.log("'${song.title}' started on YouTube while the other sources keep looking")
             }
+            DesktopTrackLog.log(
+                "source-stage=initial-selection winner=${sourceNameFor(youtubeStream)} " +
+                    "elapsedMs=${(System.nanoTime() - raceStartedAtNanos) / 1_000_000L} " +
+                    "pendingBetter=${pending != null}",
+            )
             DesktopLiveResolution(youtubeStream, pending)
         } finally {
             fallback.cancel()
@@ -438,7 +462,15 @@ internal object DesktopSourceRegistry {
         )
         // The registry's own scope, like both legs of the race above: this outlives the call that
         // started it by design.
-        return scope.async { withTimeoutOrNull(UPGRADE_TIMEOUT_MS) { firstSubstitute(better, song, quality) } }
+        return scope.async {
+            val startedAtNanos = System.nanoTime()
+            val result = withTimeoutOrNull(UPGRADE_TIMEOUT_MS) { firstSubstitute(better, song, quality) }
+            DesktopTrackLog.log(
+                "source-stage=quality-upgrade elapsedMs=${(System.nanoTime() - startedAtNanos) / 1_000_000L} " +
+                    "outcome=${if (result == null) "no-better-copy-or-timeout" else "success"}",
+            )
+            result
+        }
     }
 
     /** The first usable stream from any of [sources], each asked in parallel. */
@@ -517,8 +549,15 @@ internal object DesktopSourceRegistry {
         quality: String?,
         excludeVideoId: String? = null,
     ): DesktopStream? {
+        val matchStartedAtNanos = System.nanoTime()
         val matches = source.matches(song).filterNot { match ->
             excludeVideoId != null && match.videoId == excludeVideoId
+        }
+        val matchElapsedMs = (System.nanoTime() - matchStartedAtNanos) / 1_000_000L
+        if (matchElapsedMs >= 250L || matches.isEmpty()) {
+            DesktopTrackLog.log(
+                "source-stage=match source=${source.config.id} matches=${matches.size} elapsedMs=$matchElapsedMs",
+            )
         }
         if (matches.isEmpty()) {
             // A leg cancelled by a sibling winning the race has not missed anything.
@@ -530,8 +569,28 @@ internal object DesktopSourceRegistry {
         val wantsLossless = ceiling(quality) == DesktopAudioQuality.LOSSLESS
         var settleFor: DesktopStream? = null
         for (match in preferred(matches, song, wantsLossless).take(STREAM_ATTEMPTS)) {
-            val stream = source.resolve(match, quality).getOrNull() ?: continue
-            if (!playableHere(source, stream)) continue
+            val resolveStartedAtNanos = System.nanoTime()
+            val result = try {
+                source.resolve(match, quality)
+            } catch (cancelled: CancellationException) {
+                val elapsedMs = (System.nanoTime() - resolveStartedAtNanos) / 1_000_000L
+                DesktopTrackLog.log(
+                    "source-stage=stream source=${source.config.id} elapsedMs=$elapsedMs outcome=cancelled",
+                )
+                throw cancelled
+            }
+            val elapsedMs = (System.nanoTime() - resolveStartedAtNanos) / 1_000_000L
+            val stream = result.getOrNull()
+            if (elapsedMs >= 250L || stream == null) {
+                val outcome = if (stream != null) "success" else {
+                    result.exceptionOrNull()?.javaClass?.simpleName ?: "empty"
+                }
+                DesktopTrackLog.log(
+                    "source-stage=stream source=${source.config.id} match=${match.videoId} " +
+                        "elapsedMs=$elapsedMs outcome=$outcome",
+                )
+            }
+            if (stream == null || !playableHere(source, stream)) continue
             val served = stream.format
             if (!wantsLossless || served.isLossless || served.isDolbyAtmos) {
                 DesktopTrackLog.log(
