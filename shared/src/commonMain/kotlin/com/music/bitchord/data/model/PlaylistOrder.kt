@@ -6,8 +6,15 @@ package com.music.bitchord.data.model
  */
 enum class PlaylistVideoOrder(val innertubeValue: Int) {
     MANUAL(0),
+    MANUAL_NEWEST_FIRST(0),
+    MANUAL_OLDEST_FIRST(0),
     NEWEST_FIRST(1),
-    NEWEST_LAST(2),
+    NEWEST_LAST(2);
+
+    val isManual: Boolean
+        get() = this == MANUAL ||
+            this == MANUAL_NEWEST_FIRST ||
+            this == MANUAL_OLDEST_FIRST
 }
 
 /**

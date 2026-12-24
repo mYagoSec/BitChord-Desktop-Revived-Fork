@@ -1177,22 +1177,35 @@ object YtMusicRepository {
         call("playlist:sort") { Innertube.setPlaylistVideoOrder(playlistId, order) }
 
     /**
-     * Explicitly seeds Manual with the provider's newest-added sequence.
-     *
-     * YouTube does not expose an add timestamp on each Song. The reliable source
-     * of that ordering is its NEWEST_FIRST server sort. We snapshot the current
-     * entries, read the provider's newest-first sequence, switch to Manual, then
-     * move those exact stable entry IDs into that sequence. Every phase verifies
-     * the same playlist membership; on failure we make a best-effort restoration
-     * rather than silently leaving a partial reorder behind.
+     * Seeds a Manual arrangement from the provider's added-date order. YouTube does not expose
+     * an add timestamp per row, so NEWEST_FIRST and NEWEST_LAST are the authoritative sequences.
+     * Every phase verifies identical stable entry IDs; failures attempt a verified rollback.
      */
     suspend fun setManualPlaylistOrderFromNewestFirst(
         playlistId: String,
         browseId: String,
-    ): Result<PlaylistManualOrderResult> = call("playlist:manual-newest-first") {
+    ): Result<PlaylistManualOrderResult> =
+        setManualPlaylistOrderFromSeed(playlistId, browseId, PlaylistVideoOrder.NEWEST_FIRST, "newest-first")
+
+    suspend fun setManualPlaylistOrderFromOldestFirst(
+        playlistId: String,
+        browseId: String,
+    ): Result<PlaylistManualOrderResult> =
+        setManualPlaylistOrderFromSeed(playlistId, browseId, PlaylistVideoOrder.NEWEST_LAST, "oldest-first")
+
+    private suspend fun setManualPlaylistOrderFromSeed(
+        playlistId: String,
+        browseId: String,
+        seedOrder: PlaylistVideoOrder,
+        directionLabel: String,
+    ): Result<PlaylistManualOrderResult> = call("playlist:manual-$directionLabel") {
         require(playlistId.isNotBlank() && browseId.isNotBlank()) {
             "A playlist ID is required to initialize Manual order."
         }
+        require(seedOrder == PlaylistVideoOrder.NEWEST_FIRST || seedOrder == PlaylistVideoOrder.NEWEST_LAST) {
+            "Manual order must be seeded from newest-first or oldest-first."
+        }
+        val migrationKey = "manual-$directionLabel"
         val migrationStartedAtNanos = System.nanoTime()
 
         fun entryIds(entries: List<Song>): List<String> {
@@ -1218,7 +1231,7 @@ object YtMusicRepository {
             val entries = playlistEntries(browseId).getOrThrow()
             Log.d(
                 TAG,
-                "manual-newest-first stage=$stage tracks=${entries.size} elapsedMs=${(System.nanoTime() - stageStartedAtNanos) / 1_000_000L}",
+                "$migrationKey stage=$stage tracks=${entries.size} elapsedMs=${(System.nanoTime() - stageStartedAtNanos) / 1_000_000L}",
             )
             return entries
         }
@@ -1228,7 +1241,7 @@ object YtMusicRepository {
             Innertube.setPlaylistVideoOrder(playlistId, order)
             Log.d(
                 TAG,
-                "manual-newest-first server-sort=$stage order=$order elapsedMs=${(System.nanoTime() - stageStartedAtNanos) / 1_000_000L}",
+                "$migrationKey server-sort=$stage order=$order elapsedMs=${(System.nanoTime() - stageStartedAtNanos) / 1_000_000L}",
             )
         }
 
@@ -1239,10 +1252,10 @@ object YtMusicRepository {
             // Treat the provider call as possibly applied even if its response is lost.
             // The rollback is safe because it re-reads and verifies the exact entry set.
             providerSortChanged = true
-            applyServerOrder(PlaylistVideoOrder.NEWEST_FIRST, "newest-first")
-            val newestIds = entryIds(readEntries("newest-first"))
-            require(sameEntries(originalIds, newestIds)) {
-                "The playlist changed while its newest-first order was being read. No tracks were moved."
+            applyServerOrder(seedOrder, directionLabel)
+            val seededIds = entryIds(readEntries(directionLabel))
+            require(sameEntries(originalIds, seededIds)) {
+                "The playlist changed while its $directionLabel order was being read. No tracks were moved."
             }
 
             applyServerOrder(PlaylistVideoOrder.MANUAL, "manual")
@@ -1251,28 +1264,28 @@ object YtMusicRepository {
                 "The playlist changed while Manual order was being enabled. No tracks were moved."
             }
 
-            val movePlan = playlistMoves(manualIds, newestIds)
+            val movePlan = playlistMoves(manualIds, seededIds)
             val batches = movePlan.chunked(MOVE_BATCH)
             Log.d(
                 TAG,
-                "manual-newest-first plan: tracks=${newestIds.size} moveEntries=${movePlan.size} batches=${batches.size}",
+                "$migrationKey plan: tracks=${seededIds.size} moveEntries=${movePlan.size} batches=${batches.size}",
             )
             batches.forEachIndexed { index, batch ->
                 val batchStartedAtNanos = System.nanoTime()
                 Innertube.movePlaylistItems(playlistId, batch)
                 Log.d(
                     TAG,
-                    "manual-newest-first batch=${index + 1}/${batches.size} entries=${batch.size} elapsedMs=${(System.nanoTime() - batchStartedAtNanos) / 1_000_000L}",
+                    "$migrationKey batch=${index + 1}/${batches.size} entries=${batch.size} elapsedMs=${(System.nanoTime() - batchStartedAtNanos) / 1_000_000L}",
                 )
             }
 
             val verified = readEntries("verify")
-            check(entryIds(verified) == newestIds) {
-                "YouTube did not confirm the complete newest-first Manual order."
+            check(entryIds(verified) == seededIds) {
+                "YouTube did not confirm the complete $directionLabel Manual order."
             }
             Log.d(
                 TAG,
-                "manual-newest-first verified: tracks=${verified.size} elapsedMs=${(System.nanoTime() - migrationStartedAtNanos) / 1_000_000L}",
+                "$migrationKey verified: tracks=${verified.size} elapsedMs=${(System.nanoTime() - migrationStartedAtNanos) / 1_000_000L}",
             )
             PlaylistManualOrderResult(previousOrder = originalIds, songs = verified)
         } catch (failure: CancellationException) {
@@ -1280,7 +1293,7 @@ object YtMusicRepository {
         } catch (failure: Exception) {
             Log.w(
                 TAG,
-                "manual-newest-first failed after ${(System.nanoTime() - migrationStartedAtNanos) / 1_000_000L}ms: ${failure.javaClass.simpleName}",
+                "$migrationKey failed after ${(System.nanoTime() - migrationStartedAtNanos) / 1_000_000L}ms: ${failure.javaClass.simpleName}",
             )
             if (providerSortChanged) {
                 runCatching {
@@ -1295,17 +1308,17 @@ object YtMusicRepository {
                         Innertube.movePlaylistItems(playlistId, batch)
                         Log.w(
                             TAG,
-                            "manual-newest-first rollback batch=${index + 1}/${rollbackBatches.size} entries=${batch.size} elapsedMs=${(System.nanoTime() - batchStartedAtNanos) / 1_000_000L}",
+                            "$migrationKey rollback batch=${index + 1}/${rollbackBatches.size} entries=${batch.size} elapsedMs=${(System.nanoTime() - batchStartedAtNanos) / 1_000_000L}",
                         )
                     }
                     check(entryIds(readEntries("rollback-verify")) == originalIds) {
                         "The previous playlist order could not be verified after rollback."
                     }
-                    Log.w(TAG, "manual-newest-first rollback verified")
+                    Log.w(TAG, "$migrationKey rollback verified")
                 }.onFailure { rollbackFailure ->
                     Log.w(
                         TAG,
-                        "manual-newest-first rollback failed: ${rollbackFailure.javaClass.simpleName}",
+                        "$migrationKey rollback failed: ${rollbackFailure.javaClass.simpleName}",
                     )
                     failure.addSuppressed(rollbackFailure)
                 }

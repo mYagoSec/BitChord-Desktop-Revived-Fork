@@ -19,6 +19,13 @@ class PlaylistOrderTest {
     @Test
     fun playlistVideoOrderUsesTheDocumentedInnerTubeValues() {
         assertEquals(0, PlaylistVideoOrder.MANUAL.innertubeValue)
+        assertEquals(0, PlaylistVideoOrder.MANUAL_NEWEST_FIRST.innertubeValue)
+        assertEquals(0, PlaylistVideoOrder.MANUAL_OLDEST_FIRST.innertubeValue)
+        assertTrue(PlaylistVideoOrder.MANUAL.isManual)
+        assertTrue(PlaylistVideoOrder.MANUAL_NEWEST_FIRST.isManual)
+        assertTrue(PlaylistVideoOrder.MANUAL_OLDEST_FIRST.isManual)
+        assertTrue(!PlaylistVideoOrder.NEWEST_FIRST.isManual)
+        assertTrue(!PlaylistVideoOrder.NEWEST_LAST.isManual)
         assertEquals(1, PlaylistVideoOrder.NEWEST_FIRST.innertubeValue)
         assertEquals(2, PlaylistVideoOrder.NEWEST_LAST.innertubeValue)
     }

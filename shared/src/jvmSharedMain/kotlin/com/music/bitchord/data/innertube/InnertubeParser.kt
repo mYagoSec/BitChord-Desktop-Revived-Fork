@@ -639,7 +639,10 @@ object InnertubeParser {
             collectRenderers(playlist, "continuationItemRenderer").firstOrNull()
                 .o("continuationEndpoint").o("continuationCommand").s("token")
                 ?: collectRenderers(playlist, "nextContinuationData").firstOrNull().s("continuation")
-        } ?: continuationToken(root).takeIf { suggestionShelves.isEmpty() }
+        } ?: scope.o("continuationItemRenderer")
+            .o("continuationEndpoint").o("continuationCommand").s("token")
+            ?: scope.o("nextContinuationData").s("continuation")
+            ?: continuationToken(root).takeIf { suggestionShelves.isEmpty() }
         return PlaylistShelfPage(songs, suggested, token)
     }
 

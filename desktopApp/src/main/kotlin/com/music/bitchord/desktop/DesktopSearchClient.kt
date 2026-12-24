@@ -193,6 +193,12 @@ object DesktopSearchClient {
     ): Result<PlaylistManualOrderResult> =
         YtMusicRepository.setManualPlaylistOrderFromNewestFirst(playlistId, browseId)
 
+    suspend fun setManualPlaylistOrderFromOldestFirst(
+        playlistId: String,
+        browseId: String,
+    ): Result<PlaylistManualOrderResult> =
+        YtMusicRepository.setManualPlaylistOrderFromOldestFirst(playlistId, browseId)
+
     suspend fun searchTypeahead(input: String): Result<List<SearchResult>> =
         YtMusicRepository.searchTypeahead(input).map { it.rows }
 

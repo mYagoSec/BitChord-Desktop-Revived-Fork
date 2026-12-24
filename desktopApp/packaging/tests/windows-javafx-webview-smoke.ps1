@@ -18,7 +18,9 @@ foreach ($requiredPath in @($moduleDirectory, $launcherConfig, $runtimeImage, $j
 $expectedModules = @("base", "graphics", "controls", "media", "web")
 $moduleJars = @(Get-ChildItem -LiteralPath $moduleDirectory -Filter "javafx-*.jar" -File)
 foreach ($module in $expectedModules) {
-    $matches = @($moduleJars | Where-Object { $_.Name -match "^javafx-$module-.*-win-.*\.jar$" })
+    $matches = @($moduleJars | Where-Object {
+        $_.Name -like "javafx-$module-*-win-*.jar"
+    })
     if ($matches.Count -ne 1) {
         throw "Expected one packaged Windows JavaFX module JAR for $module; found $($matches.Count)"
     }
@@ -28,8 +30,15 @@ if ($moduleJars.Count -ne $expectedModules.Count) {
 }
 
 $configLines = @(Get-Content -LiteralPath $launcherConfig)
-if (@($configLines | Where-Object { $_ -match '^app\.classpath=.*javafx-' }).Count -ne 0) {
+if (@($configLines | Where-Object { $_.StartsWith("app.classpath=") -and $_.Contains("javafx-") }).Count -ne 0) {
     throw "JavaFX modules must not remain on the packaged application classpath"
+}
+$remainingClasspath = @($configLines | Where-Object {
+    $_.StartsWith("app.classpath=") -and
+    $_.Substring("app.classpath=".Length).Trim().Length -gt 0
+})
+if ($remainingClasspath.Count -eq 0) {
+    throw "No non-JavaFX application classpath entries remain in the packaged launcher"
 }
 if ($configLines -notcontains 'java-options=--module-path=$APPDIR/javafx') {
     throw "The packaged launcher is missing its JavaFX module path"
@@ -48,7 +57,7 @@ $outputDirectory = Join-Path $tempRoot "output"
 $inputJavaFx = Join-Path $inputDirectory "javafx"
 New-Item -ItemType Directory -Force -Path $inputDirectory, $classes, $inputJavaFx, $outputDirectory | Out-Null
 $moduleJars | ForEach-Object {
-    Copy-Item -LiteralPath $_.FullName -Destination $inputJavaFx
+    Copy-Item -LiteralPath $_.FullName -Destination $inputJavaFx -Force
 }
 
 $sourcePath = Join-Path $tempRoot "FxWebViewSmoke.java"
@@ -107,7 +116,7 @@ $jpackageArguments = @(
     "--main-jar", "FxWebViewSmoke.jar",
     "--main-class", "FxWebViewSmoke",
     "--runtime-image", $runtimeImage,
-    "--java-options", "--module-path=$APPDIR/javafx",
+    "--java-options", '--module-path=$APPDIR/javafx',
     "--java-options", "--add-modules=javafx.web",
     "--java-options", "-Dprism.order=sw",
     "--win-console"
@@ -129,8 +138,7 @@ foreach ($requiredPath in @($smokeExe, $smokeConfig, $smokeAppDirectory)) {
     }
 }
 
-# jpackage copies input files to app\ but does not preserve nested input folders on
-# every supported JDK/Windows combination. Stage the module directory explicitly,
+# jpackage may flatten input folders; stage the module directory explicitly,
 # exactly as the production createDistributable post-processing does.
 New-Item -ItemType Directory -Force -Path $smokeModuleDirectory | Out-Null
 $moduleJars | ForEach-Object {
@@ -141,17 +149,12 @@ if ($smokeModuleJars.Count -ne $expectedModules.Count) {
     throw "The smoke app-image contains $($smokeModuleJars.Count) JavaFX modules; expected $($expectedModules.Count)"
 }
 
-# Keep the smoke launcher options byte-for-byte equivalent to the production
-# launcher options, so APPDIR expansion is exercised by the real native launcher.
+# Keep the smoke launcher options equivalent to the production launcher,
+# and preserve the native $APPDIR token literally until jpackage expands it.
 $smokeConfigLines = @(Get-Content -LiteralPath $smokeConfig)
 $smokeConfigLines = @($smokeConfigLines | Where-Object {
-    $_ -notmatch '^java-options=--module-path=' -and
-    $_ -notmatch '^java-options=--add-modules=javafx\.webif ($LASTEXITCODE -ne 0) {
-    throw "The BitChord jlink runtime failed to initialize JavaFX WebView (exit code $LASTEXITCODE)"
-}
-
-Write-Host "PASS: BitChord jlink runtime resolves named JavaFX modules and starts WebView"
-
+    -not $_.StartsWith("java-options=--module-path=") -and
+    -not $_.StartsWith("java-options=--add-modules=javafx.web")
 })
 $smokeConfigLines += 'java-options=--module-path=$APPDIR/javafx'
 $smokeConfigLines += 'java-options=--add-modules=javafx.web'

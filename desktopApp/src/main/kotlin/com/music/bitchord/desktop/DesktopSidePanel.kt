@@ -13,7 +13,9 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeTint
@@ -55,6 +58,7 @@ internal fun DesktopSidePanelColumn(
     panel: DesktopSidePanel?,
     onClose: () -> Unit,
     blurBackground: Boolean = false,
+    headerSubtitle: String? = null,
     content: @Composable (DesktopSidePanel) -> Unit,
 ) {
     // Held through the exit, so the column slides out with what it had in it rather than empty.
@@ -98,21 +102,17 @@ internal fun DesktopSidePanelColumn(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(HEADER_HEIGHT)
-                                    .padding(start = 18.dp, end = 8.dp),
+                                    .height(
+                                        if (which == DesktopSidePanel.DETAILS && !headerSubtitle.isNullOrBlank()) {
+                                            DETAILS_HEADER_HEIGHT
+                                        } else {
+                                            HEADER_HEIGHT
+                                        },
+                                    )
+                                    .padding(start = 8.dp, end = 18.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    text = when (which) {
-                                        DesktopSidePanel.LYRICS -> DesktopStrings["lyrics", "Lyrics"]
-                                        DesktopSidePanel.DETAILS -> "Now playing"
-                                        DesktopSidePanel.QUEUE -> "Queue"
-                                    },
-                                    color = DesktopForeground,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.weight(1f),
-                                )
+                                // Keep the panel close control away from the window's top-right X.
                                 DesktopToolbarButton(onClick = onClose, size = 28.dp) {
                                     Icon(
                                         DesktopIcons.Actions.Close,
@@ -120,6 +120,32 @@ internal fun DesktopSidePanelColumn(
                                         tint = DesktopSecondary,
                                         modifier = Modifier.size(16.dp),
                                     )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    Text(
+                                        text = when (which) {
+                                            DesktopSidePanel.LYRICS -> DesktopStrings["lyrics", "Lyrics"]
+                                            DesktopSidePanel.DETAILS -> "Now playing"
+                                            DesktopSidePanel.QUEUE -> "Queue"
+                                        },
+                                        color = DesktopForeground,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                    )
+                                    if (which == DesktopSidePanel.DETAILS && !headerSubtitle.isNullOrBlank()) {
+                                        Text(
+                                            text = headerSubtitle,
+                                            color = DesktopSecondary,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                             Box(
@@ -176,5 +202,6 @@ private val LIGHT_PANEL_INACTIVE = Color(0xFF3E485A)
 
 private val SIDE_PANEL_WIDTH = 360.dp
 private val HEADER_HEIGHT = 46.dp
+private val DETAILS_HEADER_HEIGHT = 58.dp
 private const val SLIDE_MS = 260
 private const val CROSSFADE_MS = 180

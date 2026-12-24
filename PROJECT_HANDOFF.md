@@ -5181,3 +5181,31 @@ The Windows manual run reported severe and inconsistent track-start delays, a st
 - The user previously stated that diagnostic logs cannot be uploaded through ChatGPT. Do not request another upload; the in-app diagnostic folder is available for local inspection.
 - No audio continuity or general playback-stability claim is accepted from CI alone. Keep codec, bitrate, sample rate and artwork quality unchanged.
 - PR #11 remains open, draft, unmerged, based on `custom`. The branch is `test/integrated-windows-build`; no upstream or `custom` edits, no PR retarget and no merge without explicit user approval.
+
+ 
+## 142. Manual Newest/Oldest, public library state and JavaFX smoke repair (2026-12-24)
+
+### Integrated playlist and Now Playing changes
+
+- Added separate persisted client-side modes MANUAL_NEWEST_FIRST and MANUAL_OLDEST_FIRST. Both map to YouTube Music's server-side Manual value 0; the enum names preserve BitChord's chosen seed direction and the isManual predicate keeps both modes eligible for drag/reorder.
+- The explicit Manual Newest and Manual Oldest actions read the complete playlist from the provider's corresponding date sort, validate stable unique setVideoId membership, switch the server sort to Manual, apply the minimum move plan in batches of 50, reread and verify the exact final order, and attempt a verified rollback after a non-cancellation failure. The existing Manual arrangement is not silently migrated on open.
+- The playlist collection UI now exposes both date-seeded Manual choices and treats each as a valid Manual arrangement for drag/reorder. Existing account/profile-scoped server sort persistence stores their distinct enum names.
+- The Now Playing Details panel can show the playlist-origin title in its existing panel header. It is not a second content row and does not add a new control strip.
+- Public playlist Add/Remove now resolves the saved marker from the active account/profile Playlists shelf after that shelf is loaded; the page's own bookmark state remains the fallback while the shelf is pending. The page-state network lookup is no longer restarted just because the library shelf refreshes. The result is identity-scoped and unit-tested, including stale bookmark state and unknown membership.
+- Playlist continuation parsing now also checks the enclosing playlist scope when the shelf-specific renderer does not expose a token, with focused continuation-parser coverage.
+
+### JavaFX portable-runtime smoke test
+
+- The exact code head before this combined commit was 62db9c945b76b049e3945ac0351c66970aeed141. Windows Portable PR run [#51661719702](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51661719702) and Quick Build run [#51661712501](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51661712501) both passed all Windows desktop tests and the portable app-image build, but both stopped at Verify packaged JavaFX WebView runtime.
+- The earlier b764d896 attempt had shown Module javafx.web not found because the temporary jpackage app-image did not preserve the nested JavaFX input folder. The follow-up stages all five JavaFX module JARs explicitly under the temporary launcher's app/javafx directory.
+- The 62db9c9 runs then exposed a PowerShell parser error in the smoke script itself (the filtering expression before line 157 was malformed, so the smoke JVM never started). This is a test-script failure, not a new JavaFX runtime verdict.
+- The combined correction rewrites the smoke script cleanly, keeps $APPDIR literal in the jpackage option and launcher config, stages and counts all five modules, executes the temporary native launcher with BitChord's exact jlink runtime, and checks that the production launcher retains non-JavaFX classpath entries after JavaFX modules are removed. The Gradle post-processing now fails closed if filtering JavaFX would remove the entire application classpath.
+- The combined head still requires exact-head Windows CI. No new ZIP or user-facing artifact may be claimed until the smoke test, Automix checks, packaging, updater exercise and one-extraction layout check all pass.
+
+### Remaining limits and next action
+
+- The CI configuration currently reports an empty YOUTUBE_DATA_CLIENT_ID. Playlist artwork upload still needs the intended public OAuth client ID to be configured; no client ID or secret has been fabricated or embedded. This does not block ordinary playback.
+- After pushing this combined commit, inspect both exact-head Windows workflows and logs. Fix any real compile, test, WebView, native-runtime or packaging failure before distributing a ZIP.
+- Audio continuity and large-seek behavior remain unresolved until confirmed in a real Windows playback session. No codec, bitrate, sample-rate or image-quality reduction is accepted as a shortcut.
+- Do not ask the user to upload diagnostics through ChatGPT; in-app diagnostics remain available locally.
+- PR #11 remains open, draft and unmerged, based on custom. Keep all changes on test/integrated-windows-build; do not change custom, upstream, PR base or merge state without explicit approval.

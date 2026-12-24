@@ -4872,19 +4872,33 @@ internal fun BitChordDesktopApp(
         }
     }
 
-    /** Explicitly seeds the Manual playlist order with the provider's newest-added sequence. */
-    fun setOpenPlaylistManualNewestFirst() {
+    fun setOpenPlaylistManualNewestFirst() =
+        setOpenPlaylistManualOrder(PlaylistVideoOrder.NEWEST_FIRST)
+
+    fun setOpenPlaylistManualOldestFirst() =
+        setOpenPlaylistManualOrder(PlaylistVideoOrder.NEWEST_LAST)
+
+    /** Converts the complete playlist to a draggable Manual arrangement in the selected date order. */
+    fun setOpenPlaylistManualOrder(seedOrder: PlaylistVideoOrder) {
         val collection = openedCollection ?: return
         if (collection.type != BrowseType.PLAYLIST || collection.owned != true) return
+        val newestFirst = seedOrder == PlaylistVideoOrder.NEWEST_FIRST
+        val oldestFirst = seedOrder == PlaylistVideoOrder.NEWEST_LAST
+        if (!newestFirst && !oldestFirst) return
+        val direction = if (newestFirst) "newest-first" else "oldest-first"
+        val manualMode = if (newestFirst) {
+            PlaylistVideoOrder.MANUAL_NEWEST_FIRST
+        } else {
+            PlaylistVideoOrder.MANUAL_OLDEST_FIRST
+        }
+        val displayName = if (newestFirst) "Manual Newest" else "Manual Oldest"
         val request = ++playlistSortRevision
         collectionReloads++
         val requestReload = collectionReloads
         val startedAtNanos = System.nanoTime()
-        // Keep an on-screen loading state for the entire migration; the toast alone disappears
-        // long before a 1,000+ entry playlist has finished paging and moving its batches.
         collectionLoadingMore = true
-        DesktopTrackLog.log("playlist manual-newest-first started; currently visible tracks=${collection.songs.size}")
-        DesktopPlayerHost.showMessage("Building Manual order from newest-added tracks…")
+        DesktopTrackLog.log("playlist $displayName started; currently visible tracks=${collection.songs.size}")
+        DesktopPlayerHost.showMessage("Building $displayName from the complete playlist…")
         scope.launch {
             fun isCurrentRequest(): Boolean =
                 playlistSortRevision == request &&
@@ -4892,16 +4906,23 @@ internal fun BitChordDesktopApp(
                     openedCollection?.browseId == collection.browseId
 
             try {
-                val result = DesktopSearchClient.setManualPlaylistOrderFromNewestFirst(
-                    playlistId = collection.playlistId,
-                    browseId = collection.browseId,
-                )
+                val result = if (newestFirst) {
+                    DesktopSearchClient.setManualPlaylistOrderFromNewestFirst(
+                        playlistId = collection.playlistId,
+                        browseId = collection.browseId,
+                    )
+                } else {
+                    DesktopSearchClient.setManualPlaylistOrderFromOldestFirst(
+                        playlistId = collection.playlistId,
+                        browseId = collection.browseId,
+                    )
+                }
                 val migration = result.getOrElse { failure ->
                     DesktopTrackLog.log(
-                        "playlist manual-newest-first failed after ${(System.nanoTime() - startedAtNanos) / 1_000_000L}ms: ${failure.javaClass.simpleName}",
+                        "playlist $displayName failed after ${(System.nanoTime() - startedAtNanos) / 1_000_000L}ms: ${failure.javaClass.simpleName}",
                     )
                     if (isCurrentRequest()) DesktopPlayerHost.showMessage(
-                        failure.message ?: "Could not build the newest-first Manual order.",
+                        failure.message ?: "Could not build $displayName.",
                     )
                     return@launch
                 }
@@ -4913,15 +4934,14 @@ internal fun BitChordDesktopApp(
                     beforeOrder = migration.previousOrder,
                     afterOrder = migration.songs.mapNotNull(Song::setVideoId),
                 ).onFailure { failure ->
-                    DesktopTrackLog.log("playlist history: could not record newest-first baseline: ${failure.javaClass.simpleName}")
+                    DesktopTrackLog.log("playlist history: could not record $displayName baseline: ${failure.javaClass.simpleName}")
                 }
-                playlistServerSortModes = playlistServerSortModes +
-                    (collection.browseId to PlaylistVideoOrder.MANUAL)
+                playlistServerSortModes = playlistServerSortModes + (collection.browseId to manualMode)
                 DesktopPlaylistServerSortPreferences.save(
                     activeAccountId,
                     activeProfileId,
                     collection.browseId,
-                    PlaylistVideoOrder.MANUAL,
+                    manualMode,
                 )
                 openedCollection = openedCollection?.copy(
                     songs = migration.songs,
@@ -4930,15 +4950,15 @@ internal fun BitChordDesktopApp(
                 )
                 collectionError = null
                 DesktopTrackLog.log(
-                    "playlist manual-newest-first completed; tracks=${migration.songs.size}; elapsedMs=${(System.nanoTime() - startedAtNanos) / 1_000_000L}",
+                    "playlist $displayName completed; direction=$direction; tracks=${migration.songs.size}; elapsedMs=${(System.nanoTime() - startedAtNanos) / 1_000_000L}",
                 )
-                DesktopPlayerHost.showMessage("Manual order saved · ${migration.songs.size} tracks")
+                DesktopPlayerHost.showMessage("$displayName saved · ${migration.songs.size} tracks. Drag to customize.")
             } finally {
                 if (playlistSortRevision == request && collectionReloads == requestReload) {
                     collectionLoadingMore = false
                 }
                 DesktopTrackLog.log(
-                    "playlist manual-newest-first flow ended; elapsedMs=${(System.nanoTime() - startedAtNanos) / 1_000_000L}",
+                    "playlist $displayName flow ended; elapsedMs=${(System.nanoTime() - startedAtNanos) / 1_000_000L}",
                 )
             }
         }
@@ -6368,10 +6388,22 @@ internal fun BitChordDesktopApp(
                 },
                 trailing = {
                     val current = selectedSong
+                    val localPlaylistIds = playlists.mapTo(HashSet()) { it.id }
+                    val detailsPlaylistTitle = current
+                        ?.takeIf { song ->
+                            isDesktopPlaylistPlaybackOrigin(
+                                song.playbackSourceType,
+                                song.playbackSourceId,
+                                localPlaylistIds,
+                            )
+                        }
+                        ?.playbackSource
+                        ?.takeIf(String::isNotBlank)
                     DesktopSidePanelColumn(
                         panel = overlays.sidePanel,
                         blurBackground = homePanelUsesGlass,
                         onClose = { overlays.sidePanel = null },
+                        headerSubtitle = detailsPlaylistTitle,
                     ) { which ->
                         if (current == null) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -7725,6 +7757,23 @@ internal fun BitChordDesktopApp(
                             collection = openedCollection!!,
                             activeAccount = activeAccount,
                             activeProfileId = activeProfileId,
+                            accountLibraryContainsPlaylist =
+                                if (
+                                    libraryState is UiState.Success &&
+                                    loadedAccountId == activeAccountId &&
+                                    loadedProfileId == activeProfileId
+                                ) {
+                                    val activeBrowseId = openedCollection!!.browseId
+                                    val normalizedBrowseId =
+                                        desktopPlaylistBrowseIdForPlayback(activeBrowseId) ?: activeBrowseId
+                                    sidebarAccountPlaylists.any { item ->
+                                        val itemBrowseId = item.browseId.orEmpty()
+                                        itemBrowseId == activeBrowseId ||
+                                            (desktopPlaylistBrowseIdForPlayback(itemBrowseId) ?: itemBrowseId) == normalizedBrowseId
+                                    }
+                                } else {
+                                    null
+                                },
                             loadingMore = collectionLoadingMore,
                             onLoadMore = ::loadMoreCollectionSongs,
                             onPlaylistArtworkChanged = ::reloadOpenedCollection,
@@ -7792,6 +7841,7 @@ internal fun BitChordDesktopApp(
                             },
                             onSetPlaylistVideoOrder = ::setOpenPlaylistVideoOrder,
                             onSetManualPlaylistOrderFromNewestFirst = ::setOpenPlaylistManualNewestFirst,
+                            onSetManualPlaylistOrderFromOldestFirst = ::setOpenPlaylistManualOldestFirst,
                             serverSortMode = playlistServerSortModes[openedCollection!!.browseId],
                             likedIds = likedIds,
                             onPlaySongs = { songs, index ->
@@ -12397,6 +12447,7 @@ private fun DesktopCollectionPage(
     onPlaylistReordered: (List<String>, List<Song>) -> Unit,
     onSetPlaylistVideoOrder: (PlaylistVideoOrder) -> Unit,
     onSetManualPlaylistOrderFromNewestFirst: () -> Unit,
+    onSetManualPlaylistOrderFromOldestFirst: () -> Unit,
     serverSortMode: PlaylistVideoOrder?,
     likedIds: Set<String>,
     onPlaySongs: (List<Song>, Int) -> Unit,
@@ -12405,6 +12456,7 @@ private fun DesktopCollectionPage(
     signedIn: Boolean,
     activeAccount: DesktopGoogleAccount?,
     activeProfileId: String?,
+    accountLibraryContainsPlaylist: Boolean?,
     onLibraryChanged: () -> Unit,
     onStartMix: (Song) -> Unit,
     onQueueSongs: (List<Song>, Boolean) -> Unit,
@@ -12496,7 +12548,7 @@ private fun DesktopCollectionPage(
     val inlinePlaylistReorderAvailable = reorderSongs != null &&
         collection.type == BrowseType.PLAYLIST &&
         collection.owned == true &&
-        serverSortMode == PlaylistVideoOrder.MANUAL &&
+        serverSortMode?.isManual == true &&
         sortMode == "default" &&
         !searching &&
         listQuery.isBlank() &&
@@ -13051,7 +13103,7 @@ private fun DesktopCollectionPage(
 
     fun beginPlaylistReorder() {
         if (reorderSongs != null || reorderSaving || reorderMode) return
-        if (serverSortMode != PlaylistVideoOrder.MANUAL) return
+        if (serverSortMode?.isManual != true) return
         reorderError = null
         // The complete page has already been loaded before this effect runs. Reuse
         // that stable snapshot rather than making a second full playlist request just
@@ -13091,7 +13143,7 @@ private fun DesktopCollectionPage(
             collection.playlistId.isNotBlank()
         if (
             canReorderThisPlaylist &&
-            serverSortMode == PlaylistVideoOrder.MANUAL &&
+            serverSortMode?.isManual == true &&
             !collection.loading &&
             !loadingMore &&
             collection.continuation == null
@@ -13099,7 +13151,7 @@ private fun DesktopCollectionPage(
             // Reuse the stable, fully loaded page snapshot. The list stays interactive;
             // each row gets its handle without another network walk over the playlist.
             beginPlaylistReorder()
-        } else if (serverSortMode != PlaylistVideoOrder.MANUAL && reorderSongs != null) {
+        } else if (serverSortMode?.isManual != true && reorderSongs != null) {
             cancelPlaylistReorder()
         }
     }
@@ -13190,8 +13242,15 @@ private fun DesktopCollectionPage(
     var libraryActionBusy by remember(collection.browseId, activeAccount?.accountId, activeProfileId) {
         mutableStateOf(false)
     }
+    val resolvedLibraryState = resolveDesktopPlaylistLibraryState(
+        pageState = libraryState,
+        playlistId = collection.playlistId,
+        publicPlaylist = collection.owned == false,
+        accountLibraryContainsPlaylist = accountLibraryContainsPlaylist,
+    )
+
     fun toggleCollectionLibrarySaved() {
-        val current = libraryState ?: return
+        val current = resolvedLibraryState ?: return
         if (libraryActionBusy) return
         libraryActionBusy = true
         scope.launch {
@@ -13211,7 +13270,12 @@ private fun DesktopCollectionPage(
             }
         }
     }
-    LaunchedEffect(collection.browseId, signedIn, activeAccount?.accountId, activeProfileId) {
+    LaunchedEffect(
+        collection.browseId,
+        signedIn,
+        activeAccount?.accountId,
+        activeProfileId,
+    ) {
         // Never leave the previous account's saved marker visible while the new account is queried.
         libraryState = null
         libraryStateLoading = false
@@ -13222,22 +13286,19 @@ private fun DesktopCollectionPage(
             libraryStateLoading = true
             try {
                 val lookup = YtMusicRepository.releaseLibraryState(collection.browseId)
-                libraryState = lookup.getOrNull() ?: if (lookup.isSuccess && collection.owned == false) {
-                    // Some public pages omit the bookmark header toggle even though the playlist
-                    // endpoint still accepts the library action. Do not hide the action entirely.
-                    com.music.bitchord.data.model.LibraryState(
-                        playlistId = collection.playlistId,
-                        saved = false,
+                libraryState = lookup.getOrNull()
+                if (lookup.getOrNull() == null && collection.owned == false) {
+                    DesktopTrackLog.log(
+                        "playlist library-state page omitted bookmark; active profile membership=" +
+                            (accountLibraryContainsPlaylist?.toString() ?: "pending"),
                     )
-                } else {
-                    null
                 }
                 lookup.exceptionOrNull()?.let { failure ->
                     DesktopTrackLog.log(
                         "playlist library-state lookup failed: ${failure.javaClass.simpleName}",
                     )
                 }
-                if (libraryState == null && lookup.isSuccess) {
+                if (resolvedLibraryState == null && lookup.isSuccess) {
                     DesktopTrackLog.log("playlist library-state lookup returned no save action for this page")
                 }
             } finally {
@@ -14103,14 +14164,14 @@ private fun DesktopCollectionPage(
                                 if (
                                     !reorderMode &&
                                     collection.type == BrowseType.PLAYLIST &&
-                                    (libraryState != null || libraryStateLoading)
+                                    (resolvedLibraryState != null || libraryStateLoading)
                                 ) {
                                     TextButton(
                                         onClick = ::toggleCollectionLibrarySaved,
-                                        enabled = !libraryActionBusy && libraryState != null,
+                                        enabled = !libraryActionBusy && resolvedLibraryState != null,
                                         contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp),
                                     ) {
-                                        if (libraryStateLoading && libraryState == null) {
+                                        if (libraryStateLoading && resolvedLibraryState == null) {
                                             CircularProgressIndicator(
                                                 modifier = Modifier.size(14.dp),
                                                 strokeWidth = 2.dp,
@@ -14123,13 +14184,13 @@ private fun DesktopCollectionPage(
                                             )
                                         } else {
                                             Icon(
-                                                if (libraryState?.saved == true) DesktopIcons.Actions.RemoveCircle else DesktopIcons.Actions.Add,
+                                                if (resolvedLibraryState?.saved == true) DesktopIcons.Actions.RemoveCircle else DesktopIcons.Actions.Add,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(14.dp),
                                             )
                                             Spacer(Modifier.width(4.dp))
                                             Text(
-                                                if (libraryState?.saved == true) "Remove from library" else "Add to library",
+                                                if (resolvedLibraryState?.saved == true) "Remove from library" else "Add to library",
                                                 color = DesktopSecondary,
                                                 style = MaterialTheme.typography.labelMedium,
                                             )
@@ -14148,6 +14209,8 @@ private fun DesktopCollectionPage(
                                                     sortMode == "title-desc" -> "Z–A"
                                                     serverSortMode == PlaylistVideoOrder.NEWEST_FIRST -> "Newest"
                                                     serverSortMode == PlaylistVideoOrder.NEWEST_LAST -> "Oldest"
+                                                    serverSortMode == PlaylistVideoOrder.MANUAL_NEWEST_FIRST -> "Manual Newest"
+                                                    serverSortMode == PlaylistVideoOrder.MANUAL_OLDEST_FIRST -> "Manual Oldest"
                                                     serverSortMode == PlaylistVideoOrder.MANUAL -> "Manual"
                                                     else -> "Sort"
                                                 },
@@ -14185,11 +14248,19 @@ private fun DesktopCollectionPage(
                                                     },
                                                 )
                                                 DropdownMenuItem(
-                                                    text = { Text("Manual · start with newest added") },
+                                                    text = { Text("Manual Newest") },
                                                     onClick = {
                                                         sortMode = "default"
                                                         sortMenuOpen = false
                                                         onSetManualPlaylistOrderFromNewestFirst()
+                                                    },
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("Manual Oldest") },
+                                                    onClick = {
+                                                        sortMode = "default"
+                                                        sortMenuOpen = false
+                                                        onSetManualPlaylistOrderFromOldestFirst()
                                                     },
                                                 )
                                             } else {
@@ -14307,8 +14378,8 @@ private fun DesktopCollectionPage(
                                                 { exportPlaylist(DesktopPlaylistExport.Format.CSV) }
                                             } else null,
                                             onShare = onShare,
-                                            onSaveToLibrary = libraryState?.let { { toggleCollectionLibrarySaved() } },
-                                            savedToLibrary = libraryState?.saved == true,
+                                            onSaveToLibrary = resolvedLibraryState?.let { { toggleCollectionLibrarySaved() } },
+                                            savedToLibrary = resolvedLibraryState?.saved == true,
                                             onPin = if (collection.type == BrowseType.PLAYLIST && !activeAccount?.accountId.isNullOrBlank()) {
                                                 { DesktopAppUiHost.toggleRemotePin(activeAccount!!.accountId, collection.browseId) }
                                             } else null,

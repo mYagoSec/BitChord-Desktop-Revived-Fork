@@ -823,6 +823,12 @@ if (targetOs == "windows") {
             val filteredConfig = configLines.filterNot { line ->
                 line.startsWith("app.classpath=") && line.contains("javafx-")
             }
+            check(filteredConfig.any { line ->
+                line.startsWith("app.classpath=") &&
+                    line.substringAfter("app.classpath=").isNotBlank()
+            }) {
+                "Removing JavaFX modules also removed every non-JavaFX application classpath entry"
+            }
             val moduleOptions = listOf(
                 "java-options=--module-path=\$APPDIR/javafx",
                 "java-options=--add-modules=javafx.web",
