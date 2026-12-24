@@ -5047,3 +5047,54 @@ The next project step is one consolidated manual Windows acceptance pass using t
 6. Recheck Section 130's playlist/folder acceptance checklist: over-100-track continuation loading, Newest/Oldest/manual ordering, drag/reorder persistence, failed-continuation retry, unavailable-track visibility, folder counts/statistics and visual sizing.
 
 Do not request another log upload; the user has already said they cannot provide more logs through ChatGPT. Use the existing captured log and future in-app diagnostics. Do not state that audio stalls are fixed until the user confirms playback on their PC. Do not merge PR #11 without explicit approval.
+
+
+## 137. Playback startup, diagnostics and playlist reliability pass (2026-12-24)
+
+### User-reported failures that triggered this pass
+
+The Windows manual run reported severe and inconsistent track-start delays, a stream-resolution timeout, intermittent crash/forced exit, slow artwork and playlist actions, wrong Newest-vs-Oldest order after reopening a playlist, an unreliable-looking Manual migration on a playlist with over 1,000 entries, the unavailable filter disabling the reorder handle, missing playlist-origin Now Playing indication, no visible Add/Remove from library action, and folder rows taller than ordinary playlist rows. The user explicitly asked for a usable log so the next failure can be diagnosed from the app itself.
+
+### Playback startup and timing
+
+- Reworked desktop Googlevideo preflight in `StreamResolver.probeDesktop`: the initial request now validates a 16 KiB sample with a 2,000 ms budget, rather than downloading five complete 512 KiB windows in series before the decoder can begin.
+- The four later offsets observed in the user's prior Windows log (512 KiB, 1 MiB, 3.5 MiB and 4 MiB) are sampled concurrently under one shared 1,200 ms budget. A definitive CDN refusal still rejects that client; timeout/transient misses are explicitly inconclusive and do not block a viable initial sample. The actual `DesktopRangeStream` still verifies full 512 KiB playback windows and keeps the existing refusal callback, epoch invalidation, source exclusion and decoder recovery.
+- Added tests for the five 16 KiB samples, definitive refusals at the second and 3.5 MiB offsets, truncated sample bodies, short tracks, and slow later offsets not holding up the initial playable stream.
+- Per-track desktop playback timing is now enabled by default. It records click-to-engine, source-resolution, input, probe, decoder-open, first PCM and output submission timings, plus range-cache and underrun counters. Disable only with `-Dbitchord.playback.diagnostics.disabled=true`.
+- This change removes the excessive full-window serial preflight; it does **not** establish that every song will start quickly on the user's network or that all playback stalls are fixed. Keep the final verdict pending real Windows playback and seek testing.
+
+### Persistent diagnostics and crash capture
+
+- `DesktopTrackLog` is accessible from **Settings → Performance → Application diagnostic log → Open log folder**. The log path is displayed in the panel.
+- The shared `DebugLog` and `TrackLog` sinks already feed the desktop recorder; playback timing records and the repository's diagnostic messages (including playlist page/batch durations and stream failures) are written through the bounded asynchronous writer. Existing rotation limits remain in force; logging is not synchronous on the audio thread.
+- A default uncaught-exception handler writes a timestamped crash report with stack trace. HotSpot is configured with `-XX:ErrorFile=hs_err_pid%p.log`; reports left by a native JVM crash are collected into the persistent diagnostic directory on the next launch.
+- Logs avoid recording cookies, account credentials, raw stream URLs or other playback secrets. If a future failure occurs, the user can open the folder from the app without using a terminal or attaching files to ChatGPT.
+
+### Playlist ordering, manual migration and drag-and-drop
+
+- On reopening an owned YouTube Music playlist, BitChord now reapplies the remembered account/profile-scoped server order before publishing the loaded rows, then reloads the first page. This addresses a stale sort label paired with server content in the previous order.
+- `Manual · start with newest added` now keeps the visible loading state active for the full migration and reports completion with the verified track count. The repository records timings for each full playlist read/page sequence, server sort change, planned move count, each batch and final verification.
+- The migration still reads the complete playlist, verifies stable unique entry IDs and membership at each phase, sends only the minimum move plan in bounded batches, and attempts a verified rollback if a non-cancellation failure occurs. No fixed 1,000-track cap was added; tests exercise a 1,200-entry move plan. Do not weaken membership verification to make large lists appear faster.
+- The unavailable filter no longer disables inline reorder. The drag gesture is attached to the row rather than a dedicated drag-handle icon; visible indices are translated back to full-list indices so hidden unavailable rows are not accidentally moved to the wrong position. Tests cover filtered upward/downward moves.
+- The dedicated playlist drag-handle icon and its reserved width were removed from song rows. The row itself is the drag surface during Manual ordering.
+- The current playlist entry's equalizer indicator is shown across accent modes, with color derived from the active accent mode, rather than appearing only in Apple Music red mode.
+- Public remote playlist library state now has a visible checking state while the header query runs; public pages whose successful response omits a bookmark state receive an unsaved state so Add to library remains discoverable. Saved/busy state remains keyed by active account/profile.
+- Folder expand/collapse uses a compact 20 dp control rather than a Material `IconButton` minimum-touch box that could inflate the folder row beyond neighboring playlist rows.
+
+### Exact validation and package
+
+- Application/test head: `38a3b9ae9de537489b538dfc85184151edcfe2a3`.
+- Windows Portable ZIP run #411: run ID `51557771554`, conclusion `success`, exact head `38a3b9a`. The desktop test task completed successfully: `:shared:jvmTest :desktopRuntime:test :desktopUi:jvmTest :desktopApp:test`. The distributable, Automix native runtime/model packaging, in-place updater exercise and final one-extraction layout checks also passed.
+- Windows Portable Quick Build #12: run ID `51557765465`, conclusion `success`, same exact application head. The quick-build artifact is traceability-only; do not distribute it.
+- Official full PR artifact: `BitChord-Custom-Portable-dev-test`, ID `17756724262`, 411,188,842 bytes, GitHub SHA-256 `0a25a93ec0ecc5ca09a1727ba4def9f6e49842f64b8176914f652d43ffcef680`, expires 2026-12-31 09:50 UTC. Native Windows package version logged by Gradle: `1.8.1411`.
+- The workflow verified the archive root is exactly `BitChord/`, with exactly one `BitChord.exe`, `.bitchord-portable`, and `app/.jpackage.xml`; it rejected nested ZIPs, unsafe paths and ambiguous executable roots. The real built archive successfully replaced a portable folder in place while retaining the prior backup. The ZIP upload step independently reported `PASS: direct-download artifact root is BitChord/ with one launcher, marker and app config`.
+- Windows Portable ZIP run: https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51557771554
+- Windows Portable Quick Build run: https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51557765465
+- Download artifact: https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51557771554/artifacts/17756724262
+
+### Repository and acceptance boundaries
+
+- Branch remains `test/integrated-windows-build`; PR #11 remains open, draft and unmerged, with base `custom`. `custom` remains `f297fab84d813a006634b9c2001931a5133c8900`; upstream remains untouched.
+- The artifact can now be used for one consolidated manual Windows pass. Recheck continuous playback through the previous stall interval, next-track startup, a large forward seek, audio/playhead/lyrics alignment, Newest/Oldest persistence after navigation, Manual migration on the user's 1,000+ track list, hidden-unavailable drag, current-row indication, public Add/Remove behavior and folder/sidebar row sizing.
+- Do not say the app is fully stable or playback is fixed based solely on green CI. Capture the new in-app log after an actual failure, but do not ask the user to provide logs through ChatGPT; they can inspect the folder locally.
+- Do not merge PR #11 or retarget it without explicit approval.
