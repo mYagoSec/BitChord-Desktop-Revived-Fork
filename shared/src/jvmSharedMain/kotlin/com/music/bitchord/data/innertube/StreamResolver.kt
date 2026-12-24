@@ -941,7 +941,7 @@ object StreamResolver {
                 start = firstOffset,
                 knownLength = length,
                 client = client,
-                requestedBytes = DESKTOP_PREFLIGHT_SAMPLE_BYTES,
+                requestedBytes = DESKTOP_RANGE_WINDOW_BYTES,
             )
         } ?: Probe.UNREACHABLE
         if (first != Probe.OK) {
@@ -965,7 +965,7 @@ object StreamResolver {
                                 start = start,
                                 knownLength = length,
                                 client = client,
-                                requestedBytes = DESKTOP_PREFLIGHT_SAMPLE_BYTES,
+                                requestedBytes = DESKTOP_RANGE_WINDOW_BYTES,
                             ).also { verdict ->
                                 if (verdict == Probe.REFUSED) throw DesktopRangeRefusedException()
                             }
@@ -1076,8 +1076,7 @@ object StreamResolver {
     /** Shared budget for the remaining observed byte-range offsets. */
     private const val DESKTOP_LATE_PROBE_BUDGET_MS = 1_200L
 
-    /** Small preflight sample; the playback reader still verifies the full window. */
-    private const val DESKTOP_PREFLIGHT_SAMPLE_BYTES = 16L * 1024L
+    /** Match the exact window size requested by DesktopRangeStream. */
 
     /** Must match DesktopRangeStream.DEFAULT_WINDOW for actual playback reads. */
     private const val DESKTOP_RANGE_WINDOW_BYTES = 512L * 1024L

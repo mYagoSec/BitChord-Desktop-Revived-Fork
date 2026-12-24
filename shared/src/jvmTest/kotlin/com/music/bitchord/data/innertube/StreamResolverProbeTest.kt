@@ -140,7 +140,7 @@ class StreamResolverProbeTest {
 
 
     @Test
-    fun `desktop probe samples all five observed offsets with small ranges`() = runBlocking {
+    fun `desktop probe samples all five observed offsets with full playback windows`() = runBlocking {
         val server = rangeServer(contentLength = 5L * 1024 * 1024)
         server.start()
         try {
@@ -152,7 +152,7 @@ class StreamResolverProbeTest {
                 server.takeRequest(2, TimeUnit.SECONDS)?.getHeader("Range")
             }
             val expected = setOf(0L, 512L * 1024, 1024L * 1024, 3584L * 1024, 4096L * 1024)
-                .map { start -> "bytes=$start-${start + 16L * 1024 - 1}" }.toSet()
+                .map { start -> "bytes=$start-${start + 512L * 1024 - 1}" }.toSet()
             assertEquals(expected, actual.toSet())
         } finally {
             server.shutdown()
@@ -174,8 +174,8 @@ class StreamResolverProbeTest {
             // A 4 MiB fixture has the initial sample plus three in-range later offsets.
             // Those later samples run concurrently, so consume every request before asserting.
             val ranges = (0 until 4).map { server.takeRequest(2, TimeUnit.SECONDS)?.getHeader("Range") }
-            assertTrue("bytes=0-16383" in ranges)
-            assertTrue("bytes=524288-540671" in ranges)
+            assertTrue("bytes=0-524287" in ranges)
+            assertTrue("bytes=524288-1048575" in ranges)
         } finally {
             server.shutdown()
         }
@@ -196,7 +196,7 @@ class StreamResolverProbeTest {
             // Initial sample plus all four independent later offsets may complete in any order.
             val ranges = (0 until 5).map { server.takeRequest(2, TimeUnit.SECONDS)?.getHeader("Range") }
                 .filterNotNull()
-            assertTrue("bytes=3670016-3686399" in ranges)
+            assertTrue("bytes=3670016-4194303" in ranges)
         } finally {
             server.shutdown()
         }
@@ -229,7 +229,7 @@ class StreamResolverProbeTest {
             MockResponse()
                 .setResponseCode(206)
                 .setHeader("Content-Type", "audio/webm")
-                .setHeader("Content-Range", "bytes 0-16383/4194304")
+                .setHeader("Content-Range", "bytes 0-524287/4194304")
                 .setChunkedBody("a".repeat(8 * 1024), 1024),
         )
         server.start()
@@ -238,7 +238,7 @@ class StreamResolverProbeTest {
                 StreamResolver.Probe.UNREACHABLE,
                 StreamResolver.probeDesktop(mediaUrl(server, 4L * 1024 * 1024), localClient()),
             )
-            assertEquals("bytes=0-16383", server.takeRequest().getHeader("Range"))
+            assertEquals("bytes=0-524287", server.takeRequest().getHeader("Range"))
         } finally {
             server.shutdown()
         }
@@ -253,7 +253,7 @@ class StreamResolverProbeTest {
                 StreamResolver.Probe.OK,
                 StreamResolver.probeDesktop(mediaUrl(server, 400_000L), localClient()),
             )
-            assertEquals("bytes=0-16383", server.takeRequest().getHeader("Range"))
+            assertEquals("bytes=0-399999", server.takeRequest().getHeader("Range"))
             assertEquals(null, server.takeRequest(100, TimeUnit.MILLISECONDS))
         } finally {
             server.shutdown()
@@ -273,7 +273,11 @@ class StreamResolverProbeTest {
                     ?.toLongOrNull()
                     ?: return MockResponse().setResponseCode(400)
                 if (start in refusedOffsets) return MockResponse().setResponseCode(403).setBody("forbidden")
-                val end = minOf(start + 16L * 1024 - 1, contentLength - 1)
+                val requestedEnd = request.getHeader("Range")
+                    ?.substringAfter('-')
+                    ?.toLongOrNull()
+                    ?: return MockResponse().setResponseCode(400)
+                val end = minOf(requestedEnd, contentLength - 1)
                 val response = MockResponse()
                     .setResponseCode(206)
                     .setHeader("Content-Type", "audio/webm")
