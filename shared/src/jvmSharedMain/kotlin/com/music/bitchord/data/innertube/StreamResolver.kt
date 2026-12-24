@@ -279,9 +279,13 @@ object StreamResolver {
         // refusal. Such callers join only a flight from the current epoch.
         while (true) {
             val epoch = resolutionEpochs.current(videoId)
-            recent[videoId]
-                ?.takeIf { it.epoch == epoch && MonotonicClock.nowMs() - it.at < URL_TTL_MS }
-                ?.let { return it.url }
+            val cached = recent[videoId]
+            if (cached != null && cached.epoch == epoch &&
+                MonotonicClock.nowMs() - cached.at < URL_TTL_MS
+            ) {
+                if (resolutionEpochs.isCurrent(videoId, epoch)) return cached.url
+                continue
+            }
 
             val stream = try {
                 coalescedResolve(videoId, clientWalkTimeoutMs, epoch)
@@ -297,11 +301,18 @@ object StreamResolver {
                 continue
             }
 
+            // Remember only within the epoch that requested this stream. Check once more after
+            // the cache write: a refusal can land between the first post-flight check and here.
+            remember(videoId, stream.url, epoch)
+            if (!resolutionEpochs.isCurrent(videoId, epoch)) {
+                TrackLog.d(TAG, "discarding a stream superseded during cache publication for $videoId")
+                continue
+            }
+
             // The container carries no bitrate field, so this is the only place the
             // real figure is ever known.
             NerdStats.onStreamPicked(videoId, stream.kbps)
             stream.loudnessDb?.let { loudness[videoId] = it }
-            remember(videoId, stream.url, epoch)
             return stream.url
         }
     }
@@ -901,8 +912,16 @@ object StreamResolver {
         if (!parsed.host.endsWith(".googlevideo.com")) return probe(url, client)
 
         val length = parsed.queryParameter("clen")?.toLongOrNull()?.takeIf { it > 0L }
-        val offsets = listOf(0L, DESKTOP_RANGE_WINDOW_BYTES, DESKTOP_RANGE_WINDOW_BYTES * 2)
-            .filter { length == null || it < length }
+        // The user's captured Windows log showed refusals not only at 512 KiB / 1 MiB,
+        // but also at 3.5 MiB and 4 MiB. Sample those exact later windows before handing
+        // a URL to the decoder; short tracks naturally skip offsets beyond their length.
+        val offsets = listOf(
+            0L,
+            DESKTOP_RANGE_WINDOW_BYTES,
+            DESKTOP_RANGE_WINDOW_BYTES * 2,
+            DESKTOP_RANGE_WINDOW_BYTES * 7,
+            DESKTOP_RANGE_WINDOW_BYTES * 8,
+        ).filter { length == null || it < length }
         for (start in offsets) {
             val verdict = probeDesktopRange(url, start, length, client)
             if (verdict != Probe.OK) return verdict
