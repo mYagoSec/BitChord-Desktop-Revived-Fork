@@ -4934,7 +4934,9 @@ internal fun BitChordDesktopApp(
                 )
                 DesktopPlayerHost.showMessage("Manual order saved · ${migration.songs.size} tracks")
             } finally {
-                if (isCurrentRequest()) collectionLoadingMore = false
+                if (playlistSortRevision == request && collectionReloads == requestReload) {
+                    collectionLoadingMore = false
+                }
                 DesktopTrackLog.log(
                     "playlist manual-newest-first flow ended; elapsedMs=${(System.nanoTime() - startedAtNanos) / 1_000_000L}",
                 )
