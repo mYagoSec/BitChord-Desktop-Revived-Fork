@@ -171,7 +171,9 @@ class StreamResolverProbeTest {
                 StreamResolver.Probe.REFUSED,
                 StreamResolver.probeDesktop(mediaUrl(server, 4L * 1024 * 1024), localClient()),
             )
-            val ranges = (0 until 2).map { server.takeRequest(2, TimeUnit.SECONDS)?.getHeader("Range") }
+            // A 4 MiB fixture has the initial sample plus three in-range later offsets.
+            // Those later samples run concurrently, so consume every request before asserting.
+            val ranges = (0 until 4).map { server.takeRequest(2, TimeUnit.SECONDS)?.getHeader("Range") }
             assertTrue("bytes=0-16383" in ranges)
             assertTrue("bytes=524288-540671" in ranges)
         } finally {
