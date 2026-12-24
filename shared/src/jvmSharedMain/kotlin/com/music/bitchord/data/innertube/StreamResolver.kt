@@ -1230,7 +1230,6 @@ object StreamResolver {
     }
 
     /**
-     * Whether [url] is a window onto a live broadcast.    /**
      * Whether [url] is a window onto a live broadcast. googlevideo marks those
      * with `live=1` and `source=yt_live_broadcast`; a finished video has neither.
      */
