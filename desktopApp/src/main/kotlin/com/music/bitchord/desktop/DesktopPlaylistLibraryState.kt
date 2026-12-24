@@ -8,12 +8,13 @@ import com.music.bitchord.data.model.LibraryState
  * when both are absent, keep the public Add action discoverable.
  */
 internal fun resolveDesktopPlaylistLibraryState(
+    signedIn: Boolean,
     pageState: LibraryState?,
     playlistId: String,
     publicPlaylist: Boolean,
     accountLibraryContainsPlaylist: Boolean?,
 ): LibraryState? {
-    if (playlistId.isBlank()) return null
+    if (!signedIn || playlistId.isBlank()) return null
     if (!publicPlaylist) return pageState
     accountLibraryContainsPlaylist?.let { inLibrary ->
         return LibraryState(

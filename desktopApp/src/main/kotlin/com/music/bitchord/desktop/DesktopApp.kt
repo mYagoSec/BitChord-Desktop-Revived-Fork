@@ -13243,6 +13243,7 @@ private fun DesktopCollectionPage(
         mutableStateOf(false)
     }
     val resolvedLibraryState = resolveDesktopPlaylistLibraryState(
+        signedIn = signedIn,
         pageState = libraryState,
         playlistId = collection.playlistId,
         publicPlaylist = collection.owned == false,

@@ -13,6 +13,7 @@ class DesktopPlaylistLibraryStateTest {
         assertEquals(
             pageState,
             resolveDesktopPlaylistLibraryState(
+                signedIn = true,
                 pageState = pageState,
                 playlistId = "VLplaylist",
                 publicPlaylist = true,
@@ -26,6 +27,7 @@ class DesktopPlaylistLibraryStateTest {
         assertEquals(
             LibraryState(playlistId = "VLplaylist", saved = true),
             resolveDesktopPlaylistLibraryState(
+                signedIn = true,
                 pageState = null,
                 playlistId = "VLplaylist",
                 publicPlaylist = true,
@@ -35,6 +37,7 @@ class DesktopPlaylistLibraryStateTest {
         assertEquals(
             LibraryState(playlistId = "VLplaylist", saved = false),
             resolveDesktopPlaylistLibraryState(
+                signedIn = true,
                 pageState = null,
                 playlistId = "VLplaylist",
                 publicPlaylist = true,
@@ -48,6 +51,7 @@ class DesktopPlaylistLibraryStateTest {
         assertEquals(
             LibraryState(playlistId = "VLplaylist", saved = true),
             resolveDesktopPlaylistLibraryState(
+                signedIn = true,
                 pageState = LibraryState(playlistId = "VLplaylist", saved = false),
                 playlistId = "VLplaylist",
                 publicPlaylist = true,
@@ -57,6 +61,7 @@ class DesktopPlaylistLibraryStateTest {
         assertEquals(
             LibraryState(playlistId = "VLplaylist", saved = false),
             resolveDesktopPlaylistLibraryState(
+                signedIn = true,
                 pageState = LibraryState(playlistId = "VLplaylist", saved = true),
                 playlistId = "VLplaylist",
                 publicPlaylist = true,
@@ -70,6 +75,7 @@ class DesktopPlaylistLibraryStateTest {
         assertEquals(
             LibraryState(playlistId = "VLplaylist", saved = false),
             resolveDesktopPlaylistLibraryState(
+                signedIn = true,
                 pageState = null,
                 playlistId = "VLplaylist",
                 publicPlaylist = true,
@@ -82,6 +88,7 @@ class DesktopPlaylistLibraryStateTest {
     fun ownedPlaylistsDoNotGainAFabricatedLibraryAction() {
         assertNull(
             resolveDesktopPlaylistLibraryState(
+                signedIn = true,
                 pageState = null,
                 playlistId = "VLplaylist",
                 publicPlaylist = false,
@@ -91,9 +98,23 @@ class DesktopPlaylistLibraryStateTest {
     }
 
     @Test
+    fun signedOutUserDoesNotReceiveLibraryActions() {
+        assertNull(
+            resolveDesktopPlaylistLibraryState(
+                signedIn = false,
+                pageState = LibraryState(playlistId = "VLplaylist", saved = true),
+                playlistId = "VLplaylist",
+                publicPlaylist = true,
+                accountLibraryContainsPlaylist = true,
+            ),
+        )
+    }
+
+    @Test
     fun emptyPlaylistIdentityDoesNotCreateAAction() {
         assertNull(
             resolveDesktopPlaylistLibraryState(
+                signedIn = true,
                 pageState = null,
                 playlistId = "",
                 publicPlaylist = true,

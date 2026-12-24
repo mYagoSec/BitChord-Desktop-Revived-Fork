@@ -5220,3 +5220,12 @@ The Windows manual run reported severe and inconsistent track-start delays, a st
 - The Quick Build failed before desktop tests or packaging could run. The Windows Portable PR workflow for a5bc193 is being checked separately; it must not be treated as a passing validation.
 - Next: run exact-head Windows Portable and Quick Build again, then fix any further compile/test/WebView/native packaging failure from its evidence. No artifact from a5bc193 is distributable.
 - PR #11 remains open/draft/unmerged, based on custom. All development remains on test/integrated-windows-build; no edits to custom or upstream and no merge without explicit approval.
+
+ 
+## 144. Keep public playlist library actions behind active sign-in (2026-12-24)
+
+- A final UI-state audit found that the public-playlist fallback could synthesize an unsaved state when the current Music session was signed out, even though the network lookup itself was correctly gated.
+- The library-state resolver now takes the active sign-in state and returns no action when signed out or when the playlist ID is blank. Signed-in public playlists retain the page-state / active-library membership reconciliation.
+- Added a unit test ensuring a signed-out page cannot expose Add/Remove even if a stale bookmark or membership value is passed in.
+- This is a UI eligibility guard only; no API request, account identity, playback, or playlist mutation behavior changes.
+- Exact-head Windows validation must include this commit before any package is distributed. PR #11 remains open/draft/unmerged; development remains on test/integrated-windows-build, with custom and upstream untouched.
