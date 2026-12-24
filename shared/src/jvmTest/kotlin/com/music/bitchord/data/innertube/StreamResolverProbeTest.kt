@@ -148,7 +148,7 @@ class StreamResolverProbeTest {
                 StreamResolver.probeDesktop(mediaUrl(server, total), localClient()),
             )
             val expectedRanges = offsets.map { start ->
-                "bytes=$start-$${start + 512L * 1024 - 1}"
+                "bytes=$start-${start + 512L * 1024 - 1}"
             }
             val actualRanges = offsets.map { server.takeRequest().getHeader("Range") }
             assertEquals(expectedRanges, actualRanges)
