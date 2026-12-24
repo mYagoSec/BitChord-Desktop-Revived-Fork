@@ -5255,3 +5255,29 @@ The Windows manual run reported severe and inconsistent track-start delays, a st
 - Do not request diagnostic-log uploads through ChatGPT. The user may inspect the local in-app log folder.
 - `YOUTUBE_DATA_CLIENT_ID` is still empty in CI, so custom playlist artwork upload remains dependent on configuring the intended OAuth client ID; do not invent or embed a credential. Ordinary playback is not blocked by this missing configuration.
 - Keep PR #11 open, draft and unmerged, based on `custom`. Continue only on `test/integrated-windows-build`; never edit `custom` or upstream, retarget the PR or merge without explicit user approval.
+
+## 146. JavaFX duplicate JAR cleanup confirmed in official Windows artifact (2026-12-24)
+
+### Exact application commit and CI
+
+- Application/package commit: `90be0d5a5d9025d1b836f8af32642412bff60567` on `test/integrated-windows-build`.
+- Windows Portable ZIP / PR workflow [#51673231802](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51673231802) and Windows Portable Quick Build / push workflow [#51673226483](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51673226483) both completed successfully on the exact application commit.
+- Both workflows passed Windows desktop tests, portable build, JavaFX WebView runtime smoke, Automix native runtime/on-demand model checks, ZIP packaging, in-place updater helper, one-extraction layout validation and upload.
+
+### Final official ZIP audit
+
+- Official user-facing artifact: [BitChord-Custom-Portable-dev-test, artifact 17804012274](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51673231802/artifacts/17804012274). Do not substitute the Quick Build artifact.
+- GitHub size: 411,390,338 bytes; SHA-256 `759c54d3f60d6864f3d67e5a58f153228457f27e563afb46999b67e720b45946`; created 2026-12-24 22:03:33 UTC; expires 2026-12-31 22:03:30 UTC.
+- Downloaded to `/mnt/data/BitChord-Custom-Portable-run51673231802-artifact.zip`; locally calculated size and SHA-256 exactly match GitHub's metadata.
+- Independent archive audit: 351 entries; one root folder `BitChord/`; exactly one `BitChord/BitChord.exe`; one `BitChord/.bitchord-portable`; `BitChord/app/BitChord.cfg` and `BitChord/app/.jpackage.xml` present. Every ZIP CRC passed; no duplicate/unsafe paths, nested ZIP/MSI files or additional EXEs.
+- All five Windows JavaFX module JARs are present only under `BitChord/app/javafx/`. No JavaFX JAR is left in `BitChord/app/`, and the launcher config contains only the expected non-JavaFX app classpath plus `--module-path=$APPDIR/javafx` and `--add-modules=javafx.web`.
+- The previous 457,243,139-byte package contained redundant JavaFX copies. The corrected archive is 411,390,338 bytes, a reduction of 45,852,801 bytes (about 43.75 MiB) with the required modules retained in the named-module path. The packaged app version is `1.8.1430`.
+
+### User validation / remaining constraints
+
+- This official archive is ready for one consolidated manual Windows acceptance pass. It is a portable ZIP whose single extraction creates the `BitChord/` folder directly.
+- Manual playback acceptance remains outstanding: normal/next-track startup, uninterrupted playback through the earlier stall interval, large forward seek with sound/playhead/lyrics aligned, and local review of source-stage diagnostic timing. CI cannot certify real-device audio continuity or latency.
+- Also validate Manual Newest/Oldest persistence and large-list migration/reorder; unavailable-track filtering during reorder; folder counts/row sizing; public playlist Add/Remove without source deletion; Now Playing playlist-origin caption/navigation/sidebar marker; and active account/profile isolation.
+- Do not request diagnostic log uploads through ChatGPT; the in-app local diagnostic folder is available to the user.
+- `YOUTUBE_DATA_CLIENT_ID` remains empty in CI, so custom playlist artwork upload still requires the intended OAuth client ID to be configured. Do not fabricate or embed credentials; normal playback is unaffected.
+- Keep PR #11 open, draft and unmerged, with base `custom`. Continue only on `test/integrated-windows-build`; do not edit `custom` or upstream, retarget, or merge without explicit user approval.
