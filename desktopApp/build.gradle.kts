@@ -773,7 +773,7 @@ compose.desktop {
 // Windows native JARs. Keep the native JARs under $APPDIR/javafx and point only the
 // packaged launcher at that module path; do not alter the development run classpath.
 if (targetOs == "windows") {
-    tasks.named("createDistributable").configure {
+    tasks.matching { it.name == "createDistributable" }.configureEach {
         doLast {
             val appDirectory = project.layout.buildDirectory
                 .dir("compose/binaries/main/app/BitChord/app")
