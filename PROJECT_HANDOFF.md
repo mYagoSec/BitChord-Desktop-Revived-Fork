@@ -5209,3 +5209,14 @@ The Windows manual run reported severe and inconsistent track-start delays, a st
 - Audio continuity and large-seek behavior remain unresolved until confirmed in a real Windows playback session. No codec, bitrate, sample-rate or image-quality reduction is accepted as a shortcut.
 - Do not ask the user to upload diagnostics through ChatGPT; in-app diagnostics remain available locally.
 - PR #11 remains open, draft and unmerged, based on custom. Keep all changes on test/integrated-windows-build; do not change custom, upstream, PR base or merge state without explicit approval.
+
+ 
+## 143. Kotlin local function order in Manual Newest/Oldest (2026-12-24)
+
+- Exact combined head: a5bc1936a1b5d4a1865921e0dd36d9ce5ade5f49.
+- Windows Portable Quick Build [#51667758229](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51667758229) reached Kotlin compilation and stopped at DesktopApp.kt with two unresolved references to setOpenPlaylistManualOrder from the local newest/oldest wrapper functions.
+- Root cause: Kotlin local functions are not available for forward references within this enclosing function. The shared setOpenPlaylistManualOrder implementation appeared below the two wrapper declarations.
+- The fix moves the two wrapper declarations below the shared implementation, preserving their exact enum arguments and the existing UI callback wiring. No playlist migration behavior or server request logic changed.
+- The Quick Build failed before desktop tests or packaging could run. The Windows Portable PR workflow for a5bc193 is being checked separately; it must not be treated as a passing validation.
+- Next: run exact-head Windows Portable and Quick Build again, then fix any further compile/test/WebView/native packaging failure from its evidence. No artifact from a5bc193 is distributable.
+- PR #11 remains open/draft/unmerged, based on custom. All development remains on test/integrated-windows-build; no edits to custom or upstream and no merge without explicit approval.

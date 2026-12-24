@@ -4872,12 +4872,6 @@ internal fun BitChordDesktopApp(
         }
     }
 
-    fun setOpenPlaylistManualNewestFirst() =
-        setOpenPlaylistManualOrder(PlaylistVideoOrder.NEWEST_FIRST)
-
-    fun setOpenPlaylistManualOldestFirst() =
-        setOpenPlaylistManualOrder(PlaylistVideoOrder.NEWEST_LAST)
-
     /** Converts the complete playlist to a draggable Manual arrangement in the selected date order. */
     fun setOpenPlaylistManualOrder(seedOrder: PlaylistVideoOrder) {
         val collection = openedCollection ?: return
@@ -4963,6 +4957,12 @@ internal fun BitChordDesktopApp(
             }
         }
     }
+
+    fun setOpenPlaylistManualNewestFirst() =
+        setOpenPlaylistManualOrder(PlaylistVideoOrder.NEWEST_FIRST)
+
+    fun setOpenPlaylistManualOldestFirst() =
+        setOpenPlaylistManualOrder(PlaylistVideoOrder.NEWEST_LAST)
 
     fun updateOpenPlaylistTitle(browseId: String, title: String) {
         openedCollection = openedCollection
