@@ -1126,16 +1126,22 @@ object YtMusicRepository {
      * name, rather than offering to reorder something it can't.
      */
     suspend fun playlistEntries(browseId: String): Result<List<Song>> = call("entries:$browseId") {
+        val startedAtNanos = System.nanoTime()
         val out = LinkedHashMap<String, Song>()
         val seenTokens = HashSet<String>()
+        var pageCount = 0
         var response = Innertube.browse(browseId)
         while (true) {
             val shelf = InnertubeParser.parsePlaylistShelf(response) ?: break
+            pageCount++
             shelf.songs.forEach { song ->
                 val setVideoId = song.setVideoId ?: error("playlist entry without an id")
                 if (out.putIfAbsent(setVideoId, song) != null) {
                     error("duplicate playlist entry id; refusing to reorder an ambiguous listing")
                 }
+            }
+            if (pageCount == 1 || pageCount % 5 == 0) {
+                Log.d(TAG, "playlist entries paging: pages=$pageCount tracks=${out.size}")
             }
             val token = shelf.continuation ?: break
             // No fixed page cap: a playlist must be read completely before we offer to reorder
@@ -1143,7 +1149,12 @@ object YtMusicRepository {
             if (!seenTokens.add(token)) error("playlist continuation repeated; refusing to reorder an incomplete listing")
             response = Innertube.browseContinuation(token)
         }
-        out.values.toList()
+        val entries = out.values.toList()
+        Log.d(
+            TAG,
+            "playlist entries complete: pages=$pageCount tracks=${entries.size} elapsedMs=${(System.nanoTime() - startedAtNanos) / 1_000_000L}",
+        )
+        entries
     }
 
     /**
@@ -1182,6 +1193,7 @@ object YtMusicRepository {
         require(playlistId.isNotBlank() && browseId.isNotBlank()) {
             "A playlist ID is required to initialize Manual order."
         }
+        val migrationStartedAtNanos = System.nanoTime()
 
         fun entryIds(entries: List<Song>): List<String> {
             val ids = entries.map { song ->
@@ -1201,52 +1213,102 @@ object YtMusicRepository {
                 second.distinct().size == second.size &&
                 first.toSet() == second.toSet()
 
-        val originalEntries = playlistEntries(browseId).getOrThrow()
+        suspend fun readEntries(stage: String): List<Song> {
+            val stageStartedAtNanos = System.nanoTime()
+            val entries = playlistEntries(browseId).getOrThrow()
+            Log.d(
+                TAG,
+                "manual-newest-first stage=$stage tracks=${entries.size} elapsedMs=${(System.nanoTime() - stageStartedAtNanos) / 1_000_000L}",
+            )
+            return entries
+        }
+
+        suspend fun applyServerOrder(order: PlaylistVideoOrder, stage: String) {
+            val stageStartedAtNanos = System.nanoTime()
+            Innertube.setPlaylistVideoOrder(playlistId, order)
+            Log.d(
+                TAG,
+                "manual-newest-first server-sort=$stage order=$order elapsedMs=${(System.nanoTime() - stageStartedAtNanos) / 1_000_000L}",
+            )
+        }
+
+        val originalEntries = readEntries("snapshot")
         val originalIds = entryIds(originalEntries)
         var providerSortChanged = false
         try {
             // Treat the provider call as possibly applied even if its response is lost.
             // The rollback is safe because it re-reads and verifies the exact entry set.
             providerSortChanged = true
-            Innertube.setPlaylistVideoOrder(playlistId, PlaylistVideoOrder.NEWEST_FIRST)
-
-            val newestIds = entryIds(playlistEntries(browseId).getOrThrow())
+            applyServerOrder(PlaylistVideoOrder.NEWEST_FIRST, "newest-first")
+            val newestIds = entryIds(readEntries("newest-first"))
             require(sameEntries(originalIds, newestIds)) {
                 "The playlist changed while its newest-first order was being read. No tracks were moved."
             }
 
-            Innertube.setPlaylistVideoOrder(playlistId, PlaylistVideoOrder.MANUAL)
-            val manualIds = entryIds(playlistEntries(browseId).getOrThrow())
+            applyServerOrder(PlaylistVideoOrder.MANUAL, "manual")
+            val manualIds = entryIds(readEntries("manual-before-moves"))
             require(sameEntries(originalIds, manualIds)) {
                 "The playlist changed while Manual order was being enabled. No tracks were moved."
             }
 
-            playlistMoves(manualIds, newestIds).chunked(MOVE_BATCH).forEach { batch ->
+            val movePlan = playlistMoves(manualIds, newestIds)
+            val batches = movePlan.chunked(MOVE_BATCH)
+            Log.d(
+                TAG,
+                "manual-newest-first plan: tracks=${newestIds.size} moveEntries=${movePlan.size} batches=${batches.size}",
+            )
+            batches.forEachIndexed { index, batch ->
+                val batchStartedAtNanos = System.nanoTime()
                 Innertube.movePlaylistItems(playlistId, batch)
+                Log.d(
+                    TAG,
+                    "manual-newest-first batch=${index + 1}/${batches.size} entries=${batch.size} elapsedMs=${(System.nanoTime() - batchStartedAtNanos) / 1_000_000L}",
+                )
             }
 
-            val verified = playlistEntries(browseId).getOrThrow()
+            val verified = readEntries("verify")
             check(entryIds(verified) == newestIds) {
                 "YouTube did not confirm the complete newest-first Manual order."
             }
+            Log.d(
+                TAG,
+                "manual-newest-first verified: tracks=${verified.size} elapsedMs=${(System.nanoTime() - migrationStartedAtNanos) / 1_000_000L}",
+            )
             PlaylistManualOrderResult(previousOrder = originalIds, songs = verified)
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: Exception) {
+            Log.w(
+                TAG,
+                "manual-newest-first failed after ${(System.nanoTime() - migrationStartedAtNanos) / 1_000_000L}ms: ${failure.javaClass.simpleName}",
+            )
             if (providerSortChanged) {
                 runCatching {
-                    Innertube.setPlaylistVideoOrder(playlistId, PlaylistVideoOrder.MANUAL)
-                    val currentIds = entryIds(playlistEntries(browseId).getOrThrow())
+                    applyServerOrder(PlaylistVideoOrder.MANUAL, "rollback")
+                    val currentIds = entryIds(readEntries("rollback-snapshot"))
                     if (!sameEntries(originalIds, currentIds)) {
                         error("The playlist membership changed; rollback was skipped to avoid moving the wrong entries.")
                     }
-                    playlistMoves(currentIds, originalIds).chunked(MOVE_BATCH).forEach { batch ->
+                    val rollbackBatches = playlistMoves(currentIds, originalIds).chunked(MOVE_BATCH)
+                    rollbackBatches.forEachIndexed { index, batch ->
+                        val batchStartedAtNanos = System.nanoTime()
                         Innertube.movePlaylistItems(playlistId, batch)
+                        Log.w(
+                            TAG,
+                            "manual-newest-first rollback batch=${index + 1}/${rollbackBatches.size} entries=${batch.size} elapsedMs=${(System.nanoTime() - batchStartedAtNanos) / 1_000_000L}",
+                        )
                     }
-                    check(entryIds(playlistEntries(browseId).getOrThrow()) == originalIds) {
+                    check(entryIds(readEntries("rollback-verify")) == originalIds) {
                         "The previous playlist order could not be verified after rollback."
                     }
-                }.onFailure(failure::addSuppressed)
+                    Log.w(TAG, "manual-newest-first rollback verified")
+                }.onFailure { rollbackFailure ->
+                    Log.w(
+                        TAG,
+                        "manual-newest-first rollback failed: ${rollbackFailure.javaClass.simpleName}",
+                    )
+                    failure.addSuppressed(rollbackFailure)
+                }
             }
             throw failure
         }

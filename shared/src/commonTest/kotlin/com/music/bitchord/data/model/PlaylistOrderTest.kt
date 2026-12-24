@@ -66,6 +66,17 @@ class PlaylistOrderTest {
     }
 
     @Test
+    fun thousandPlusEntryPlaylistsProduceACompleteBoundedMovePlan() {
+        val current = (1..1_200).map { "entry-$it" }
+        val target = current.reversed()
+        val moves = playlistMoves(current, target)
+
+        assertEquals(1_199, moves.size)
+        assertEquals(24, moves.chunked(50).size)
+        assertEquals(target, apply(current, moves))
+    }
+
+    @Test
     fun duplicateEntryIdsAreRejected() {
         assertTrue(playlistMoves(listOf("a", "a", "b"), listOf("a", "b", "a")).isEmpty())
     }

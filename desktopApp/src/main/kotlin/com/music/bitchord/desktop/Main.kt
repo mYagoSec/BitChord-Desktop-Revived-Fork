@@ -42,6 +42,9 @@ import kotlinx.coroutines.swing.Swing
 import org.jetbrains.compose.resources.painterResource
 
 fun main() {
+    DesktopTrackLog.installCrashHandler()
+    DesktopTrackLog.collectPreviousJvmFatalReports()
+    DesktopTrackLog.log("application process started")
     DesktopStartupDiagnostics.processEntry()
     val bootstrapStarted = System.nanoTime()
     DesktopStartupDiagnostics.record(DesktopStartupDiagnostics.Milestone.BOOTSTRAP_START)

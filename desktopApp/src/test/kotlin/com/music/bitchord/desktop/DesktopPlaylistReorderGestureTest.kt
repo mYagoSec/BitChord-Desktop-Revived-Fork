@@ -82,4 +82,26 @@ class DesktopPlaylistReorderGestureTest {
             advanceDesktopPlaylistReorder(0, 1, Float.NaN, 56f),
         )
     }
+    @Test
+    fun filteredRowsTranslateMovesAcrossHiddenEntriesWithoutReorderingByVisibleIndex() {
+        val mapped = mapDesktopFilteredReorderMoves(
+            visibleIndices = listOf(0, 2, 3, 4),
+            visibleMoves = listOf(0 to 1, 1 to 2),
+        )
+
+        assertEquals(listOf(0 to 2, 2 to 3), mapped.moves)
+        assertEquals(listOf(1, 2, 3, 4), mapped.visibleIndices)
+    }
+
+    @Test
+    fun filteredRowsTranslateUpwardMovesWhileKeepingHiddenEntriesInPlace() {
+        val mapped = mapDesktopFilteredReorderMoves(
+            visibleIndices = listOf(1, 2, 4, 5),
+            visibleMoves = listOf(2 to 1, 1 to 0),
+        )
+
+        assertEquals(listOf(4 to 2, 2 to 1), mapped.moves)
+        assertEquals(listOf(1, 2, 3, 5), mapped.visibleIndices)
+    }
+
 }

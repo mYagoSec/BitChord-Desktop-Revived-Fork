@@ -38,17 +38,18 @@ internal fun desktopPlaylistNowPlayingVisual(
     currentTitleColor: Color,
     inactiveTitleColor: Color,
 ): DesktopPlaylistNowPlayingVisual {
-    val redCurrentPlaylistEntry =
-        isPlaylist && isCurrentEntry && accentMode == DesktopAccentMode.APPLE_MUSIC_RED
+    val currentPlaylistEntry = isPlaylist && isCurrentEntry
+    val redCurrentPlaylistEntry = currentPlaylistEntry && accentMode == DesktopAccentMode.APPLE_MUSIC_RED
     return DesktopPlaylistNowPlayingVisual(
-        showEqualizer = redCurrentPlaylistEntry,
+        // The current track must be identifiable in every accent mode; only its color changes.
+        showEqualizer = currentPlaylistEntry,
         titleColor = when {
             redCurrentPlaylistEntry -> DESKTOP_APPLE_MUSIC_RED
             isCurrentEntry -> currentTitleColor
             else -> inactiveTitleColor
         },
-        indicatorColor = DESKTOP_APPLE_MUSIC_RED,
-        animateIndicator = redCurrentPlaylistEntry && isActivelyAdvancing && !reduceAnimation,
+        indicatorColor = if (redCurrentPlaylistEntry) DESKTOP_APPLE_MUSIC_RED else currentTitleColor,
+        animateIndicator = currentPlaylistEntry && isActivelyAdvancing && !reduceAnimation,
     )
 }
 

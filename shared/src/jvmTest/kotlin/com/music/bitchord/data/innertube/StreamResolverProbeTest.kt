@@ -127,102 +127,94 @@ class StreamResolverProbeTest {
 
 
     @Test
-    fun `desktop probe samples the five range windows seen in the Windows log`() = runBlocking {
-        val server = MockWebServer()
-        val total = 5L * 1024 * 1024
-        val offsets = listOf(0L, 512L * 1024, 1024L * 1024, 3584L * 1024, 4096L * 1024)
-        offsets.forEach { start ->
-            val end = start + 512L * 1024 - 1
-            server.enqueue(
-                MockResponse()
-                    .setResponseCode(206)
-                    .setHeader("Content-Type", "audio/webm")
-                    .setHeader("Content-Range", "bytes $start-$end/$total")
-                    .setBody("a".repeat(512 * 1024)),
-            )
-        }
+    fun `desktop probe samples all five observed offsets with small ranges`() = runBlocking {
+        val server = rangeServer(contentLength = 5L * 1024 * 1024)
         server.start()
         try {
             assertEquals(
                 StreamResolver.Probe.OK,
-                StreamResolver.probeDesktop(mediaUrl(server, total), localClient()),
+                StreamResolver.probeDesktop(mediaUrl(server, 5L * 1024 * 1024), localClient()),
             )
-            val expectedRanges = offsets.map { start ->
-                "bytes=$start-${start + 512L * 1024 - 1}"
+            val actual = (0 until 5).map {
+                server.takeRequest(2, TimeUnit.SECONDS)?.getHeader("Range")
             }
-            val actualRanges = offsets.map { server.takeRequest().getHeader("Range") }
-            assertEquals(expectedRanges, actualRanges)
+            val expected = setOf(0L, 512L * 1024, 1024L * 1024, 3584L * 1024, 4096L * 1024)
+                .map { start -> "bytes=$start-${start + 16L * 1024 - 1}" }.toSet()
+            assertEquals(expected, actual.toSet())
         } finally {
             server.shutdown()
         }
     }
 
     @Test
-    fun `desktop probe rejects a refusal in the second real playback window`() = runBlocking {
-        val server = MockWebServer()
-        server.enqueue(
-            MockResponse()
-                .setResponseCode(206)
-                .setHeader("Content-Type", "audio/webm")
-                .setHeader("Content-Range", "bytes 0-524287/4194304")
-                .setBody("a".repeat(512 * 1024)),
+    fun `desktop probe rejects a definitive refusal at the second observed offset`() = runBlocking {
+        val server = rangeServer(
+            contentLength = 4L * 1024 * 1024,
+            refusedOffsets = setOf(512L * 1024),
         )
-        server.enqueue(MockResponse().setResponseCode(403).setBody("forbidden"))
         server.start()
         try {
             assertEquals(
                 StreamResolver.Probe.REFUSED,
                 StreamResolver.probeDesktop(mediaUrl(server, 4L * 1024 * 1024), localClient()),
             )
-            assertEquals("bytes=0-524287", server.takeRequest().getHeader("Range"))
-            assertEquals("bytes=524288-1048575", server.takeRequest().getHeader("Range"))
+            val ranges = (0 until 2).map { server.takeRequest(2, TimeUnit.SECONDS)?.getHeader("Range") }
+            assertTrue("bytes=0-16383" in ranges)
+            assertTrue("bytes=524288-540671" in ranges)
         } finally {
             server.shutdown()
         }
     }
 
-
     @Test
-    fun `desktop probe rejects a refusal at the observed 3 point 5 MiB offset`() = runBlocking {
-        val server = MockWebServer()
-        val total = 5L * 1024 * 1024
-        val successfulOffsets = listOf(0L, 512L * 1024, 1024L * 1024)
-        successfulOffsets.forEach { start ->
-            val end = start + 512L * 1024 - 1
-            server.enqueue(
-                MockResponse()
-                    .setResponseCode(206)
-                    .setHeader("Content-Type", "audio/webm")
-                    .setHeader("Content-Range", "bytes $start-$end/$total")
-                    .setBody("a".repeat(512 * 1024)),
-            )
-        }
-        server.enqueue(MockResponse().setResponseCode(403).setBody("forbidden"))
+    fun `desktop probe rejects a definitive refusal at the observed 3 point 5 MiB offset`() = runBlocking {
+        val server = rangeServer(
+            contentLength = 5L * 1024 * 1024,
+            refusedOffsets = setOf(3584L * 1024),
+        )
         server.start()
         try {
             assertEquals(
                 StreamResolver.Probe.REFUSED,
-                StreamResolver.probeDesktop(mediaUrl(server, total), localClient()),
+                StreamResolver.probeDesktop(mediaUrl(server, 5L * 1024 * 1024), localClient()),
             )
-            val expectedRanges = listOf(0L, 512L * 1024, 1024L * 1024, 3584L * 1024).map { start ->
-                "bytes=$start-${start + 512L * 1024 - 1}"
-            }
-            val actualRanges = expectedRanges.indices.map { server.takeRequest().getHeader("Range") }
-            assertEquals(expectedRanges, actualRanges)
+            val ranges = (0 until 4).map { server.takeRequest(2, TimeUnit.SECONDS)?.getHeader("Range") }
+                .filterNotNull()
+            assertTrue("bytes=3670016-3686399" in ranges)
         } finally {
             server.shutdown()
         }
     }
 
     @Test
-    fun `desktop probe rejects a truncated range body even when it has the right headers`() = runBlocking {
+    fun `slow later range samples do not hold up a playable initial stream`() = runBlocking {
+        val server = rangeServer(
+            contentLength = 5L * 1024 * 1024,
+            delayedOffsets = setOf(512L * 1024, 1024L * 1024, 3584L * 1024, 4096L * 1024),
+        )
+        server.start()
+        try {
+            val started = System.nanoTime()
+            assertEquals(
+                StreamResolver.Probe.OK,
+                StreamResolver.probeDesktop(mediaUrl(server, 5L * 1024 * 1024), localClient()),
+            )
+            val elapsedMs = (System.nanoTime() - started) / 1_000_000L
+            assertTrue(elapsedMs < 2_500L, "preflight blocked for ${elapsedMs}ms")
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `desktop probe rejects a truncated sample body even when headers are valid`() = runBlocking {
         val server = MockWebServer()
         server.enqueue(
             MockResponse()
                 .setResponseCode(206)
                 .setHeader("Content-Type", "audio/webm")
-                .setHeader("Content-Range", "bytes 0-524287/4194304")
-                .setChunkedBody("a".repeat(16 * 1024), 1024),
+                .setHeader("Content-Range", "bytes 0-16383/4194304")
+                .setChunkedBody("a".repeat(8 * 1024), 1024),
         )
         server.start()
         try {
@@ -230,32 +222,50 @@ class StreamResolverProbeTest {
                 StreamResolver.Probe.UNREACHABLE,
                 StreamResolver.probeDesktop(mediaUrl(server, 4L * 1024 * 1024), localClient()),
             )
-            assertEquals("bytes=0-524287", server.takeRequest().getHeader("Range"))
+            assertEquals("bytes=0-16383", server.takeRequest().getHeader("Range"))
         } finally {
             server.shutdown()
         }
     }
 
     @Test
-    fun `desktop probe limits itself to the windows that exist in a short track`() = runBlocking {
-        val server = MockWebServer()
-        server.enqueue(
-            MockResponse()
-                .setResponseCode(206)
-                .setHeader("Content-Type", "audio/webm")
-                .setHeader("Content-Range", "bytes 0-399999/400000")
-                .setBody("a".repeat(400_000)),
-        )
+    fun `desktop probe only samples offsets that exist for a short track`() = runBlocking {
+        val server = rangeServer(contentLength = 400_000L)
         server.start()
         try {
             assertEquals(
                 StreamResolver.Probe.OK,
                 StreamResolver.probeDesktop(mediaUrl(server, 400_000L), localClient()),
             )
-            assertEquals("bytes=0-399999", server.takeRequest().getHeader("Range"))
+            assertEquals("bytes=0-16383", server.takeRequest().getHeader("Range"))
             assertEquals(null, server.takeRequest(100, TimeUnit.MILLISECONDS))
         } finally {
             server.shutdown()
+        }
+    }
+
+    private fun rangeServer(
+        contentLength: Long,
+        refusedOffsets: Set<Long> = emptySet(),
+        delayedOffsets: Set<Long> = emptySet(),
+    ): MockWebServer = MockWebServer().apply {
+        dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                val start = request.getHeader("Range")
+                    ?.substringAfter("bytes=")
+                    ?.substringBefore('-')
+                    ?.toLongOrNull()
+                    ?: return MockResponse().setResponseCode(400)
+                if (start in refusedOffsets) return MockResponse().setResponseCode(403).setBody("forbidden")
+                val end = minOf(start + 16L * 1024 - 1, contentLength - 1)
+                val response = MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("Content-Type", "audio/webm")
+                    .setHeader("Content-Range", "bytes $start-$end/$contentLength")
+                    .setBody("a".repeat((end - start + 1).toInt()))
+                if (start in delayedOffsets) response.setBodyDelay(5, TimeUnit.SECONDS)
+                return response
+            }
         }
     }
 

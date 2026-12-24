@@ -12,6 +12,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -912,9 +914,9 @@ object StreamResolver {
         if (!parsed.host.endsWith(".googlevideo.com")) return probe(url, client)
 
         val length = parsed.queryParameter("clen")?.toLongOrNull()?.takeIf { it > 0L }
-        // The user's captured Windows log showed refusals not only at 512 KiB / 1 MiB,
-        // but also at 3.5 MiB and 4 MiB. Sample those exact later windows before handing
-        // a URL to the decoder; short tracks naturally skip offsets beyond their length.
+        // Keep the offsets that previously produced CDN refusals, but never download five full
+        // playback windows before a track can start. The actual reader still verifies each full
+        // 512 KiB window and performs its existing background URL recovery when needed.
         val offsets = listOf(
             0L,
             DESKTOP_RANGE_WINDOW_BYTES,
@@ -922,22 +924,69 @@ object StreamResolver {
             DESKTOP_RANGE_WINDOW_BYTES * 7,
             DESKTOP_RANGE_WINDOW_BYTES * 8,
         ).filter { length == null || it < length }
-        for (start in offsets) {
-            val verdict = probeDesktopRange(url, start, length, client)
-            if (verdict != Probe.OK) return verdict
+        val firstOffset = offsets.firstOrNull() ?: return Probe.OK
+        val first = withTimeoutOrNull(DESKTOP_INITIAL_PROBE_BUDGET_MS) {
+            probeDesktopRange(
+                url = url,
+                start = firstOffset,
+                knownLength = length,
+                client = client,
+                requestedBytes = DESKTOP_PREFLIGHT_SAMPLE_BYTES,
+            )
+        } ?: Probe.UNREACHABLE
+        if (first != Probe.OK) {
+            TrackLog.w(TAG, "desktop initial range preflight did not pass: $first")
+            return first
+        }
+
+        val laterOffsets = offsets.drop(1)
+        if (laterOffsets.isEmpty()) return Probe.OK
+
+        // The later windows are independent. Sample them concurrently under one shared budget;
+        // slow or transient misses are inconclusive, not a reason to delay a valid first window.
+        // A definitive CDN refusal still rejects the client immediately.
+        val laterResults = try {
+            withTimeoutOrNull(DESKTOP_LATE_PROBE_BUDGET_MS) {
+                coroutineScope {
+                    laterOffsets.map { start ->
+                        async {
+                            probeDesktopRange(
+                                url = url,
+                                start = start,
+                                knownLength = length,
+                                client = client,
+                                requestedBytes = DESKTOP_PREFLIGHT_SAMPLE_BYTES,
+                            ).also { verdict ->
+                                if (verdict == Probe.REFUSED) throw DesktopRangeRefusedException()
+                            }
+                        }
+                    }.awaitAll()
+                }
+            }
+        } catch (_: DesktopRangeRefusedException) {
+            return Probe.REFUSED
+        }
+
+        if (laterResults == null) {
+            TrackLog.w(TAG, "desktop later range preflight exceeded its budget; runtime range recovery remains enabled")
+        } else if (laterResults.any { it == Probe.UNREACHABLE }) {
+            TrackLog.w(TAG, "desktop later range preflight was inconclusive; runtime range recovery remains enabled")
         }
         return Probe.OK
     }
+
+    private class DesktopRangeRefusedException : Exception()
 
     private suspend fun probeDesktopRange(
         url: String,
         start: Long,
         knownLength: Long?,
         client: OkHttpClient,
+        requestedBytes: Long = DESKTOP_RANGE_WINDOW_BYTES,
     ): Probe {
         val expectedBytes = knownLength
-            ?.let { minOf(DESKTOP_RANGE_WINDOW_BYTES, it - start) }
-            ?: DESKTOP_RANGE_WINDOW_BYTES
+            ?.let { minOf(requestedBytes, it - start) }
+            ?: requestedBytes
         if (expectedBytes <= 0L) return Probe.OK
         val end = start + expectedBytes - 1L
         val builder = okhttp3.Request.Builder()
@@ -978,8 +1027,6 @@ object StreamResolver {
                             body == null -> Probe.UNREACHABLE
                             body.contentLength() >= 0L && body.contentLength() != expectedBytes ->
                                 Probe.REFUSED
-                            // Do not accept the headers or a small prefix alone. AVIO will need the
-                            // whole window; insist that every byte is available before handoff.
                             body.source().request(expectedBytes) -> Probe.OK
                             else -> Probe.UNREACHABLE
                         }
@@ -1013,7 +1060,16 @@ object StreamResolver {
 
     private const val PROBE_TIMEOUT_SECONDS = 6L
 
-    /** Must match DesktopRangeStream.DEFAULT_WINDOW: validation and playback ask the CDN identically. */
+    /** First-byte preflight budget; a slow client is skipped instead of holding the queue. */
+    private const val DESKTOP_INITIAL_PROBE_BUDGET_MS = 2_000L
+
+    /** Shared budget for the remaining observed byte-range offsets. */
+    private const val DESKTOP_LATE_PROBE_BUDGET_MS = 1_200L
+
+    /** Small preflight sample; the playback reader still verifies the full window. */
+    private const val DESKTOP_PREFLIGHT_SAMPLE_BYTES = 16L * 1024L
+
+    /** Must match DesktopRangeStream.DEFAULT_WINDOW for actual playback reads. */
     private const val DESKTOP_RANGE_WINDOW_BYTES = 512L * 1024L
 
     /** Same client-walk budget as DesktopStreamClient; NewPipe remains the fallback. */

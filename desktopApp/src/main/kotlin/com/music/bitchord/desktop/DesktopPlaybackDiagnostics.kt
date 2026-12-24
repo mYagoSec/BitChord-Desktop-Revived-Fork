@@ -5,9 +5,9 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
-/** Opt in with -Dbitchord.playback.diagnostics=true for per-track startup timing details. */
+/** Per-track startup timings are on by default; opt out with -Dbitchord.playback.diagnostics.disabled=true. */
 internal object DesktopPlaybackDiagnostics {
-    val enabled = java.lang.Boolean.getBoolean("bitchord.playback.diagnostics")
+    val enabled = !java.lang.Boolean.getBoolean("bitchord.playback.diagnostics.disabled")
     private val sequence = AtomicLong()
     private val logger by lazy {
         java.util.concurrent.ThreadPoolExecutor(1, 1, 30, java.util.concurrent.TimeUnit.SECONDS,

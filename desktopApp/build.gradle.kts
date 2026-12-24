@@ -648,6 +648,8 @@ compose.desktop {
     application {
         mainClass = composeMainClass
         jvmArgs("-Xms32m", "-Xmx512m")
+        // HotSpot native fatal errors are collected from this report on the next launch.
+        jvmArgs("-XX:ErrorFile=hs_err_pid%p.log")
         jvmArgs(
             "-XX:MaxDirectMemorySize=128m",
             "-XX:ReservedCodeCacheSize=128m",

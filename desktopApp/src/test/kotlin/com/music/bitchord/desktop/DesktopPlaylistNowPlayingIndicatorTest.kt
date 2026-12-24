@@ -48,12 +48,13 @@ class DesktopPlaylistNowPlayingIndicatorTest {
     }
 
     @Test
-    fun `Current accent mode preserves row title and track number appearance`() {
+    fun `Current accent mode still shows the current playlist row indicator`() {
         val result = visual(accentMode = DesktopAccentMode.CURRENT)
 
-        assertFalse(result.showEqualizer)
+        assertTrue(result.showEqualizer)
         assertEquals(currentTitle, result.titleColor)
-        assertFalse(result.animateIndicator)
+        assertEquals(currentTitle, result.indicatorColor)
+        assertTrue(result.animateIndicator)
     }
 
     @Test
