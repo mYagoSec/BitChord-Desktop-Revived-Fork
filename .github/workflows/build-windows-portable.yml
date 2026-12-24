@@ -125,6 +125,10 @@ jobs:
         run: |
           .\gradlew.bat :desktopApp:createDistributable "-Pbitchord.version=${{ steps.meta.outputs.version }}" "-Pbitchord.cmakePath=${{ steps.native-tools.outputs.cmakePath }}" "-Pbitchord.requireNativeAnalysis=true" --build-cache
 
+      - name: Verify packaged JavaFX WebView runtime
+        shell: pwsh
+        run: ./desktopApp/packaging/tests/windows-javafx-webview-smoke.ps1
+
       - name: Verify Automix native runtime and on-demand model packaging
         shell: pwsh
         run: ./desktopApp/packaging/tests/windows-automix-check.ps1

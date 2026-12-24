@@ -738,6 +738,8 @@ compose.desktop {
                 // Without this module the slim production runtime crashes in twkExecuteScript,
                 // while development runs work because the full JDK already contains it.
                 "jdk.jsobject",
+                // JavaFX WebEngine references DOM APIs supplied by this runtime module.
+                "jdk.xml.dom",
                 "jdk.localedata",
                 "jdk.security.auth",
                 "jdk.unsupported",
@@ -763,4 +765,83 @@ compose.desktop {
         }
     }
 
+}
+
+
+// JavaFX 21 must be resolved as named modules, not as classpath JARs. The regular
+// Gradle runtime dependencies include tiny platform-neutral stubs as well as the
+// Windows native JARs. Keep the native JARs under $APPDIR/javafx and point only the
+// packaged launcher at that module path; do not alter the development run classpath.
+if (targetOs == "windows") {
+    tasks.named("createDistributable").configure {
+        doLast {
+            val appDirectory = project.layout.buildDirectory
+                .dir("compose/binaries/main/app/BitChord/app")
+                .get()
+                .asFile
+            check(appDirectory.isDirectory) {
+                "jpackage app directory was not created: ${appDirectory.absolutePath}"
+            }
+
+            val expectedModules = listOf("base", "graphics", "controls", "media", "web")
+            val platformJars = appDirectory.listFiles().orEmpty().filter { file ->
+                file.isFile && file.name.startsWith("javafx-") &&
+                    file.name.contains("-win-") && file.name.endsWith(".jar")
+            }
+            val selectedJars = expectedModules.map { module ->
+                val matches = platformJars.filter { it.name.startsWith("javafx-$module-") }
+                check(matches.size == 1) {
+                    "Expected exactly one Windows JavaFX $module module JAR, found ${matches.size}"
+                }
+                matches.single()
+            }
+
+            val moduleDirectory = File(appDirectory, "javafx")
+            if (moduleDirectory.exists()) {
+                check(moduleDirectory.deleteRecursively()) {
+                    "Could not clear stale JavaFX module directory"
+                }
+            }
+            check(moduleDirectory.mkdirs() || moduleDirectory.isDirectory) {
+                "Could not create JavaFX module directory: ${moduleDirectory.absolutePath}"
+            }
+            selectedJars.forEach { jar ->
+                jar.copyTo(File(moduleDirectory, jar.name), overwrite = true)
+            }
+
+            val launcherConfig = File(appDirectory, "BitChord.cfg")
+            check(launcherConfig.isFile) {
+                "jpackage launcher configuration is missing: ${launcherConfig.absolutePath}"
+            }
+            val configLines = launcherConfig.readLines(Charsets.UTF_8)
+            val classpathJavaFx = configLines.filter { line ->
+                line.startsWith("app.classpath=") && line.contains("javafx-")
+            }
+            check(classpathJavaFx.size >= expectedModules.size) {
+                "Expected JavaFX classpath entries to remove; found ${classpathJavaFx.size}"
+            }
+            val filteredConfig = configLines.filterNot { line ->
+                line.startsWith("app.classpath=") && line.contains("javafx-")
+            }
+            val moduleOptions = listOf(
+                "java-options=--module-path=\$APPDIR/javafx",
+                "java-options=--add-modules=javafx.web",
+            )
+            check(moduleOptions.none { it in filteredConfig }) {
+                "JavaFX module launcher options were already present; refusing to duplicate them"
+            }
+            launcherConfig.writeText(
+                (filteredConfig + moduleOptions).joinToString("\n", postfix = "\n"),
+                Charsets.UTF_8,
+            )
+            check(launcherConfig.readLines(Charsets.UTF_8).none { line ->
+                line.startsWith("app.classpath=") && line.contains("javafx-")
+            }) {
+                "JavaFX JARs are still present on the packaged application classpath"
+            }
+            logger.lifecycle(
+                "JavaFX WebView modules staged: ${selectedJars.size} Windows modules; launcher module path configured",
+            )
+        }
+    }
 }
