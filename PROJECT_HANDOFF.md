@@ -4902,8 +4902,8 @@ O usuário testou a build #397 e reportou que as correções anteriores de playl
 
 ### Limites e validação ainda necessários
 
-- Essas alterações ainda precisam compilar e passar a execução Windows Portable do head exato. Não declarar a rodada aprovada nem preparar entrega ao usuário até a CI terminar com sucesso.
-- O workflow build-windows-portable.yml agora também dispara em push apenas para test/integrated-windows-build, além de continuar disponível por workflow_dispatch/workflow_call; assim, o head de código desta rodada recebe uma execução Windows Portable automática sem depender de disparo manual.
+- As alterações desta seção foram compiladas e validadas no Windows Portable #400 e Quick Build #3, no commit de código `6788e2b763cd5cbb279f466aa9d01eece9327e96`. Os testes desktop, o build portable, runtime/modelos, ZIP e updater passaram. A validação automatizada está verde; falta aceitação manual do usuário no Windows.
+- O workflow `build-windows-portable.yml` dispara em push para `test/integrated-windows-build` e em PR; para este código, as execuções exatas #400 e Quick Build #3 concluíram com sucesso. Os #401/#4 foram disparados apenas pelo commit de handoff documental posterior e continuam pendentes no momento deste snapshot.
 - A migração Manual/newest-first é deliberadamente explícita para não destruir a ordem personalizada já salva de uma playlist antiga. A ordem Manual atual só é convertida quando o usuário escolhe a ação correspondente no menu.
 - O usuário reportou que os travamentos de reprodução continuam. O código atual já possui reação a HTTP 403/404/410 de ranges do YouTube, prepara uma fonte alternativa e recupera o decoder quando ele falha; o log previamente fornecido comprovava 403 em pedidos de range, mas não identificava por que a troca de fonte não eliminou os cortes. Nenhuma alteração cega de codec, qualidade ou buffer foi feita nesta rodada. Marcar áudio como **não resolvido** e não dizer que foi corrigido.
 - O usuário não consegue enviar novos logs/arquivos pelo ChatGPT. Não insistir em upload nem repetir pedido de hs_err_pid; usar somente evidência já disponível e instrumentação segura do app, sem alegar diagnóstico não comprovado.
@@ -4926,22 +4926,21 @@ O usuário pediu três integrações de navegação: ações visíveis para adic
 
 ### Correção da validação anterior e pendências
 
-- Windows Portable #399 (51458941718) e Windows Portable Quick Build (51458927348), no head 268ca61981c23e13dea39ad8ddc78730cd4b637b, falharam na etapa :desktopApp:compileKotlin: o wrapper desktop já chamava setManualPlaylistOrderFromNewestFirst, mas a primeira alteração no repository compartilhado não havia incluído a implementação exportada PlaylistManualOrderResult + método. A origem foi corrigida acrescentando o modelo público e a operação transacional completa em YtMusicRepository.kt; a próxima CI deve validar esse método e as mudanças novas em conjunto.
-- A operação Manual/newest-first agora marca a possibilidade de alteração remota antes de enviar o primeiro pedido de ordenação, para também executar rollback caso o YouTube aplique a alteração mas a resposta se perca. Ela continua a reler o conjunto de IDs antes/depois e verificar a ordem final.
-- O head com as ações de biblioteca, identidade de origem e sidebar marker ainda precisa passar pela CI Windows completa. Não entregar ZIP nem declarar pronto antes da execução verde e do audit do artifact.
-- Depois da CI, validar em uma única rodada manual: Add to library e Remove from library atualizam a biblioteca sem excluir a playlist; Now Playing mostra a playlist sob o handle/na legenda de origem e abre a página correta ao clicar, sem deslocar controles; o play aparece somente na playlist de origem que esteja presente na sidebar, inclusive com sidebar recolhida; verificar também conta remota e playlist local.
-- Os problemas de carregamento/ordenação de playlists continuam sob a validação consolidada da seção 130. Os travamentos de áudio ainda não estão resolvidos e não devem ser marcados como tal sem nova evidência.
-- PR #11 permanece open/draft/unmerged, base custom; todas as alterações permanecem exclusivamente em test/integrated-windows-build. Não editar custom, não retarget e não fazer merge sem autorização explícita.
-
+- Windows Portable #399 (51458941718) e Quick Build #2 (51458927348), no head `268ca61981c23e13dea39ad8ddc78730cd4b637b`, falharam em `:desktopApp:compileKotlin` porque o wrapper desktop já chamava `setManualPlaylistOrderFromNewestFirst`, mas a primeira alteração compartilhada ainda não exportava `PlaylistManualOrderResult` + o método correspondente. A correção foi incluída em `YtMusicRepository.kt`; Windows Portable #400 e Quick Build #3 passaram no commit de código `6788e2b...`, validando essa implementação e as mudanças da seção.
+- A operação Manual/newest-first marca a possibilidade de alteração remota antes de enviar o primeiro pedido de ordenação, para tentar rollback também se o YouTube aplicar a alteração mas a resposta se perder. Ela relê e verifica os IDs antes/depois. Falhas durante cancelamento continuam sendo uma área de cautela; não presumir atomicidade perfeita do serviço remoto.
+- As integrações de biblioteca/origem do Now Playing passaram pelos testes de unidade e Windows CI no #400. O artifact exato foi baixado e inspecionado conforme a seção 132. Ainda não houve aceitação manual.
+- Após a CI, validar em uma única rodada manual: Add/Remove from library sem excluir a playlist; origem no Now Playing abre a página correta; marcador aparece somente na playlist de origem, respeitando conta e playlist local; sidebar recolhida preserva geometria.
+- Os problemas de carregamento/ordenação de playlists continuam sob a validação consolidada da seção 130. Os travamentos de áudio permanecem **não resolvidos**.
+- PR #11 permanece open/draft/unmerged, base `custom`; todas as alterações permanecem exclusivamente em `test/integrated-windows-build`. Não editar `custom`, não retarget e não fazer merge sem aprovação explícita.
 
 ## 132. Windows Portable ZIP #400 — playlist library and playback origin are CI-green (2026-12-23)
 
 ### Current state
 
-- Branch head: `6788e2b763cd5cbb279f466aa9d01eece9327e96`.
-- PR #11: open, draft, unmerged; base `custom`; head matches the working branch. No merge and no push to upstream.
+- **Application-code head:** `6788e2b763cd5cbb279f466aa9d01eece9327e96`.
+- **Current branch / PR head:** a later documentation-only commit (the file's latest commit metadata is authoritative); no application code changed after `6788e2b`. PR #11 remains open, draft, unmerged; base `custom`; head `test/integrated-windows-build`. No merge and no push to upstream.
 - Windows Portable #400 and Quick Build #3 both passed for the exact head. The Windows job passed all tests/build/package/Automix/update/artifact stages; no test failure was reported.
-- Artifact #400 was downloaded, hash-verified and ZIP-inspected. It is the version `1.8.1400` direct one-extraction archive described in Section 132's current-state block above. It is ready for one consolidated manual Windows acceptance pass, not yet user-validated.
+- Artifact #400 was downloaded, hash-verified and ZIP-inspected. It is the version `1.8.1400` direct one-extraction archive described in the artifact summary above. It is ready for one consolidated manual Windows acceptance pass, not yet user-validated.
 
 ### Implemented in the validated source
 
@@ -4972,7 +4971,7 @@ O usuário pediu três integrações de navegação: ações visíveis para adic
 ## 133. Handoff state synchronized with current PR head (2026-12-23)
 
 - The application-code commit remains `6788e2b763cd5cbb279f466aa9d01eece9327e96`; there are no application-source changes after it.
-- The current PR/branch head before this documentation-only synchronization was `cf4b5db0101e341d79d7ac7901cd2f350c22b16f`. This synchronization itself is also documentation-only; the file's commit metadata is the authoritative current documentation HEAD.
+- The current PR/branch head before the latest documentation-only synchronization was `b66f3e3d10789187245bf834ac4ef23e859489f5`. The synchronization itself is also documentation-only; inspect the latest commit metadata for the exact current documentation HEAD.
 - PR #11 was refreshed: open, draft, unmerged, base `custom`, head `test/integrated-windows-build`. The `custom` branch and upstream remain untouched.
 - Windows Portable #400 + Quick Build #3 validate the exact app-code head. The subsequent docs-only commit `cf4b5db` triggered #401 (pull_request) and #4 (push); at the time of this update both were still in progress at the Windows desktop test stage. No result should be claimed until those runs complete.
 - Artifact #400 remains the latest completed, directly extractable and independently inspected portable package; no build is implied by a docs-only handoff update.
