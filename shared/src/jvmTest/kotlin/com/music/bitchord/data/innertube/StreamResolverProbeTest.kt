@@ -191,7 +191,8 @@ class StreamResolverProbeTest {
                 StreamResolver.Probe.REFUSED,
                 StreamResolver.probeDesktop(mediaUrl(server, 5L * 1024 * 1024), localClient()),
             )
-            val ranges = (0 until 4).map { server.takeRequest(2, TimeUnit.SECONDS)?.getHeader("Range") }
+            // Initial sample plus all four independent later offsets may complete in any order.
+            val ranges = (0 until 5).map { server.takeRequest(2, TimeUnit.SECONDS)?.getHeader("Range") }
                 .filterNotNull()
             assertTrue("bytes=3670016-3686399" in ranges)
         } finally {
