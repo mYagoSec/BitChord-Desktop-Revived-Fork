@@ -5229,3 +5229,29 @@ The Windows manual run reported severe and inconsistent track-start delays, a st
 - Added a unit test ensuring a signed-out page cannot expose Add/Remove even if a stale bookmark or membership value is passed in.
 - This is a UI eligibility guard only; no API request, account identity, playback, or playlist mutation behavior changes.
 - Exact-head Windows validation must include this commit before any package is distributed. PR #11 remains open/draft/unmerged; development remains on test/integrated-windows-build, with custom and upstream untouched.
+
+## 145. Exact-head Windows CI green and portable ZIP independently audited (2026-12-24)
+
+### Exact-head CI result
+
+- Application/test head: `3a42650708d4080fb62f43b8b7d3f25fec289cbb` on `test/integrated-windows-build`.
+- Official Windows Portable ZIP / PR workflow [#51669159380](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51669159380) completed with `success` on this exact head.
+- Windows Portable Quick Build / push workflow [#51669150277](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51669150277) also completed with `success` on the same exact head.
+- The official PR workflow passed Windows desktop tests, portable application build, packaged JavaFX WebView runtime smoke test, Automix native runtime/on-demand model checks, ZIP packaging, the real in-place updater-helper exercise, one-extraction layout validation and artifact upload. The test-failure report was skipped because the test step passed.
+- The JavaFX smoke test now successfully launches the temporary native app image with BitChord's exact packaged runtime and initializes WebView; this closes the PowerShell/script and missing-module blockers recorded in Section 142.
+
+### Official portable artifact and independent archive audit
+
+- User-facing artifact comes only from the official PR workflow (do not substitute the Quick Build artifact): [BitChord-Custom-Portable-dev-test, artifact 17800949953](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51669159380/artifacts/17800949953).
+- GitHub metadata: 457,243,139 bytes; SHA-256 `15874ddaf8b901f65f0fd342372d99615bac985a9c4c686f84b69711bbad3474`; created 2026-12-24 21:33:18 UTC; expires 2026-12-31 21:33:15 UTC.
+- Downloaded artifact archive to `/mnt/data/BitChord-Custom-Portable-run51669159380-artifact.zip`. Local file size and SHA-256 exactly match GitHub's artifact metadata.
+- Independent ZIP audit: 360 entries; the only root directory is `BitChord/`; exactly one `BitChord/BitChord.exe`; exactly one `BitChord/.bitchord-portable`; `BitChord/app/BitChord.cfg` and `BitChord/app/.jpackage.xml` are present. All ZIP CRCs passed. No duplicate or unsafe paths, nested ZIP/MSI files, or extra executables were found. One extraction yields the required `BitChord/` folder directly.
+
+### Manual Windows acceptance still required
+
+- The package is eligible for the user's consolidated Windows test, but CI and archive inspection do not establish real-device playback stability.
+- Validate normal and next-track startup; continuous playback through the previously failing interval; a large forward seek with sound, playhead and lyrics staying aligned; and inspect local source-stage timing in the in-app diagnostic log.
+- Validate Manual Newest/Oldest persistence and the migration/reorder behavior on the large playlist; reorder with unavailable tracks hidden; playlist folder counts and row sizing; public playlist Add/Remove without deleting the source playlist; Now Playing playlist-origin caption/navigation/sidebar marker; and account/profile isolation.
+- Do not request diagnostic-log uploads through ChatGPT. The user may inspect the local in-app log folder.
+- `YOUTUBE_DATA_CLIENT_ID` is still empty in CI, so custom playlist artwork upload remains dependent on configuring the intended OAuth client ID; do not invent or embed a credential. Ordinary playback is not blocked by this missing configuration.
+- Keep PR #11 open, draft and unmerged, based on `custom`. Continue only on `test/integrated-windows-build`; never edit `custom` or upstream, retarget the PR or merge without explicit user approval.
