@@ -580,7 +580,7 @@ class DesktopPlaybackEngine internal constructor(
                     trace = trace,
                     diagnosticsBinding = diagnosticsBinding,
                     onPlaybackRefused = { refusedUrl, status ->
-                        StreamResolver.onDesktopPlaybackRefused(refusedUrl, status)
+                        StreamResolver.onDesktopPlaybackRefused(song.videoId, refusedUrl, status)
                         if (stream.sourceId == "youtube" && status in setOf(403, 404, 410)) {
                             commands += Command.PrepareRefusedRange(song.videoId)
                             java.util.concurrent.locks.LockSupport.unpark(thread)

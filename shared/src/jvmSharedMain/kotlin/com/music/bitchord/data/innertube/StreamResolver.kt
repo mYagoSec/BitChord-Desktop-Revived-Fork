@@ -44,6 +44,7 @@ import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamType
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.TimeUnit
 
 /**
@@ -267,23 +268,42 @@ object StreamResolver {
     suspend fun resolve(videoId: String, clientWalkTimeoutMs: Long? = null): String {
         init
 
-        recent[videoId]
-            ?.takeIf { MonotonicClock.nowMs() - it.at < URL_TTL_MS }
-            ?.let { return it.url }
-
         // A verdict, not a failure: asking again cannot change the answer, so
         // every caller after the first is told so without a request being sent.
         // See [rememberUnplayable] for why this is the fix for "stuck loading".
         unplayableReason(videoId)?.let { throw PermanentlyUnplayableException(it) }
 
-        val stream = coalescedResolve(videoId, clientWalkTimeoutMs)
+        // A CDN refusal advances this track's resolution epoch. A resolve that
+        // started before that refusal may still finish afterwards; never let its
+        // URL repopulate the cache or satisfy a caller that arrived after the
+        // refusal. Such callers join only a flight from the current epoch.
+        while (true) {
+            val epoch = resolutionEpochs.current(videoId)
+            recent[videoId]
+                ?.takeIf { it.epoch == epoch && MonotonicClock.nowMs() - it.at < URL_TTL_MS }
+                ?.let { return it.url }
 
-        // The container carries no bitrate field, so this is the only place the
-        // real figure is ever known.
-        NerdStats.onStreamPicked(videoId, stream.kbps)
-        stream.loudnessDb?.let { loudness[videoId] = it }
-        remember(videoId, stream.url)
-        return stream.url
+            val stream = try {
+                coalescedResolve(videoId, clientWalkTimeoutMs, epoch)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (!resolutionEpochs.isCurrent(videoId, epoch)) continue
+                throw failure
+            }
+
+            if (!resolutionEpochs.isCurrent(videoId, epoch)) {
+                TrackLog.d(TAG, "discarding a superseded stream resolution for $videoId")
+                continue
+            }
+
+            // The container carries no bitrate field, so this is the only place the
+            // real figure is ever known.
+            NerdStats.onStreamPicked(videoId, stream.kbps)
+            stream.loudnessDb?.let { loudness[videoId] = it }
+            remember(videoId, stream.url, epoch)
+            return stream.url
+        }
     }
 
     /** Per-track loudness, read once and kept for as long as the process runs. */
@@ -375,29 +395,39 @@ object StreamResolver {
      * Playback and read-ahead share an active walk. Cancel it after the last
      * caller leaves so obsolete tracks stop queuing for NewPipe extraction.
      */
-    private suspend fun coalescedResolve(videoId: String, clientWalkTimeoutMs: Long?): Stream {
+    private suspend fun coalescedResolve(
+        videoId: String,
+        clientWalkTimeoutMs: Long?,
+        epoch: Long,
+    ): Stream {
         val flight = synchronized(inFlight) {
-            val current = inFlight.getOrPut(videoId) {
-                ResolveFlight(resolverScope.async(TrackLog.about(videoId), start = CoroutineStart.LAZY) {
+            val current = inFlight[videoId]?.takeIf { it.epoch == epoch }
+            (current ?: ResolveFlight(
+                epoch = epoch,
+                walk = resolverScope.async(TrackLog.about(videoId), start = CoroutineStart.LAZY) {
                     resolveUncached(videoId, clientWalkTimeoutMs)
-                })
-            }
-            current.waiters++
-            current
+                },
+            ).also { inFlight[videoId] = it }).also { it.waiters++ }
         }
         try {
             return flight.walk.await()
         } finally {
             synchronized(inFlight) {
                 if (--flight.waiters == 0) {
-                    inFlight.remove(videoId)
+                    // A newer refusal may already have installed a newer flight for
+                    // this video. An old waiter must never remove that replacement.
+                    if (inFlight[videoId] === flight) inFlight.remove(videoId)
                     flight.walk.cancel()
                 }
             }
         }
     }
 
-    private class ResolveFlight(val walk: Deferred<Stream>, var waiters: Int = 0)
+    private class ResolveFlight(
+        val epoch: Long,
+        val walk: Deferred<Stream>,
+        var waiters: Int = 0,
+    )
     private val inFlight = mutableMapOf<String, ResolveFlight>()
 
     private val resolverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -855,18 +885,39 @@ object StreamResolver {
      * Called from the Android playback range reader. Desktop uses the proactive companion below.
      */
     fun onPlaybackRefused(url: String, responseCode: Int) =
-        handlePlaybackRefusal(url, responseCode, recoveryClientWalkTimeoutMs = null)
+        handlePlaybackRefusal(
+            url = url,
+            responseCode = responseCode,
+            knownVideoId = null,
+            recoveryClientWalkTimeoutMs = null,
+        )
 
     /**
      * Desktop's range reader can see a refused prefetched range before the current audio window
      * runs out. Prime the next URL in the background while that current window is still audible.
      */
     fun onDesktopPlaybackRefused(url: String, responseCode: Int) =
-        handlePlaybackRefusal(url, responseCode, recoveryClientWalkTimeoutMs = DESKTOP_RECOVERY_CLIENT_WALK_TIMEOUT_MS)
+        handlePlaybackRefusal(
+            url = url,
+            responseCode = responseCode,
+            knownVideoId = null,
+            recoveryClientWalkTimeoutMs = DESKTOP_RECOVERY_CLIENT_WALK_TIMEOUT_MS,
+        )
+
+    /** Desktop already knows the track identity, including when a concurrent fresh resolve
+     * replaced the URL entry before this older deck's refusal arrived. */
+    fun onDesktopPlaybackRefused(videoId: String, url: String, responseCode: Int) =
+        handlePlaybackRefusal(
+            url = url,
+            responseCode = responseCode,
+            knownVideoId = videoId,
+            recoveryClientWalkTimeoutMs = DESKTOP_RECOVERY_CLIENT_WALK_TIMEOUT_MS,
+        )
 
     private fun handlePlaybackRefusal(
         url: String,
         responseCode: Int,
+        knownVideoId: String?,
         recoveryClientWalkTimeoutMs: Long?,
     ) {
         if (responseCode !in REFUSAL_CODES) return
@@ -874,12 +925,17 @@ object StreamResolver {
         // them. A module's stream URL answering 404 is that server's business,
         // and must not bench a YouTube client.
         if (url.toHttpUrlOrNull()?.host?.endsWith("googlevideo.com") != true) return
-        val videoId = InnerTubeXResolver.onRefused(url)
-            // The map is a latency cache of a few dozen entries, so finding the
-            // way back from a URL costs nothing worth measuring.
+        val videoId = InnerTubeXResolver.onRefused(url)?.videoId
+            ?: knownVideoId
             ?: recent.entries.firstOrNull { it.value.url == url }?.key
             ?: return
+
+        // Invalidate the identity even if a newer URL is already cached. The
+        // newer-looking entry may have been produced by a flight that began
+        // before this refusal and therefore used the same rejected client.
+        resolutionEpochs.invalidate(videoId)
         recent.remove(videoId)
+        TrackLog.w(TAG, "desktop CDN refused a stream for $videoId (HTTP $responseCode); resolution epoch advanced")
         if (recoveryClientWalkTimeoutMs != null) {
             refusedPlaybackWarmups.schedule(videoId, recoveryClientWalkTimeoutMs)
         }
@@ -1144,7 +1200,7 @@ object StreamResolver {
     suspend fun contentLength(videoId: String): Long? =
         resolve(videoId).toHttpUrlOrNull()?.queryParameter("clen")?.toLongOrNull()
 
-    private class Resolved(val url: String, val at: Long)
+    private class Resolved(val url: String, val at: Long, val epoch: Long)
 
     /**
      * Stream URLs already resolved, by videoId — and, since [resolve] only ever
@@ -1158,20 +1214,38 @@ object StreamResolver {
      * around it while staying well inside the window where the URL is good.
      */
     private val recent = ConcurrentHashMap<String, Resolved>()
+    private val resolutionEpochs = PlaybackResolveEpochs()
 
     private const val URL_TTL_MS = 20 * 60 * 1000L
 
     /** Enough for the queue in hand; this is a latency cache, not a store. */
     private const val MAX_REMEMBERED = 32
 
-    private fun remember(videoId: String, url: String) {
+    private fun remember(videoId: String, url: String, epoch: Long) {
         if (recent.size >= MAX_REMEMBERED) {
             val cutoff = MonotonicClock.nowMs() - URL_TTL_MS
             recent.entries.removeAll { it.value.at < cutoff }
             if (recent.size >= MAX_REMEMBERED) recent.clear()
         }
-        recent[videoId] = Resolved(url, MonotonicClock.nowMs())
+        // Another refusal can race the final few instructions before this write.
+        // A superseded result is never allowed back into the shared URL cache.
+        if (resolutionEpochs.isCurrent(videoId, epoch)) {
+            recent[videoId] = Resolved(url, MonotonicClock.nowMs(), epoch)
+        }
     }
+}
+
+
+/** Per-track generations that keep a rejected media URL out of racing resolve flights. */
+internal class PlaybackResolveEpochs {
+    private val epochs = ConcurrentHashMap<String, AtomicLong>()
+
+    fun current(videoId: String): Long = epochs[videoId]?.get() ?: 0L
+
+    fun invalidate(videoId: String): Long =
+        epochs.computeIfAbsent(videoId) { AtomicLong() }.incrementAndGet()
+
+    fun isCurrent(videoId: String, epoch: Long): Boolean = current(videoId) == epoch
 }
 
 
