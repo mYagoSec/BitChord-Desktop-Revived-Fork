@@ -723,6 +723,9 @@ compose.desktop {
                 "java.instrument",
                 "java.logging",
                 "java.management",
+                // Playback timing reads process CPU metrics through this management extension.
+                // The full JDK includes it by default; a slim jpackage runtime does not.
+                "jdk.management",
                 "java.naming",
                 "java.net.http",
                 "java.prefs",

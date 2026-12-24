@@ -85,15 +85,8 @@ internal fun DesktopBackgroundPlaybackHost(
         var lastTimelineDuration = Long.MIN_VALUE
         service.engine.state.collect { state ->
             service.pipPlayback.value = state
-            if (!PhoneConnectController.remote.value.active) {
-                service.position.report(
-                    positionMs = state.positionMs,
-                    sampledAtNanos = state.positionSampledAtNanos,
-                    isPlaying = state.isPlaying,
-                    seekIdentity = state.seeks,
-                    advancing = !state.awaitingAudio,
-                )
-            }
+            // PlaybackPosition is published by DesktopPlaybackService's single local/remote
+            // ownership collector. Do not write it again from this window-independent host.
             val trackId = state.song?.videoId
             val positionSecond = state.positionMs.coerceAtLeast(0L) / 1_000L
             if (trackId != lastTimelineTrack ||

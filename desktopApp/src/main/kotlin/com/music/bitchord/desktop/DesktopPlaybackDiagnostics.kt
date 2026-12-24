@@ -47,7 +47,26 @@ internal object DesktopPlaybackDiagnostics {
     @Volatile private var incidentId = 0L
     @Volatile private var nextIncidentSnapshotNanos = 0L
 
-    fun report(task: () -> Unit) { logger.execute(task) }
+    fun report(task: () -> Unit) {
+        logger.execute {
+            try {
+                task()
+            } catch (failure: VirtualMachineError) {
+                throw failure
+            } catch (failure: ThreadDeath) {
+                throw failure
+            } catch (failure: Throwable) {
+                // Playback diagnostics are observational only. A missing optional JDK module or
+                // a logging failure must never kill this worker or affect the audio engine.
+                runCatching {
+                    DesktopTrackLog.log(
+                        "playback diagnostic task failed: ${failure.javaClass.simpleName}: " +
+                            (failure.message?.take(240) ?: "no detail"),
+                    )
+                }
+            }
+        }
+    }
     fun begin(clickedAt: Long): DesktopPlaybackTrace? =
         if (enabled) DesktopPlaybackTrace(sequence.incrementAndGet(), clickedAt) else null
 
