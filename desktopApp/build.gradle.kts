@@ -784,9 +784,11 @@ if (targetOs == "windows") {
             }
 
             val expectedModules = listOf("base", "graphics", "controls", "media", "web")
-            val platformJars = appDirectory.listFiles().orEmpty().filter { file ->
-                file.isFile && file.name.startsWith("javafx-") &&
-                    file.name.contains("-win-") && file.name.endsWith(".jar")
+            val rootJavaFxJars = appDirectory.listFiles().orEmpty().filter { file ->
+                file.isFile && file.name.startsWith("javafx-") && file.name.endsWith(".jar")
+            }
+            val platformJars = rootJavaFxJars.filter { file ->
+                file.name.contains("-win-")
             }
             val selectedJars = expectedModules.map { module ->
                 val matches = platformJars.filter { it.name.startsWith("javafx-$module-") }
@@ -845,8 +847,22 @@ if (targetOs == "windows") {
             }) {
                 "JavaFX JARs are still present on the packaged application classpath"
             }
+
+            // The module-path copies are now authoritative. Remove both the original
+            // Windows JARs and platform-neutral stubs from app/ so the portable ZIP
+            // does not ship a second unused copy of every JavaFX module.
+            rootJavaFxJars.forEach { jar ->
+                check(jar.delete()) {
+                    "Could not remove redundant JavaFX application JAR: ${jar.absolutePath}"
+                }
+            }
+            check(appDirectory.listFiles().orEmpty().none { file ->
+                file.isFile && file.name.startsWith("javafx-") && file.name.endsWith(".jar")
+            }) {
+                "Redundant JavaFX JARs remain in the application directory after module staging"
+            }
             logger.lifecycle(
-                "JavaFX WebView modules staged: ${selectedJars.size} Windows modules; launcher module path configured",
+                "JavaFX WebView modules staged: ${selectedJars.size} Windows modules; redundant classpath copies removed",
             )
         }
     }

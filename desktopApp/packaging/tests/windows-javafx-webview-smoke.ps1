@@ -33,6 +33,10 @@ $configLines = @(Get-Content -LiteralPath $launcherConfig)
 if (@($configLines | Where-Object { $_.StartsWith("app.classpath=") -and $_.Contains("javafx-") }).Count -ne 0) {
     throw "JavaFX modules must not remain on the packaged application classpath"
 }
+$rootModuleJars = @(Get-ChildItem -LiteralPath $appDirectory -Filter "javafx-*.jar" -File)
+if ($rootModuleJars.Count -ne 0) {
+    throw "Expected JavaFX modules only under app/javafx; found $($rootModuleJars.Count) redundant root JARs"
+}
 $remainingClasspath = @($configLines | Where-Object {
     $_.StartsWith("app.classpath=") -and
     $_.Substring("app.classpath=".Length).Trim().Length -gt 0
