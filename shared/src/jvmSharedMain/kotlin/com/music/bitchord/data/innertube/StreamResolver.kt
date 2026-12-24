@@ -443,9 +443,12 @@ object StreamResolver {
     private suspend fun resolveUncached(videoId: String, clientWalkTimeoutMs: Long?): Stream {
         val resolveStart = MonotonicClock.nowMs()
         val stream = try {
+            val desktopPlayback = clientWalkTimeoutMs != null
             val primary = timed("$videoId InnerTubeX") {
                 if (clientWalkTimeoutMs == null) innerTubeXStream(videoId)
-                else withTimeoutOrNull(clientWalkTimeoutMs) { innerTubeXStream(videoId) }
+                else withTimeoutOrNull(clientWalkTimeoutMs) {
+                    innerTubeXStream(videoId, desktopPlayback = true)
+                }
             }
             primary?.let { found ->
                 // An adaptive broadcast URL covers one window; the HLS playlist keeps growing.
@@ -453,7 +456,35 @@ object StreamResolver {
                 else timed("$videoId live HLS") { liveHlsStream(videoId) } ?: found
             } ?: run {
                 TrackLog.w(TAG, "InnerTubeX found no usable stream for $videoId; falling back to extraction")
-                timed("$videoId newPipeStream") { newPipeStream(videoId, ::pickForQuality) }
+                val extracted = timed("$videoId newPipeStream") { newPipeStream(videoId, ::pickForQuality) }
+                if (!desktopPlayback) {
+                    extracted
+                } else {
+                    val verdict = timed("$videoId desktop NewPipe range probe") {
+                        probeDesktop(extracted.url)
+                    }
+                    if (verdict == Probe.OK) {
+                        extracted
+                    } else {
+                        val mintedClient = PlayerClient.forStreamUrl(extracted.url)
+                        TrackLog.w(
+                            TAG,
+                            "NewPipe ${mintedClient.clientName} stream for $videoId failed desktop range preflight: $verdict",
+                        )
+                        if (verdict == Probe.REFUSED &&
+                            extracted.url.toHttpUrlOrNull()?.host?.endsWith(".googlevideo.com") == true
+                        ) {
+                            InnerTubeXResolver.exclude(videoId, mintedClient.clientName)
+                            if (mintedClient.clientName == VisionOsClient.CLIENT_NAME) {
+                                VisionOsClient.clearCache(videoId)
+                            }
+                        }
+                        innerTubeXStream(videoId, desktopPlayback = true)
+                            ?: throw IOException(
+                                "YouTube did not provide a verified desktop audio stream ($verdict)",
+                            )
+                    }
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -504,9 +535,9 @@ object StreamResolver {
         return stream
     }
 
-    /** Only VISIONOS uses the upstream no-preflight path; other clients retain the CDN probe. */
-    internal fun shouldPreflightProbe(clientName: String): Boolean =
-        clientName != VisionOsClient.CLIENT_NAME
+    /** VISIONOS keeps the zero-extra-request path on Android; desktop validates every client. */
+    internal fun shouldPreflightProbe(clientName: String, desktopPlayback: Boolean = false): Boolean =
+        desktopPlayback || clientName != VisionOsClient.CLIENT_NAME
 
     /**
      * A probed stream from [InnerTubeXResolver], or null to fall through to extraction.
@@ -518,6 +549,7 @@ object StreamResolver {
         videoId: String,
         maxKbps: Int = maxKbps(),
         requireM4a: Boolean = false,
+        desktopPlayback: Boolean = false,
     ): Stream? {
         val skip = mutableSetOf<String>()
         repeat(INNERTUBEX_ATTEMPTS) {
@@ -529,11 +561,14 @@ object StreamResolver {
                 TrackLog.w(TAG, "InnerTubeX failed for $videoId: ${e.javaClass.simpleName}: ${e.message}")
                 return null
             } ?: return null
-            // VISIONOS is the upstream fast path: do not make a second network request
-            // (the offset probe) a prerequisite for the first audio. If the CDN later refuses
-            // a range, DesktopRangeStream reports that refusal and the desktop decoder recovery
-            // path re-resolves the track with the refused profile excluded.
-            if (!shouldPreflightProbe(found.clientName)) {
+            // Live broadcasts are replaced by their growing HLS manifest one layer above this
+            // resolver; a finite byte-range probe does not apply to the adaptive live URL.
+            if (isLiveUrl(found.url)) {
+                return Stream(found.url, found.kbps, found.mimeType, found.loudnessDb)
+            }
+            // Android retains VISIONOS's immediate path. Desktop must validate the same complete
+            // 512 KiB windows that its FFmpeg AVIO reader will request, including VISIONOS.
+            if (!shouldPreflightProbe(found.clientName, desktopPlayback)) {
                 TrackLog.d(
                     TAG,
                     "resolved $videoId via ${found.profileId} @ ${found.kbps}kbps (fast-path)",
@@ -541,9 +576,9 @@ object StreamResolver {
                 return Stream(found.url, found.kbps, found.mimeType, found.loudnessDb)
             }
 
-            // Other InnerTubeX clients keep the blocking validation: their media URLs must
-            // prove that the audio bytes beyond the first-megabyte boundary are reachable.
-            val verdict = timed("$videoId InnerTubeX ${found.profileId} probe") { probe(found.url) }
+            val verdict = timed("$videoId InnerTubeX ${found.profileId} probe") {
+                if (desktopPlayback) probeDesktop(found.url) else probe(found.url)
+            }
             if (verdict == Probe.OK) {
                 TrackLog.d(
                     TAG,
@@ -552,6 +587,14 @@ object StreamResolver {
                 return Stream(found.url, found.kbps, found.mimeType, found.loudnessDb)
             }
             TrackLog.w(TAG, "InnerTubeX ${found.profileId} minted an unusable URL for $videoId: $verdict")
+            if (verdict == Probe.REFUSED) {
+                // Remember an actual CDN refusal across resolves, not only inside this local walk.
+                // This also clears VISIONOS's short-lived response cache when it was the source.
+                if (InnerTubeXResolver.onRefused(found.url) == null) {
+                    InnerTubeXResolver.exclude(videoId, found.profileId)
+                    if (found.profileId == VisionOsClient.PROFILE_ID) VisionOsClient.clearCache(videoId)
+                }
+            }
             skip += found.profileId
         }
         return null
@@ -845,6 +888,93 @@ object StreamResolver {
         }
     }
 
+
+    /**
+     * Windows uses its own bounded AVIO reader, so validation must match its requests exactly.
+     *
+     * The earlier generic probe read only 16 KiB from a 1 MiB range. It could therefore bless a
+     * URL whose first bytes arrived but whose actual 512 KiB playback windows were refused later.
+     * Probe the first three windows at their real size and read every byte before accepting a URL.
+     */
+    internal suspend fun probeDesktop(url: String, client: OkHttpClient = prober): Probe {
+        val parsed = url.toHttpUrlOrNull() ?: return Probe.UNREACHABLE
+        if (!parsed.host.endsWith(".googlevideo.com")) return probe(url, client)
+
+        val length = parsed.queryParameter("clen")?.toLongOrNull()?.takeIf { it > 0L }
+        val offsets = listOf(0L, DESKTOP_RANGE_WINDOW_BYTES, DESKTOP_RANGE_WINDOW_BYTES * 2)
+            .filter { length == null || it < length }
+        for (start in offsets) {
+            val verdict = probeDesktopRange(url, start, length, client)
+            if (verdict != Probe.OK) return verdict
+        }
+        return Probe.OK
+    }
+
+    private suspend fun probeDesktopRange(
+        url: String,
+        start: Long,
+        knownLength: Long?,
+        client: OkHttpClient,
+    ): Probe {
+        val expectedBytes = knownLength
+            ?.let { minOf(DESKTOP_RANGE_WINDOW_BYTES, it - start) }
+            ?: DESKTOP_RANGE_WINDOW_BYTES
+        if (expectedBytes <= 0L) return Probe.OK
+        val end = start + expectedBytes - 1L
+        val builder = okhttp3.Request.Builder()
+            .url(url)
+            .header("Range", "bytes=$start-$end")
+            .header("Accept-Encoding", "identity")
+        mediaHeadersFor(url).forEach { (name, value) -> builder.header(name, value) }
+
+        return try {
+            client.executeCancellable(builder.build()) { response ->
+                when {
+                    response.code in REFUSAL_CODES -> Probe.REFUSED
+                    response.code == 416 -> {
+                        val total = Regex("bytes \\*/(\\d+)")
+                            .matchEntire(response.header("Content-Range").orEmpty())
+                            ?.groupValues?.get(1)?.toLongOrNull()
+                        if (knownLength == null && total != null && start >= total) {
+                            Probe.OK
+                        } else {
+                            Probe.UNREACHABLE
+                        }
+                    }
+                    response.code != 206 -> Probe.UNREACHABLE
+                    response.header("Content-Type")?.substringBefore(';')?.trim()?.startsWith("audio/") != true ->
+                        Probe.REFUSED
+                    else -> {
+                        val range = Regex("bytes (\\d+)-(\\d+)/(\\d+)")
+                            .matchEntire(response.header("Content-Range").orEmpty())
+                        val from = range?.groupValues?.get(1)?.toLongOrNull()
+                        val to = range?.groupValues?.get(2)?.toLongOrNull()
+                        val total = range?.groupValues?.get(3)?.toLongOrNull()
+                        val body = response.body
+                        when {
+                            from != start || to != end || total == null || total <= end ->
+                                Probe.REFUSED
+                            knownLength != null && total != knownLength ->
+                                Probe.REFUSED
+                            body == null -> Probe.UNREACHABLE
+                            body.contentLength() >= 0L && body.contentLength() != expectedBytes ->
+                                Probe.REFUSED
+                            // Do not accept the headers or a small prefix alone. AVIO will need the
+                            // whole window; insist that every byte is available before handoff.
+                            body.source().request(expectedBytes) -> Probe.OK
+                            else -> Probe.UNREACHABLE
+                        }
+                    }
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            TrackLog.w(TAG, "desktop range probe failed at offset=$start: ${failure.javaClass.simpleName}")
+            Probe.UNREACHABLE
+        }
+    }
+
     private val REFUSAL_CODES = setOf(403, 404, 410)
 
     /**
@@ -863,6 +993,9 @@ object StreamResolver {
     }
 
     private const val PROBE_TIMEOUT_SECONDS = 6L
+
+    /** Must match DesktopRangeStream.DEFAULT_WINDOW: validation and playback ask the CDN identically. */
+    private const val DESKTOP_RANGE_WINDOW_BYTES = 512L * 1024L
 
     /** Same client-walk budget as DesktopStreamClient; NewPipe remains the fallback. */
     private const val DESKTOP_RECOVERY_CLIENT_WALK_TIMEOUT_MS = 12_000L

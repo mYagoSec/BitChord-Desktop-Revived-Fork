@@ -19,9 +19,11 @@ import kotlin.test.assertTrue
 class StreamResolverProbeTest {
 
     @Test
-    fun `VISIONOS fast path bypasses the blocking media preflight while other clients retain it`() {
+    fun `VISIONOS fast path remains Android-only and desktop preflights every client`() {
         assertFalse(StreamResolver.shouldPreflightProbe(VisionOsClient.CLIENT_NAME))
+        assertTrue(StreamResolver.shouldPreflightProbe(VisionOsClient.CLIENT_NAME, desktopPlayback = true))
         assertTrue(StreamResolver.shouldPreflightProbe("IOS"))
+        assertTrue(StreamResolver.shouldPreflightProbe("IOS", desktopPlayback = true))
     }
 
 
@@ -118,6 +120,105 @@ class StreamResolverProbeTest {
 
             assertEquals(StreamResolver.Probe.OK, verdict)
             assertEquals("bytes=0-524287", server.takeRequest().getHeader("Range"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+
+    @Test
+    fun `desktop probe reads the actual first three 512 KiB playback windows`() = runBlocking {
+        val server = MockWebServer()
+        val total = 4L * 1024 * 1024
+        repeat(3) { index ->
+            val start = index * 512L * 1024
+            val end = start + 512L * 1024 - 1
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("Content-Type", "audio/webm")
+                    .setHeader("Content-Range", "bytes $start-$end/$total")
+                    .setBody("a".repeat(512 * 1024)),
+            )
+        }
+        server.start()
+        try {
+            assertEquals(
+                StreamResolver.Probe.OK,
+                StreamResolver.probeDesktop(mediaUrl(server, total), localClient()),
+            )
+            assertEquals("bytes=0-524287", server.takeRequest().getHeader("Range"))
+            assertEquals("bytes=524288-1048575", server.takeRequest().getHeader("Range"))
+            assertEquals("bytes=1048576-1572863", server.takeRequest().getHeader("Range"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `desktop probe rejects a refusal in the second real playback window`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(206)
+                .setHeader("Content-Type", "audio/webm")
+                .setHeader("Content-Range", "bytes 0-524287/4194304")
+                .setBody("a".repeat(512 * 1024)),
+        )
+        server.enqueue(MockResponse().setResponseCode(403).setBody("forbidden"))
+        server.start()
+        try {
+            assertEquals(
+                StreamResolver.Probe.REFUSED,
+                StreamResolver.probeDesktop(mediaUrl(server, 4L * 1024 * 1024), localClient()),
+            )
+            assertEquals("bytes=0-524287", server.takeRequest().getHeader("Range"))
+            assertEquals("bytes=524288-1048575", server.takeRequest().getHeader("Range"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `desktop probe rejects a truncated range body even when it has the right headers`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(206)
+                .setHeader("Content-Type", "audio/webm")
+                .setHeader("Content-Range", "bytes 0-524287/4194304")
+                .setChunkedBody("a".repeat(16 * 1024), 1024),
+        )
+        server.start()
+        try {
+            assertEquals(
+                StreamResolver.Probe.UNREACHABLE,
+                StreamResolver.probeDesktop(mediaUrl(server, 4L * 1024 * 1024), localClient()),
+            )
+            assertEquals("bytes=0-524287", server.takeRequest().getHeader("Range"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `desktop probe limits itself to the windows that exist in a short track`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(206)
+                .setHeader("Content-Type", "audio/webm")
+                .setHeader("Content-Range", "bytes 0-399999/400000")
+                .setBody("a".repeat(400_000)),
+        )
+        server.start()
+        try {
+            assertEquals(
+                StreamResolver.Probe.OK,
+                StreamResolver.probeDesktop(mediaUrl(server, 400_000L), localClient()),
+            )
+            assertEquals("bytes=0-399999", server.takeRequest().getHeader("Range"))
+            assertEquals(null, server.takeRequest(100, TimeUnit.MILLISECONDS))
         } finally {
             server.shutdown()
         }
