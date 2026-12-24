@@ -117,10 +117,48 @@ if ($LASTEXITCODE -ne 0) {
     throw "Could not create the WebView smoke app-image using the BitChord jlink runtime"
 }
 
-$smokeExe = Join-Path $outputDirectory "FxWebViewSmoke/FxWebViewSmoke.exe"
-if (-not (Test-Path -LiteralPath $smokeExe -PathType Leaf)) {
-    throw "The JavaFX smoke launcher was not created: $smokeExe"
+$smokeAppRoot = Join-Path $outputDirectory "FxWebViewSmoke"
+$smokeAppDirectory = Join-Path $smokeAppRoot "app"
+$smokeModuleDirectory = Join-Path $smokeAppDirectory "javafx"
+$smokeConfig = Join-Path $smokeAppDirectory "FxWebViewSmoke.cfg"
+$smokeExe = Join-Path $smokeAppRoot "FxWebViewSmoke.exe"
+
+foreach ($requiredPath in @($smokeExe, $smokeConfig, $smokeAppDirectory)) {
+    if (-not (Test-Path -LiteralPath $requiredPath)) {
+        throw "The JavaFX smoke app-image is incomplete: $requiredPath"
+    }
 }
+
+# jpackage copies input files to app\ but does not preserve nested input folders on
+# every supported JDK/Windows combination. Stage the module directory explicitly,
+# exactly as the production createDistributable post-processing does.
+New-Item -ItemType Directory -Force -Path $smokeModuleDirectory | Out-Null
+$moduleJars | ForEach-Object {
+    Copy-Item -LiteralPath $_.FullName -Destination $smokeModuleDirectory -Force
+}
+$smokeModuleJars = @(Get-ChildItem -LiteralPath $smokeModuleDirectory -Filter "javafx-*.jar" -File)
+if ($smokeModuleJars.Count -ne $expectedModules.Count) {
+    throw "The smoke app-image contains $($smokeModuleJars.Count) JavaFX modules; expected $($expectedModules.Count)"
+}
+
+# Keep the smoke launcher options byte-for-byte equivalent to the production
+# launcher options, so APPDIR expansion is exercised by the real native launcher.
+$smokeConfigLines = @(Get-Content -LiteralPath $smokeConfig)
+$smokeConfigLines = @($smokeConfigLines | Where-Object {
+    $_ -notmatch '^java-options=--module-path=' -and
+    $_ -notmatch '^java-options=--add-modules=javafx\.webif ($LASTEXITCODE -ne 0) {
+    throw "The BitChord jlink runtime failed to initialize JavaFX WebView (exit code $LASTEXITCODE)"
+}
+
+Write-Host "PASS: BitChord jlink runtime resolves named JavaFX modules and starts WebView"
+
+})
+$smokeConfigLines += 'java-options=--module-path=$APPDIR/javafx'
+$smokeConfigLines += 'java-options=--add-modules=javafx.web'
+Set-Content -LiteralPath $smokeConfig -Value $smokeConfigLines -Encoding utf8
+
+Write-Host "JavaFX smoke module directory: $smokeModuleDirectory"
+$smokeModuleJars | ForEach-Object { Write-Host "  $($_.Name)" }
 
 & $smokeExe
 if ($LASTEXITCODE -ne 0) {
