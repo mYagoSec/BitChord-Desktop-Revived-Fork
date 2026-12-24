@@ -6560,12 +6560,13 @@ internal fun BitChordDesktopApp(
                                 overlays.nowPlaying = false
                                 if (playerSong.playbackSourceType == PlaybackSourceType.BROWSE && id != null) {
                                     val localPlaylist = playlists.firstOrNull { it.id == id }
+                                    val playlistBrowseId = desktopPlaylistBrowseIdForPlayback(id)
                                     when {
                                         localPlaylist != null -> openPlaylist(localPlaylist)
-                                        id.startsWith("VL") || id.startsWith(SPOTIFY_PAGE_PREFIX) -> openCollection(
-                                            id,
+                                        playlistBrowseId != null -> openCollection(
+                                            playlistBrowseId,
                                             BrowseItem(
-                                                browseId = id,
+                                                browseId = playlistBrowseId,
                                                 title = playerSong.playbackSource.orEmpty(),
                                                 subtitle = "",
                                                 thumbnailUrl = null,
@@ -13157,8 +13158,9 @@ private fun DesktopCollectionPage(
     val playableSongs = remember(songs) {
         songs.filter { it.isAvailable && it.unresolvedSpotifyTrack() == null }
     }
-    // A saved YouTube playlist/album can be toggled from its overflow. Spotify playlists
-    // have no YouTube library state and are never rated against a Spotify identifier.
+    // Any YouTube playlist page can expose its own save toggle, whether it belongs to this
+    // account or is a public/community playlist opened from somebody else's profile. Spotify
+    // playlists have no YouTube library state and are never rated against a Spotify identifier.
     var libraryState by remember(collection.browseId) {
         mutableStateOf<com.music.bitchord.data.model.LibraryState?>(null)
     }

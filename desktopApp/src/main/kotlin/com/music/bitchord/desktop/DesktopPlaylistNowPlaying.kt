@@ -74,6 +74,15 @@ internal fun Song.matchesPlaylistNowPlayingEntry(
 }
 
 
+/** Convert remote playlist identities into the browse id used to open their page. */
+internal fun desktopPlaylistBrowseIdForPlayback(sourceId: String?): String? = when {
+    sourceId.isNullOrBlank() -> null
+    sourceId.startsWith("VL") -> sourceId
+    sourceId.startsWith("PL") -> "VL$sourceId"
+    sourceId.startsWith("spotify:playlist:") -> sourceId
+    else -> null
+}
+
 /** True only for a playlist origin, not an album, artist, history, or queue source. */
 internal fun isDesktopPlaylistPlaybackOrigin(
     sourceType: PlaybackSourceType?,
@@ -81,9 +90,7 @@ internal fun isDesktopPlaylistPlaybackOrigin(
     localPlaylistIds: Set<String>,
 ): Boolean {
     if (sourceType != PlaybackSourceType.BROWSE || sourceId.isNullOrBlank()) return false
-    return sourceId.startsWith("VL") ||
-        sourceId.startsWith("spotify:playlist:") ||
-        sourceId in localPlaylistIds
+    return desktopPlaylistBrowseIdForPlayback(sourceId) != null || sourceId in localPlaylistIds
 }
 
 /** Match a playing playlist to the actual remote/local row currently visible in the sidebar. */

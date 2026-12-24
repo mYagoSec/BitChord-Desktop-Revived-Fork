@@ -1851,7 +1851,9 @@ fun NowPlayingScreen(
             LandscapeTrackHeader(
                 compact = compact,
                 song = song,
-                caption = if (hideSongStatus && !showPlaylistOrigin) null else playbackOriginText(song, playedBy),
+                caption = if (hideSongStatus && !showPlaylistOrigin) null else playbackOriginText(
+                    song, playedBy, playlistTitleOnly = showPlaylistOrigin,
+                ),
                 onOpenCaption = openPlaybackOrigin,
                 onOpenAlbum = onOpenAlbum,
                 onOpenArtist = onOpenArtist,
@@ -1941,7 +1943,9 @@ fun NowPlayingScreen(
                 fullArtworkBlurContent(Modifier.fillMaxSize())
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .55f)))
                 DesktopMusicVideoLayout(
-                    caption = if (hideSongStatus && !showPlaylistOrigin) "" else playbackOriginText(song, playedBy),
+                    caption = if (hideSongStatus && !showPlaylistOrigin) "" else playbackOriginText(
+                        song, playedBy, playlistTitleOnly = showPlaylistOrigin,
+                    ),
                     onOpenCaption = openPlaybackOrigin,
                     video = {
                         if (!videoRendered) VideoLoadingBackdrop(Modifier.fillMaxSize())
@@ -2778,7 +2782,7 @@ fun NowPlayingScreen(
                         if (!hideSongStatus || showPlaylistOrigin) {
                             WhileShown({ !collapseAlmostDone }) {
                                 PlaybackOriginCaption(
-                                    text = playbackOriginText(song, playedBy),
+                                    text = playbackOriginText(song, playedBy, playlistTitleOnly = showPlaylistOrigin),
                                     onClick = openPlaybackOrigin,
                                     textAlign = TextAlign.Center,
                                     contentPadding = PaddingValues(start = PLAYER_GUTTER, end = PLAYER_GUTTER, bottom = 1.dp),

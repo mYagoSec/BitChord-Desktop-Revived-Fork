@@ -125,7 +125,12 @@ class DesktopPlaylistNowPlayingTest {
     fun `playlist origin is distinguished from album artist and queue origins`() {
         val localIds = setOf("local-playlist-1")
         assertTrue(isDesktopPlaylistPlaybackOrigin(PlaybackSourceType.BROWSE, "VLremote123", localIds))
+        assertTrue(isDesktopPlaylistPlaybackOrigin(PlaybackSourceType.BROWSE, "PLcommunity123", localIds))
         assertTrue(isDesktopPlaylistPlaybackOrigin(PlaybackSourceType.BROWSE, "spotify:playlist:abc", localIds))
+        assertEquals("VLPLcommunity123", desktopPlaylistBrowseIdForPlayback("PLcommunity123"))
+        assertEquals("VLremote123", desktopPlaylistBrowseIdForPlayback("VLremote123"))
+        assertEquals("spotify:playlist:abc", desktopPlaylistBrowseIdForPlayback("spotify:playlist:abc"))
+        assertNull(desktopPlaylistBrowseIdForPlayback("MPREb-album"))
         assertTrue(isDesktopPlaylistPlaybackOrigin(PlaybackSourceType.BROWSE, "local-playlist-1", localIds))
         assertFalse(isDesktopPlaylistPlaybackOrigin(PlaybackSourceType.BROWSE, "MPREb-album", localIds))
         assertFalse(isDesktopPlaylistPlaybackOrigin(PlaybackSourceType.BROWSE, "UCartist", localIds))

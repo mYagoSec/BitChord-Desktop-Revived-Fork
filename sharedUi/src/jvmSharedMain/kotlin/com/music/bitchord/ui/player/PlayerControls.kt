@@ -140,19 +140,30 @@ private const val SHUFFLE_TAP_WINDOW_MS = 400L
 private const val AUTOPLAY_TAP_WINDOW_MS = 700L
 
 /**
- * "Playing from …", "Played by …" or the radio station — what the player is
- * playing *out of*, in the words the caption uses.
+ * The caption for the currently playing source.
+ *
+ * Desktop asks for the playlist title only when its source identity confirms that the queue
+ * came from a playlist. The text remains in the existing caption slot and keeps its click action.
  */
 @Composable
-internal fun playbackOriginText(song: Song, playedBy: String?): String =
-    playedBy?.let {
-        stringResource(Res.string.played_by, it)
-    } ?: song.radioName?.let {
-        stringResource(Res.string.playing_radio, it)
-    } ?: stringResource(
-        Res.string.playing_from,
-        song.playbackSource ?: song.albumName ?: stringResource(Res.string.queue),
-    )
+internal fun playbackOriginText(
+    song: Song,
+    playedBy: String?,
+    playlistTitleOnly: Boolean = false,
+): String =
+    if (playlistTitleOnly) {
+        song.playbackSource?.takeIf { it.isNotBlank() }
+            ?: stringResource(Res.string.queue)
+    } else {
+        playedBy?.let {
+            stringResource(Res.string.played_by, it)
+        } ?: song.radioName?.let {
+            stringResource(Res.string.playing_radio, it)
+        } ?: stringResource(
+            Res.string.playing_from,
+            song.playbackSource ?: song.albumName ?: stringResource(Res.string.queue),
+        )
+    }
 
 /**
  * The small caption naming what the player is playing out of — see
