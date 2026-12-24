@@ -389,6 +389,44 @@ object InnerTubeXResolver {
      */
     fun onRefused(url: String): String? {
         val refused = streamRegistry.onRefused(url) ?: return null
+        recordRefused(refused)
+        return refused.videoId
+    }
+
+    /**
+     * Desktop retains the track identity even if the bounded URL registry has evicted a URL.
+     * NewPipe's fallback also uses VISIONOS media URLs, so identify that exact profile from the
+     * URL's client marker and exclude it before the next resolve.
+     */
+    fun onRefused(videoId: String, url: String): String {
+        val refused = streamRegistry.onRefused(url)
+        if (refused != null) {
+            recordRefused(refused)
+            return refused.videoId
+        }
+        val fallbackProfile = fallbackProfileIdForUntrackedUrl(url)
+        if (fallbackProfile != null) {
+            streamRegistry.exclude(videoId, fallbackProfile)
+            VisionOsClient.clearCache(videoId)
+            TrackLog.w(
+                TAG,
+                "InnerTubeX: $fallbackProfile refused $videoId without a retained URL record; skipping it for this track",
+                about = videoId,
+            )
+        }
+        return videoId
+    }
+
+    internal fun fallbackProfileIdForUntrackedUrl(url: String): String? {
+        val parsed = url.toHttpUrlOrNull() ?: return null
+        if (!parsed.host.endsWith(".googlevideo.com")) return null
+        return when (parsed.queryParameter("c")?.uppercase()) {
+            VisionOsClient.CLIENT_NAME -> VisionOsClient.PROFILE_ID
+            else -> null
+        }
+    }
+
+    private fun recordRefused(refused: InnerTubeXRefusedStream) {
         TrackLog.w(
             TAG,
             "InnerTubeX: ${refused.profileId} refused ${refused.videoId}; skipping it for this track",
@@ -400,7 +438,6 @@ object InnerTubeXResolver {
             // A refused ciphered URL is the signal the remote cipher config may be stale; it has its own cooldown.
             scope.launch { runCatching { cipherService.refreshAfterStreamRejection() } }
         }
-        return refused.videoId
     }
 
     fun exclude(videoId: String, profileId: String) {

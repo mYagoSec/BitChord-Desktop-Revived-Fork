@@ -45,6 +45,31 @@ class InnerTubeXStreamRegistryTest {
         assertEquals(mapOf("User-Agent" to "web"), registry.headersFor(webUrl))
     }
 
+
+    @Test
+    fun `an untracked NewPipe VISIONOS URL still identifies the profile to exclude`() {
+        assertEquals(
+            VisionOsClient.PROFILE_ID,
+            InnerTubeXResolver.fallbackProfileIdForUntrackedUrl(
+                "https://rr1.googlevideo.com/videoplayback?id=video-1&c=VISIONOS",
+            ),
+        )
+    }
+
+    @Test
+    fun `untracked non VisionOS URLs do not guess an InnerTubeX profile`() {
+        assertNull(
+            InnerTubeXResolver.fallbackProfileIdForUntrackedUrl(
+                "https://rr1.googlevideo.com/videoplayback?id=video-1&c=IOS",
+            ),
+        )
+        assertNull(
+            InnerTubeXResolver.fallbackProfileIdForUntrackedUrl(
+                "https://cdn.example.com/audio?c=VISIONOS",
+            ),
+        )
+    }
+
     @Test
     fun `the bounded URL registry evicts only the least recently used stream`() {
         val registry = InnerTubeXStreamRegistry(maxRemembered = 2)

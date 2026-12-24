@@ -13161,10 +13161,12 @@ private fun DesktopCollectionPage(
     // Any YouTube playlist page can expose its own save toggle, whether it belongs to this
     // account or is a public/community playlist opened from somebody else's profile. Spotify
     // playlists have no YouTube library state and are never rated against a Spotify identifier.
-    var libraryState by remember(collection.browseId) {
+    var libraryState by remember(collection.browseId, activeAccount?.accountId, activeProfileId) {
         mutableStateOf<com.music.bitchord.data.model.LibraryState?>(null)
     }
-    var libraryActionBusy by remember(collection.browseId) { mutableStateOf(false) }
+    var libraryActionBusy by remember(collection.browseId, activeAccount?.accountId, activeProfileId) {
+        mutableStateOf(false)
+    }
     fun toggleCollectionLibrarySaved() {
         val current = libraryState ?: return
         if (libraryActionBusy) return
@@ -13186,10 +13188,12 @@ private fun DesktopCollectionPage(
             }
         }
     }
-    LaunchedEffect(collection.browseId, signedIn) {
-        libraryState = if (signedIn && !collection.browseId.startsWith(SPOTIFY_PAGE_PREFIX)) {
-            YtMusicRepository.releaseLibraryState(collection.browseId).getOrNull()
-        } else null
+    LaunchedEffect(collection.browseId, signedIn, activeAccount?.accountId, activeProfileId) {
+        // Never leave the previous account's saved marker visible while the new library is queried.
+        libraryState = null
+        if (signedIn && !collection.browseId.startsWith(SPOTIFY_PAGE_PREFIX)) {
+            libraryState = YtMusicRepository.releaseLibraryState(collection.browseId).getOrNull()
+        }
     }
     val subtitleParts = collection.subtitle
         .split(" • ", " · ", " | ")

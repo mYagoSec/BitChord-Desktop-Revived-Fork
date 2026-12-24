@@ -1058,10 +1058,12 @@ object StreamResolver {
         // them. A module's stream URL answering 404 is that server's business,
         // and must not bench a YouTube client.
         if (url.toHttpUrlOrNull()?.host?.endsWith("googlevideo.com") != true) return
-        val videoId = InnerTubeXResolver.onRefused(url)?.videoId
-            ?: knownVideoId
-            ?: recent.entries.firstOrNull { it.value.url == url }?.key
-            ?: return
+        val videoId = if (knownVideoId != null) {
+            InnerTubeXResolver.onRefused(knownVideoId, url)
+        } else {
+            InnerTubeXResolver.onRefused(url)
+                ?: recent.entries.firstOrNull { it.value.url == url }?.key
+        } ?: return
 
         // Invalidate the identity even if a newer URL is already cached. The
         // newer-looking entry may have been produced by a flight that began
