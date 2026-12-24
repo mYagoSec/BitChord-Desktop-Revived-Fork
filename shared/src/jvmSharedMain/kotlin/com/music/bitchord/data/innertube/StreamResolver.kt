@@ -471,7 +471,7 @@ object StreamResolver {
                 TrackLog.w(TAG, "InnerTubeX found no usable stream for $videoId; falling back to extraction")
                 val retryPolicy = extractionRetryPolicy(desktopPlayback)
                 val extracted = timed("$videoId newPipeStream attempts=${retryPolicy.maxAttempts}") {
-                    newPipeStream(videoId, ::pickForQuality, retryPolicy)
+                    newPipeStream(videoId, retryPolicy = retryPolicy, select = ::pickForQuality)
                 }
                 if (!desktopPlayback) {
                     extracted
@@ -1199,8 +1199,8 @@ object StreamResolver {
 
     private suspend fun newPipeStream(
         videoId: String,
-        select: (List<Pair<Int, AudioStream>>) -> AudioStream?,
         retryPolicy: ExtractionRetryPolicy = extractionRetryPolicy(desktopPlayback = false),
+        select: (List<Pair<Int, AudioStream>>) -> AudioStream?,
     ): Stream {
         require(retryPolicy.maxAttempts in 1..EXTRACTION_ATTEMPTS)
         var failure: Exception? = null
