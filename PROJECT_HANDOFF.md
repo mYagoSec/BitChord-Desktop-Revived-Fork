@@ -5068,7 +5068,7 @@ The Windows manual run reported severe and inconsistent track-start delays, a st
 - `DesktopTrackLog` is accessible from **Settings → Performance → Application diagnostic log → Open log folder**. The log path is displayed in the panel.
 - The shared `DebugLog` and `TrackLog` sinks already feed the desktop recorder; playback timing records and the repository's diagnostic messages (including playlist page/batch durations and stream failures) are written through the bounded asynchronous writer. Existing rotation limits remain in force; logging is not synchronous on the audio thread.
 - A default uncaught-exception handler writes a timestamped crash report with stack trace. HotSpot is configured with `-XX:ErrorFile=hs_err_pid%p.log`; reports left by a native JVM crash are collected into the persistent diagnostic directory on the next launch.
-- Logs avoid recording cookies, account credentials, raw stream URLs or other playback secrets. If a future failure occurs, the user can open the folder from the app without using a terminal or attaching files to ChatGPT.
+- The new diagnostic fields record event names, elapsed times, counts and exception details; they do not deliberately serialize account cookies or raw playback URLs. Existing TrackLog messages retain their established scope. If a future failure occurs, the user can open the folder from the app without using a terminal or attaching files to ChatGPT.
 
 ### Playlist ordering, manual migration and drag-and-drop
 
