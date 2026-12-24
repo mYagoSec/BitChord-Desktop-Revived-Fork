@@ -216,6 +216,8 @@ internal fun PlayerScrubber(
      */
     shown: () -> Float,
     durationMs: Long,
+    /** Requested destination shown separately while the real playhead remains on the old deck. */
+    pendingSeekTarget: Float? = null,
     /** A version switch's wait, drawn along the bar — see [ThinSlider.loading]. */
     loading: Boolean,
     /** An analysed Automix handoff, drawn as a travelling sheen. */
@@ -244,6 +246,7 @@ internal fun PlayerScrubber(
             mixing = mixing,
             mixPulse = mixPulse,
             transitionWindow = transitionWindow,
+            pendingSeekTarget = pendingSeekTarget,
             vibrant = ink != null,
             activeColor = ink?.active ?: Color.White.copy(alpha = 0.92f),
             inactiveColor = ink?.inactive ?: Color.White.copy(alpha = 0.26f),

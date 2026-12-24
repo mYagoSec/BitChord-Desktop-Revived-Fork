@@ -221,12 +221,12 @@ private const val REVERT_CUE_MS = 2_600L
 internal const val SEEK_SETTLE_TOLERANCE_MS = 1_500L
 
 /**
- * How long that handle is held at the drop point regardless. A backstop, not a
- * schedule: a seek normally settles in a tick or two, and this only decides how
- * long a seek that never settles can freeze the bar for. Generous enough that a
- * slow buffer still hands over smoothly rather than snapping back.
+ * How long the separate destination marker remains for a seek that never settles.
+ * The actual progress fill always follows the audible playhead, so this backstop
+ * cannot make the bar claim that the new position is already playing.
  */
-internal const val SEEK_SETTLE_TIMEOUT_MS = 4_000L
+
+internal const val SEEK_TARGET_MARKER_TIMEOUT_MS = 30_000L
 
 private val THUMB_SIZE = 54.dp
 private val HEADER_HEIGHT = 60.dp
@@ -1961,6 +1961,7 @@ fun NowPlayingScreen(
                     trackActions = { LandscapeTrackActions(song, signedIn, likeStatus, showRevertCue, onToggleLike, onOpenMenu) },
                     scrubber = {
                         PlayerScrubber(shown = shown, durationMs = durationMs,
+                            pendingSeekTarget = scrub.pendingSeek,
                             loading = audioVersionSwitching, mixing = mixing && !scrub.scrubbing,
                             transitionWindow = null, onScrub = onScrub, onScrubFinished = onScrubFinished) {}
                     },
@@ -2005,6 +2006,7 @@ fun NowPlayingScreen(
                         PlayerScrubber(
                             shown = shown,
                             durationMs = durationMs,
+                            pendingSeekTarget = scrub.pendingSeek,
                             loading = versionAligning || audioVersionSwitching,
                             mixing = mixing && !scrub.scrubbing,
                             transitionWindow = transitionWindow
@@ -2229,6 +2231,7 @@ fun NowPlayingScreen(
                     PlayerScrubber(
                         shown = shown,
                         durationMs = durationMs,
+                            pendingSeekTarget = scrub.pendingSeek,
                         loading = versionAligning || audioVersionSwitching,
                         mixing = mixing && !scrub.scrubbing,
                         transitionWindow = transitionWindow
@@ -4106,6 +4109,7 @@ fun NowPlayingScreen(
                     PlayerScrubber(
                         shown = shown,
                         durationMs = durationMs,
+                            pendingSeekTarget = scrub.pendingSeek,
                         loading = versionSwitching,
                         mixing = mixing && !scrub.scrubbing,
                         // Hidden while scrubbing: the planner is still describing

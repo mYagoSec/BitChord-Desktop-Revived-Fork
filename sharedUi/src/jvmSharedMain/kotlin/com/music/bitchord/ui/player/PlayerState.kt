@@ -195,8 +195,8 @@ internal fun rememberPlayerArtwork(remoteArt: String?): PlayerArtwork {
 }
 
 /**
- * The seek bar's own state: a drag in progress, and where the handle was
- * dropped until the player's position catches up with it.
+ * The seek bar's own state: a drag in progress, and the requested destination
+ * shown as a separate marker until the player's real playhead catches up.
  */
 @Stable
 internal class PlayerScrub {
@@ -206,20 +206,15 @@ internal class PlayerScrub {
         private set
 
     /**
-     * After releasing the scrubber the player needs to buffer before it
-     * reports the new position. Kept showing where the user dropped it so the
-     * handle doesn't snap back and then jump forward once loading finishes.
+     * The requested destination, drawn as a distinct marker while playback is
+     * still at the old position. It never replaces the actual progress value.
      */
     internal var pendingSeek by mutableStateOf<Float?>(null)
 
-    /** Where the handle is drawn. */
+    /** The finger while dragging; otherwise the position currently being heard. */
     fun shown(positionMs: Long, durationMs: Long): Float {
         val fraction = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f
-        return when {
-            scrubbing -> value
-            pendingSeek != null -> pendingSeek!!
-            else -> fraction.coerceIn(0f, 1f)
-        }
+        return if (scrubbing) value else fraction.coerceIn(0f, 1f)
     }
 
     fun drag(to: Float) {
@@ -239,21 +234,14 @@ internal fun rememberPlayerScrub(trackId: String, position: PlaybackPosition, du
     val scrub = remember { PlayerScrub() }
     var pendingSeek by scrub::pendingSeek
 
-    // Released as soon as the player's own position agrees with where the handle
-    // was dropped — and unconditionally a few seconds later whether it agrees or
-    // not.
+    // Remove the destination marker when the player's real playhead reaches it.
+    // During a large forward seek, the old deck deliberately stays audible while
+    // a second decoder opens and primes PCM; the bar therefore keeps showing the
+    // old, heard position until the new deck is committed.
     //
-    // The agreement test alone is not enough, because it is the only thing that
-    // ever cleared the override: if the position never passes close to the
-    // target — a clamped or rejected seek, a rendition swapped underneath, a
-    // progress sample that steps straight over the window — nothing releases it
-    // and the handle sits frozen at the drop point for the rest of the track.
-    // Audio and lyrics follow the real position perfectly throughout, so the
-    // failure looks like a stuck seek bar on a track that is playing fine.
-    //
-    // Tolerance is absolute rather than a share of the duration: two percent is
-    // a quarter-second on a jingle and twelve seconds on a long mix, and it is
-    // the wall-clock gap that decides whether the handle appears to jump.
+    // A timeout is still needed for a rejected or stalled seek, but it is only
+    // the lifetime of the small destination marker now — it can never freeze or
+    // move the actual progress fill.
     //
     // Watched from inside the effect rather than keyed on the position, so the
     // screen that owns this does not have to read the playhead to drive it.
@@ -267,7 +255,7 @@ internal fun rememberPlayerScrub(trackId: String, position: PlaybackPosition, du
     }
     LaunchedEffect(pendingSeek) {
         if (pendingSeek == null) return@LaunchedEffect
-        delay(SEEK_SETTLE_TIMEOUT_MS)
+        delay(SEEK_TARGET_MARKER_TIMEOUT_MS)
         pendingSeek = null
     }
     LaunchedEffect(trackId) { pendingSeek = null }

@@ -36,6 +36,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -101,6 +102,8 @@ fun ThinSlider(
     markerColor: Color = Color.White.copy(alpha = 0.5f),
     /** Blend only the narrow track, never its layout or pointer target. */
     vibrant: Boolean = false,
+    /** A requested seek destination, separate from the progress the player is actually rendering. */
+    pendingSeekTarget: Float? = null,
 ) {
     var dragging by remember { mutableStateOf(false) }
     val height by animateDpAsState(
@@ -253,6 +256,19 @@ fun ThinSlider(
                         size.height,
                     ),
                     cornerRadius = radius,
+                )
+            }
+            // During a staged seek the old deck remains audible until the target
+            // decoder has primed real PCM. Keep the played fill on that audible
+            // position and show the requested destination as a separate hairline.
+            pendingSeekTarget?.takeIf { !dragging && it.isFinite() }?.let { target ->
+                val x = size.width * target.coerceIn(0f, 1f)
+                val markerWidth = 2.dp.toPx()
+                drawRoundRect(
+                    color = markerColor,
+                    topLeft = Offset(x - markerWidth / 2f, 0f),
+                    size = Size(markerWidth, size.height),
+                    cornerRadius = CornerRadius(markerWidth / 2f),
                 )
             }
         }
