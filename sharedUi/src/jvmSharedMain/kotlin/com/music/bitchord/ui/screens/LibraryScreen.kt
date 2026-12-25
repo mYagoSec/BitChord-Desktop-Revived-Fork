@@ -661,7 +661,6 @@ internal fun desktopLibrarySongsForTab(
 }
 
 @Composable
-@Composable
 private fun DesktopLibraryTabHeader(
     showTitle: Boolean,
     selectedTab: DesktopLibraryTab,
@@ -752,6 +751,7 @@ private fun DesktopLibraryTabHeader(
     }
 }
 
+@Composable
 private fun DesktopTabbedLibrary(
     signedIn: Boolean,
     state: UiState<LibraryPage>,
