@@ -14809,6 +14809,7 @@ private fun DesktopCollectionPage(
                         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (!reorderMode) Spacer(Modifier.width(38.dp))
                         Text(
                             "#",
                             Modifier.width(28.dp),
