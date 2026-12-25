@@ -6530,16 +6530,7 @@ internal fun BitChordDesktopApp(
                         headerSubtitle = detailsPlaylistTitle,
                     ) { which ->
                         if (current == null) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(
-                                    when (which) {
-                                        DesktopSidePanel.LYRICS -> "Play a song to see its lyrics here."
-                                        DesktopSidePanel.QUEUE -> "Nothing in Up Next"
-                                        DesktopSidePanel.DETAILS -> "Play a song to see its details here."
-                                    },
-                                    color = DesktopSecondary,
-                                )
-                            }
+                            DesktopSidePanelEmptyState(which)
                             return@DesktopSidePanelColumn
                         }
                         when (which) {

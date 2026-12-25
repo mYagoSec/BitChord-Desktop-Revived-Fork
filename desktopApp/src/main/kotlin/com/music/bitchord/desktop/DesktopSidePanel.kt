@@ -11,7 +11,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -40,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeTint
@@ -47,6 +51,84 @@ import dev.chrisbanes.haze.hazeEffect
 
 /** What the column beside the page is showing. */
 internal enum class DesktopSidePanel { LYRICS, QUEUE, DETAILS }
+
+internal data class DesktopSidePanelEmptyCopy(
+    val title: String,
+    val description: String,
+)
+
+/** Keep empty states specific to the panel, rather than reusing one generic placeholder. */
+internal fun desktopSidePanelEmptyCopy(panel: DesktopSidePanel): DesktopSidePanelEmptyCopy =
+    when (panel) {
+        DesktopSidePanel.LYRICS -> DesktopSidePanelEmptyCopy(
+            title = "No lyrics yet",
+            description = "Start a song to see its synchronized lyrics here.",
+        )
+        DesktopSidePanel.QUEUE -> DesktopSidePanelEmptyCopy(
+            title = "Nothing queued",
+            description = "Add tracks or start an album to build your Up Next list.",
+        )
+        DesktopSidePanel.DETAILS -> DesktopSidePanelEmptyCopy(
+            title = "Nothing playing",
+            description = "Artwork, credits and track details appear here while music plays.",
+        )
+    }
+
+/**
+ * Responsive width that gives the right-hand panels more reading room on ultrawide displays
+ * without taking the same space from narrower laptop windows.
+ */
+internal fun desktopSidePanelWidthDp(availableWidthDp: Float): Float = when {
+    availableWidthDp < 1_360f -> 320f
+    availableWidthDp >= 2_000f -> 400f
+    else -> 360f
+}
+
+/** Consistent, theme-aware empty presentation for Lyrics, Queue and Details. */
+@Composable
+internal fun DesktopSidePanelEmptyState(panel: DesktopSidePanel) {
+    val copy = desktopSidePanelEmptyCopy(panel)
+    val icon = when (panel) {
+        DesktopSidePanel.LYRICS -> DesktopIcons.Player.Lyrics
+        DesktopSidePanel.QUEUE -> DesktopIcons.Player.QueueMusic
+        DesktopSidePanel.DETAILS -> DesktopIcons.Player.MusicNote
+    }
+    Column(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            Modifier.size(62.dp)
+                .clip(CircleShape)
+                .background(DesktopTheme.palette.cardInsetFill),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = DesktopSecondary,
+                modifier = Modifier.size(28.dp),
+            )
+        }
+        Spacer(Modifier.height(17.dp))
+        Text(
+            copy.title,
+            color = DesktopForeground,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            copy.description,
+            color = DesktopSecondary,
+            fontSize = 12.sp,
+            lineHeight = 18.sp,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
 
 /**
  * Apple Music's right-hand sidebar: lyrics, queue or details beside the main page.
@@ -84,8 +166,10 @@ internal fun DesktopSidePanelColumn(
                 tints = listOf(HazeTint(panelFill.copy(alpha = 0.73f)))
             }
         } else Modifier.background(panelFill)
-        Box(Modifier.width(SIDE_PANEL_WIDTH).fillMaxHeight()) {
-            Row(Modifier.matchParentSize().then(glass)) {
+        BoxWithConstraints(Modifier.fillMaxHeight()) {
+            val panelWidth = desktopSidePanelWidthDp(maxWidth.value).dp
+            Box(Modifier.width(panelWidth).fillMaxHeight()) {
+                Row(Modifier.matchParentSize().then(glass)) {
                 Box(Modifier.width(1.dp).fillMaxHeight().background(DesktopDivider))
                 Crossfade(
                     targetState = shown ?: return@Row,
@@ -191,6 +275,7 @@ internal fun DesktopSidePanelColumn(
                         }
                     }
                 }
+                }
             }
         }
     }
@@ -200,7 +285,6 @@ private val LIGHT_PANEL_PRIMARY = Color(0xFF1B2230)
 private val LIGHT_PANEL_SECONDARY = Color(0xFF596272)
 private val LIGHT_PANEL_INACTIVE = Color(0xFF3E485A)
 
-private val SIDE_PANEL_WIDTH = 360.dp
 private val HEADER_HEIGHT = 46.dp
 private val DETAILS_HEADER_HEIGHT = 58.dp
 private const val SLIDE_MS = 260

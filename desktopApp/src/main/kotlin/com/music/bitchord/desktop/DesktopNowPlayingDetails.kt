@@ -142,7 +142,8 @@ internal fun DesktopNowPlayingDetailsPanel(
     }
 
     val shape = RoundedCornerShape(9.dp)
-    val tile = if (DesktopTheme.isDark) Color(0xFF222222) else Color(0xFFE5E9F0)
+    // Use the same semantic card surface as the rest of Desktop, in both light and dark themes.
+    val tile = DesktopTheme.palette.cardFill
     val foreground = DesktopForeground
     val secondary = DesktopSecondary
     // The Canvas fades to the side-panel surface at both ends. On light surfaces
