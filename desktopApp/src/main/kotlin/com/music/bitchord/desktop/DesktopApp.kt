@@ -14844,7 +14844,7 @@ private fun DesktopCollectionPage(
                             contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
                         ) {
                             Text(
-                                "Added in" + (addedIndicator?.let { " $it" } ?: ""),
+                                "Date added" + (addedIndicator?.let { " $it" } ?: ""),
                                 color = DesktopSecondary,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -14852,7 +14852,7 @@ private fun DesktopCollectionPage(
                             )
                         }
                         Text(
-                            "Time",
+                            "Duration",
                             Modifier.width(58.dp),
                             color = DesktopSecondary,
                             fontSize = 10.sp,
