@@ -511,9 +511,40 @@ data class LibraryPage(
      * [com.music.bitchord.data.LikeState]; never stored as page state.
      */
     val likedContinuation: String? = null,
+    /** The next page of explicitly added tracks; null only when that feed is complete. */
+    val librarySongsContinuation: String? = null,
+    /** True while the owning app scope is fetching [librarySongsContinuation]. */
+    val librarySongsLoading: Boolean = false,
+    /** A failed continuation remains available for retry without dropping earlier pages. */
+    val librarySongsError: String? = null,
 ) {
     val isEmpty: Boolean
-        get() = likedSongs.isEmpty() && librarySongs.isEmpty() && shelves.isEmpty()
+        get() = likedSongs.isEmpty() && librarySongs.isEmpty() && shelves.isEmpty() &&
+            likedContinuation == null && librarySongsContinuation == null
+}
+
+/**
+ * Appends Library Songs pages in provider order, keeping the first occurrence
+ * of a track and excluding anything already present in Liked Music.
+ *
+ * Unlike playlist rows, the Library Songs tab is a collection of tracks, not
+ * editable playlist occurrences, so its stable identity is the video id.
+ */
+fun mergeLibrarySongPages(
+    existing: List<Song>,
+    incoming: List<Song>,
+    likedIds: Set<String>,
+): List<Song> {
+    val seen = HashSet<String>()
+    val merged = ArrayList<Song>(existing.size + incoming.size)
+    fun append(page: List<Song>) {
+        page.forEach { song ->
+            if (song.videoId !in likedIds && seen.add(song.videoId)) merged += song
+        }
+    }
+    append(existing)
+    append(incoming)
+    return merged
 }
 
 /** A browsed album / artist / playlist page. */

@@ -310,6 +310,7 @@ import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.HEADER_ART_PX
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.LibraryPage
+import com.music.bitchord.data.model.mergeLibrarySongPages
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.MoodGenre
 import com.music.bitchord.data.model.MoodGenreSection
@@ -689,8 +690,9 @@ internal fun BitChordDesktopApp(
     var history by playbackService.history
     var remoteHistory by remember { mutableStateOf<List<Song>>(emptyList()) }
     var likedIds by remember { mutableStateOf(emptySet<String>()) }
-    // In-flight tail of the Liked Music chain; replaced whenever the library is fetched again.
+    // In-flight tails belong to the active account/profile and are cancelled on reload or switch.
     var likedSyncJob by remember { mutableStateOf<Job?>(null) }
+    var librarySongsJob by remember { mutableStateOf<Job?>(null) }
     var dislikedIds by remember { mutableStateOf(emptySet<String>()) }
     val overlays = remember { DesktopOverlays() }
     var downloads by remember { mutableStateOf(emptyList<Song>()) }
@@ -958,8 +960,94 @@ internal fun BitChordDesktopApp(
     }
 
     fun reloadLibrary() {
+        librarySongsJob?.cancel()
+        likedSyncJob?.cancel()
         libraryState = UiState.Loading
         sessionRevision++
+    }
+
+    fun libraryIdentityIsCurrent(accountId: String?, profileId: String?, revision: Int): Boolean =
+        activeAccountId == accountId &&
+            activeProfileId == profileId &&
+            sessionRevision == revision &&
+            DesktopAccounts.activeAccountId() == accountId &&
+            DesktopAccounts.activeProfileId() == profileId
+
+    /**
+     * Follows Library Songs without blocking the first library paint. Every
+     * page is published into the current LibraryPage, and a failed continuation
+     * remains retryable without throwing away the rows already displayed.
+     */
+    fun startLibrarySongsPagination(accountId: String?, profileId: String?, revision: Int) {
+        librarySongsJob?.cancel()
+        val initial = (libraryState as? UiState.Success)?.data ?: return
+        var token = initial.librarySongsContinuation ?: return
+        val likedJob = likedSyncJob
+        librarySongsJob = scope.launch {
+            likedJob?.join()
+            if (!libraryIdentityIsCurrent(accountId, profileId, revision)) return@launch
+
+            var current = (libraryState as? UiState.Success)?.data ?: return@launch
+            val firstPageLiked = current.likedSongs.mapTo(HashSet(), Song::videoId)
+            val excludedIds = likedIds + firstPageLiked
+            val cleaned = mergeLibrarySongPages(current.librarySongs, emptyList(), excludedIds)
+            current = current.copy(
+                librarySongs = cleaned,
+                librarySongsLoading = true,
+                librarySongsError = null,
+            )
+            libraryState = UiState.Success(current)
+
+            val seenTokens = HashSet<String>()
+            while (token != null) {
+                if (!libraryIdentityIsCurrent(accountId, profileId, revision)) return@launch
+                val requestedToken = token
+                if (!seenTokens.add(requestedToken)) {
+                    current = (libraryState as? UiState.Success)?.data ?: return@launch
+                    libraryState = UiState.Success(
+                        current.copy(
+                            librarySongsLoading = false,
+                            librarySongsError = "Library Songs continuation repeated; retry the library load.",
+                        ),
+                    )
+                    return@launch
+                }
+
+                val result = DesktopSearchClient.moreCollectionSongs(requestedToken)
+                if (!libraryIdentityIsCurrent(accountId, profileId, revision)) return@launch
+                if (result.isFailure) {
+                    current = (libraryState as? UiState.Success)?.data ?: return@launch
+                    libraryState = UiState.Success(
+                        current.copy(
+                            librarySongsLoading = false,
+                            librarySongsError = result.exceptionOrNull()?.message
+                                ?: "Could not load more library songs.",
+                        ),
+                    )
+                    return@launch
+                }
+
+                val (added, nextToken) = result.getOrThrow()
+                current = (libraryState as? UiState.Success)?.data ?: return@launch
+                val latestFirstPageLiked = current.likedSongs.mapTo(HashSet(), Song::videoId)
+                val latestExcludedIds = likedIds + latestFirstPageLiked
+                val merged = mergeLibrarySongPages(current.librarySongs, added, latestExcludedIds)
+                token = nextToken
+                current = current.copy(
+                    librarySongs = merged,
+                    librarySongsContinuation = token,
+                    librarySongsLoading = token != null,
+                    librarySongsError = null,
+                )
+                libraryState = UiState.Success(current)
+            }
+        }
+    }
+
+    fun retryLibrarySongs() {
+        val current = (libraryState as? UiState.Success)?.data ?: return
+        if (current.librarySongsLoading || current.librarySongsContinuation == null) return
+        startLibrarySongsPagination(activeAccountId, activeProfileId, sessionRevision)
     }
 
     /** Edits the Playlists shelf in place, without re-fetching it. */
@@ -5113,6 +5201,8 @@ internal fun BitChordDesktopApp(
         restoreAccount.await()
         youtubeSignedIn = DesktopYouTubeAuth.isSignedIn
         if (!DesktopYouTubeAuth.isSignedIn) {
+            librarySongsJob?.cancel()
+            likedSyncJob?.cancel()
             libraryState = UiState.Success(LibraryPage(emptyList(), emptyList(), emptyList()))
             loadedAccountId = null
             loadedProfileId = null
@@ -5128,11 +5218,19 @@ internal fun BitChordDesktopApp(
         ) {
             return@LaunchedEffect
         }
+        if (accountChanged) {
+            librarySongsJob?.cancel()
+            likedSyncJob?.cancel()
+        }
         libraryState = UiState.Loading
         DesktopSearchClient.library().fold(
             onSuccess = { page ->
-                // The continuation is a job to run, not page state — it is consumed below.
-                libraryState = UiState.Success(page.copy(likedContinuation = null))
+                libraryState = UiState.Success(
+                    page.copy(
+                        likedContinuation = null,
+                        librarySongsLoading = page.librarySongsContinuation != null,
+                    ),
+                )
                 loadedAccountId = activeAccountId
                 loadedProfileId = activeProfileId
                 DesktopStartupDiagnostics.record(DesktopStartupDiagnostics.Milestone.LIBRARY_LOADED)
@@ -5140,31 +5238,33 @@ internal fun BitChordDesktopApp(
                     "library: ${page.likedSongs.size} liked, ${page.librarySongs.size} added, " +
                         "shelves ${page.shelves.joinToString { "${it.title}=${it.items.size}" }}",
                 )
-                if (localLibrary.await() == null) return@fold
                 val fromAccount = page.likedSongs.mapTo(HashSet(), Song::videoId)
                 if (!likedIds.containsAll(fromAccount)) {
                     likedIds = likedIds + fromAccount
-                    // Off the drawing thread: an account with a long Liked Music writes a few tens
-                    // of kilobytes through the preference store, and that is a disk flush.
                     withContext(Dispatchers.IO) { persistence.saveLikedIds(likedIds) }
                 }
-                // Liked Music is published to the tab a page budget deep; the rest is followed here
-                // for its ids alone, so a liked track past the budget still reads as liked.
-                // Tied to the account it was fetched for: the liked set is one shared map, and a
-                // sync still running after a switch would seed it with a stranger's likes.
-                val syncingFor = activeAccountId
+                // Liked Music ids are completed in the background; the Songs
+                // pager waits for that job before publishing later pages.
+                val syncingForAccount = activeAccountId
+                val syncingForProfile = activeProfileId
                 page.likedContinuation?.let { token ->
                     likedSyncJob?.cancel()
                     likedSyncJob = scope.launch {
                         val extra = HashSet<String>()
                         DesktopSearchClient.syncLikedIds(token, onIds = { ids -> extra += ids })
-                        if (syncingFor != DesktopAccounts.activeAccountId()) return@launch
+                        if (
+                            syncingForAccount != DesktopAccounts.activeAccountId() ||
+                            syncingForProfile != DesktopAccounts.activeProfileId()
+                        ) return@launch
                         if (!likedIds.containsAll(extra)) {
                             likedIds = likedIds + extra
                             withContext(Dispatchers.IO) { persistence.saveLikedIds(likedIds) }
                             DesktopTrackLog.log("library: liked sync added ${extra.size} ids past the first pages")
                         }
                     }
+                }
+                if (page.librarySongsContinuation != null) {
+                    startLibrarySongsPagination(activeAccountId, activeProfileId, sessionRevision)
                 }
             },
             onFailure = { libraryState = UiState.Error(it.message ?: "Could not load your library") },
@@ -8310,6 +8410,7 @@ internal fun BitChordDesktopApp(
                                     DesktopQueueSource(DesktopStrings["library", "Library"], PlaybackSourceType.BROWSE),
                                 )
                             },
+                            onRetryLibrarySongs = ::retryLibrarySongs,
                             )
                         }
                         destination == DesktopDestination.HISTORY -> DesktopHistoryPage(

@@ -160,6 +160,7 @@ fun LibraryScreen(
     librarySongRow: (@Composable (Song, List<Song>, (Song) -> Unit) -> Unit)? = null,
     onPlayLibrarySongs: (List<Song>, Int) -> Unit = { _, _ -> },
     onShuffleLibrarySongs: (List<Song>) -> Unit = {},
+    onRetryLibrarySongs: () -> Unit = onRetry,
 ) {
     val pinnedPlaylists by AppUi.host.pinnedPlaylists.collectAsStateWithLifecycle()
     val compactHeadings = LocalDesktopCompactHeadings.current
@@ -183,6 +184,7 @@ fun LibraryScreen(
             librarySongRow = librarySongRow,
             onPlayLibrarySongs = onPlayLibrarySongs,
             onShuffleLibrarySongs = onShuffleLibrarySongs,
+            onRetryLibrarySongs = onRetryLibrarySongs,
             modifier = modifier,
         )
         return
@@ -771,6 +773,7 @@ private fun DesktopTabbedLibrary(
     librarySongRow: (@Composable (Song, List<Song>, (Song) -> Unit) -> Unit)?,
     onPlayLibrarySongs: (List<Song>, Int) -> Unit,
     onShuffleLibrarySongs: (List<Song>) -> Unit,
+    onRetryLibrarySongs: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(DesktopLibraryTab.PLAYLISTS) }
@@ -885,7 +888,58 @@ private fun DesktopTabbedLibrary(
                                     }
                                 }
                             } else {
-                                item(key = "desktop-lib-empty") { MessageState("No songs found.") }
+                                when {
+                                    state.data.librarySongsLoading -> item(key = "desktop-lib-songs-loading") {
+                                        Text(
+                                            "Loading songs…",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                    state.data.librarySongsError != null -> item(key = "desktop-lib-songs-error") {
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Text(
+                                                state.data.librarySongsError.orEmpty(),
+                                                color = MaterialTheme.colorScheme.error,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            TextButton(onClick = onRetryLibrarySongs) { Text("Retry") }
+                                        }
+                                    }
+                                    else -> item(key = "desktop-lib-empty") { MessageState("No songs found.") }
+                                }
+                            }
+                            if (visibleSongs.isNotEmpty()) {
+                                if (state.data.librarySongsLoading) {
+                                    item(key = "desktop-lib-songs-loading") {
+                                        Text(
+                                            "Loading more songs…",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                } else if (state.data.librarySongsError != null) {
+                                    item(key = "desktop-lib-songs-error") {
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Text(
+                                                state.data.librarySongsError.orEmpty(),
+                                                color = MaterialTheme.colorScheme.error,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            TextButton(onClick = onRetryLibrarySongs) { Text("Retry") }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

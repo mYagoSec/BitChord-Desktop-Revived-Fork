@@ -37,6 +37,7 @@ import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.withoutRepeatsOf
 import com.music.bitchord.data.model.LibraryPage
+import com.music.bitchord.data.model.mergeLibrarySongPages
 import com.music.bitchord.data.model.LibraryState
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.MoodGenre
@@ -818,6 +819,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** In-flight liked-library continuation sync — see [syncLikedMusic]. */
     private var likedSyncJob: Job? = null
+
+    /** In-flight Library Songs pages; always belongs to [listenerKey]. */
+    private var librarySongsJob: Job? = null
 
     /**
      * Loads the account state behind an opening track menu — the library
@@ -1728,24 +1732,114 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun loadLibrary() {
         if (!_signedIn.value) return
         val identity = listenerKey()
+        likedSyncJob?.cancel()
+        librarySongsJob?.cancel()
         _library.value = UiState.Loading
         viewModelScope.launch { fetchLibrary(identity) }
     }
 
     private suspend fun fetchLibrary(identity: String?) {
+        var likedContinuation: String? = null
         val next = YtMusicRepository.library().fold(
             onSuccess = { page ->
-                // Liked Music is published with just its first page on the tab;
-                // the rest of the collection is synced into LikeState here, in
-                // this ViewModel's scope, so it is cancelled with the screen and
-                // a liked track past the first page still reads as liked.
-                page.likedContinuation?.let { token -> syncLikedMusic(identity, token) }
+                likedContinuation = page.likedContinuation
                 if (page.isEmpty) UiState.Error(text(R.string.library_empty))
-                else UiState.Success(page.copy(likedContinuation = null))
+                else UiState.Success(
+                    page.copy(
+                        likedContinuation = null,
+                        librarySongsLoading = page.librarySongsContinuation != null,
+                    ),
+                )
             },
             onFailure = { UiState.Error(it.friendly()) },
         )
-        if (identity == listenerKey()) _library.value = next
+        if (identity == listenerKey()) {
+            _library.value = next
+            likedContinuation?.let { token -> syncLikedMusic(identity, token) }
+            if (next is UiState.Success && next.data.librarySongsContinuation != null) {
+                syncLibrarySongs(identity)
+            }
+        }
+    }
+
+    /**
+     * Continues Library Songs only after the liked-id sync has finished, so a
+     * song that appears in both feeds cannot be reintroduced by a later page.
+     * Each page is published immediately; a failed page leaves its token and
+     * every earlier song in place for an explicit retry.
+     */
+    private fun syncLibrarySongs(identity: String?) {
+        librarySongsJob?.cancel()
+        val likedJob = likedSyncJob
+        librarySongsJob = viewModelScope.launch {
+            likedJob?.join()
+            if (identity != listenerKey()) return@launch
+
+            var current = (_library.value as? UiState.Success)?.data ?: return@launch
+            var token = current.librarySongsContinuation ?: return@launch
+            val seenTokens = HashSet<String>()
+            val likedIds = LikeState.overrides.value
+                .filterValues { it == LikeStatus.LIKE }
+                .keys
+            val cleaned = mergeLibrarySongPages(current.librarySongs, emptyList(), likedIds)
+            current = current.copy(
+                librarySongs = cleaned,
+                librarySongsLoading = true,
+                librarySongsError = null,
+            )
+            _library.value = UiState.Success(current)
+
+            while (token != null) {
+                if (identity != listenerKey()) return@launch
+                if (!seenTokens.add(token)) {
+                    current = (_library.value as? UiState.Success)?.data ?: return@launch
+                    _library.value = UiState.Success(
+                        current.copy(
+                            librarySongsLoading = false,
+                            librarySongsError = "Library Songs continuation repeated; retry the library load.",
+                        ),
+                    )
+                    return@launch
+                }
+
+                val result = YtMusicRepository.moreSongs(token)
+                if (identity != listenerKey()) return@launch
+                val nextPage = result.getOrNull()
+                if (nextPage == null) {
+                    current = (_library.value as? UiState.Success)?.data ?: return@launch
+                    _library.value = UiState.Success(
+                        current.copy(
+                            librarySongsLoading = false,
+                            librarySongsError = result.exceptionOrNull()?.friendly()
+                                ?: "Could not load more library songs.",
+                        ),
+                    )
+                    return@launch
+                }
+
+                current = (_library.value as? UiState.Success)?.data ?: return@launch
+                val currentLikedIds = LikeState.overrides.value
+                    .filterValues { it == LikeStatus.LIKE }
+                    .keys
+                val merged = mergeLibrarySongPages(current.librarySongs, nextPage.songs, currentLikedIds)
+                token = nextPage.continuation
+                current = current.copy(
+                    librarySongs = merged,
+                    librarySongsContinuation = token,
+                    librarySongsLoading = token != null,
+                    librarySongsError = null,
+                )
+                _library.value = UiState.Success(current)
+            }
+        }
+    }
+
+    /** Retries the failed Library Songs continuation without clearing loaded pages. */
+    fun retryLibrarySongs() {
+        val identity = listenerKey() ?: return
+        val page = (_library.value as? UiState.Success)?.data ?: return
+        if (page.librarySongsContinuation == null || page.librarySongsLoading) return
+        syncLibrarySongs(identity)
     }
 
     /**
@@ -3156,6 +3250,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun clearListenerState(restoreCached: Boolean = false) {
         _account.value = null
         likedSyncJob?.cancel()
+        librarySongsJob?.cancel()
         LikeState.clear()
         _playlistsLoading.value = false
         _playlists.value = emptyList()

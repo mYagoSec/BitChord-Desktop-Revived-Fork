@@ -23,6 +23,37 @@ class ModelsTest {
 
 
     @Test
+    fun librarySongPagesMergeInOrderAndExcludeLikedOrRepeatedTracks() {
+        fun song(id: String) = Song(
+            videoId = id,
+            title = "Track $id",
+            artist = "Test Artist",
+            thumbnailUrl = null,
+        )
+
+        val merged = mergeLibrarySongPages(
+            existing = listOf(song("first"), song("liked"), song("shared")),
+            incoming = listOf(song("second"), song("first"), song("liked"), song("third")),
+            likedIds = setOf("liked"),
+        )
+
+        assertEquals(listOf("first", "shared", "second", "third"), merged.map(Song::videoId))
+    }
+
+    @Test
+    fun incompleteLibrarySongsContinuationPreventsAnEmptyPage() {
+        val page = LibraryPage(
+            likedSongs = emptyList(),
+            librarySongs = emptyList(),
+            shelves = emptyList(),
+            librarySongsContinuation = "next-page",
+            librarySongsLoading = true,
+        )
+
+        assertEquals(false, page.isEmpty)
+    }
+
+    @Test
     fun legacySongConstructorPreservesAvailabilityAlongsideAutoplay() {
         val unavailableAutoplaySong = Song(
             videoId = "unavailable",

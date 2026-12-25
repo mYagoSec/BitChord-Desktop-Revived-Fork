@@ -609,7 +609,10 @@ object YtMusicRepository {
             // liked without holding this page open behind the whole list —
             // see [syncLikedMusic] and MainViewModel's fetchLibrary.
             val liked = async { browseSongs(LIKED_MUSIC).getOrNull() }
-            val added = async { runCatching { songsPaged(LIBRARY_SONGS) }.getOrDefault(emptyList()) }
+            // Publish the first visible chunk immediately. The owning UI scope
+            // follows this feed's continuation after the other library sections
+            // have already appeared.
+            val added = async { browseSongs(LIBRARY_SONGS).getOrNull() }
             val shelves = LIBRARY_FEEDS
                 .map { (title, browseId) ->
                     async {
@@ -620,6 +623,7 @@ object YtMusicRepository {
                 .filter { it.items.isNotEmpty() }
 
             val likedPage = liked.await()
+            val addedPage = added.await()
             val likedSongs = likedPage?.songs.orEmpty()
             val likedIds = likedSongs.mapTo(HashSet()) { it.videoId }
             LikeState.seedLiked(likedIds)
@@ -627,10 +631,13 @@ object YtMusicRepository {
                 likedSongs = likedSongs,
                 // Thumbs-up'd tracks are also in the library feed; only what
                 // the "Liked Music" list doesn't already cover is worth a
-                // second section.
-                librarySongs = added.await().filterNot { it.videoId in likedIds },
+                // second section. Later pages are filtered after the liked-id
+                // sync completes in the owning UI scope.
+                librarySongs = addedPage?.songs.orEmpty().filterNot { it.videoId in likedIds },
                 shelves = shelves,
                 likedContinuation = likedPage?.continuation,
+                librarySongsContinuation = addedPage?.continuation,
+                librarySongsLoading = addedPage?.continuation != null,
             )
         }
     }
