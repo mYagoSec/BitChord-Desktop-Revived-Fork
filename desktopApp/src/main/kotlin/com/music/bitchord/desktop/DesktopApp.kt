@@ -1127,6 +1127,7 @@ internal fun BitChordDesktopApp(
     var folderEditorTarget by remember { mutableStateOf<DesktopPlaylistFolder?>(null) }
     var folderDeleteTarget by remember { mutableStateOf<DesktopPlaylistFolder?>(null) }
     var playlistServerSortModes by remember { mutableStateOf<Map<String, PlaylistVideoOrder>>(emptyMap()) }
+    var playlistSortAppliedInSession by remember { mutableStateOf<Set<String>>(emptySet()) }
     // Cache exact counts by remote playlist identity; null means YouTube answered without a count.
     var remotePlaylistTrackCounts by remember {
         mutableStateOf<Map<DesktopPlaylistOrganizationIdentity.Remote, Int?>>(emptyMap())
@@ -1135,6 +1136,7 @@ internal fun BitChordDesktopApp(
         // The sort mode belongs to the live YouTube playlist session, not a cached assumption
         // that can survive switching Google accounts or brand profiles.
         playlistServerSortModes = emptyMap()
+        playlistSortAppliedInSession = emptySet()
     }
     var collectionLoadingMore by remember { mutableStateOf(false) }
     var collectionError by remember { mutableStateOf<String?>(null) }
@@ -1682,18 +1684,23 @@ internal fun BitChordDesktopApp(
         if (rememberedSortMode != null) {
             playlistServerSortModes = playlistServerSortModes + (loaded.browseId to rememberedSortMode)
         }
-        // A cached label is not proof that YouTube applied the same sort to this browse response.
-        // Reapply the account/profile preference before publishing rows so Newest/Oldest cannot
-        // display one label while showing another order after reopening a playlist.
+        // The provider's default playlist arrangement is already Manual. Sending MANUAL
+        // again and browsing a second time delayed every first render by two extra requests.
+        // Only restore an explicit Newest/Oldest preference, and only once per live session.
         if (
             loaded.type == BrowseType.PLAYLIST &&
             loaded.owned == true &&
-            loaded.playlistId.isNotBlank()
+            loaded.playlistId.isNotBlank() &&
+            shouldReapplyDesktopPlaylistServerSort(
+                rememberedSortMode,
+                loaded.browseId in playlistSortAppliedInSession,
+            )
         ) {
-            val orderToApply = rememberedSortMode ?: PlaylistVideoOrder.MANUAL
+            val orderToApply = checkNotNull(rememberedSortMode)
             val sortStartedAtNanos = System.nanoTime()
             val sortResult = DesktopSearchClient.setPlaylistVideoOrder(loaded.playlistId, orderToApply)
             if (sortResult.isSuccess) {
+                playlistSortAppliedInSession = playlistSortAppliedInSession + loaded.browseId
                 playlistServerSortModes = playlistServerSortModes + (loaded.browseId to orderToApply)
                 DesktopPlaylistServerSortPreferences.save(
                     activeAccountId,
@@ -4922,6 +4929,7 @@ internal fun BitChordDesktopApp(
                 if (!isCurrentRequest()) return@launch
 
                 playlistServerSortModes = playlistServerSortModes + (collection.browseId to order)
+                playlistSortAppliedInSession = playlistSortAppliedInSession + collection.browseId
                 DesktopPlaylistServerSortPreferences.save(
                     activeAccountId,
                     activeProfileId,
@@ -6523,11 +6531,41 @@ internal fun BitChordDesktopApp(
                         }
                         ?.playbackSource
                         ?.takeIf(String::isNotBlank)
+                    val detailsPlaylistOpen: (() -> Unit)? = current?.let { song ->
+                        val sourceId = song.playbackSourceId
+                        if (song.playbackSourceType != PlaybackSourceType.BROWSE || sourceId.isNullOrBlank()) {
+                            null
+                        } else {
+                            val localPlaylist = playlists.firstOrNull { it.id == sourceId }
+                            val playlistBrowseId = desktopPlaylistBrowseIdForPlayback(sourceId)
+                            when {
+                                localPlaylist != null -> ({
+                                    overlays.sidePanel = null
+                                    openPlaylist(localPlaylist)
+                                })
+                                playlistBrowseId != null -> ({
+                                    overlays.sidePanel = null
+                                    openCollection(
+                                        playlistBrowseId,
+                                        BrowseItem(
+                                            browseId = playlistBrowseId,
+                                            title = song.playbackSource.orEmpty(),
+                                            subtitle = "",
+                                            thumbnailUrl = null,
+                                            type = BrowseType.PLAYLIST,
+                                        ),
+                                    )
+                                })
+                                else -> null
+                            }
+                        }
+                    }
                     DesktopSidePanelColumn(
                         panel = overlays.sidePanel,
                         blurBackground = homePanelUsesGlass,
                         onClose = { overlays.sidePanel = null },
                         headerSubtitle = detailsPlaylistTitle,
+                        headerSubtitleOnClick = detailsPlaylistOpen.takeIf { detailsPlaylistTitle != null },
                     ) { which ->
                         if (current == null) {
                             DesktopSidePanelEmptyState(which)
@@ -9256,7 +9294,7 @@ private fun DesktopSidebar(
             if (collapsed) {
                 Box(
                     Modifier.fillMaxWidth().height(40.dp).clip(CircleShape)
-                        .desktopHoverWash()
+                        .desktopHoverFill(corner = 11.dp, alpha = 0.045f)
                         .clickable(onClick = onOpenQuickSearch),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -9274,7 +9312,7 @@ private fun DesktopSidebar(
                         .clip(searchShape)
                         .background(DesktopSearchFill.copy(alpha = 0.66f))
                         .border(1.dp, DesktopBarEdge.copy(alpha = 0.9f), searchShape)
-                        .desktopHoverWash()
+                        .desktopHoverFill(corner = 11.dp, alpha = 0.045f)
                         .clickable(onClick = onOpenQuickSearch)
                         .padding(horizontal = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -13550,6 +13588,7 @@ private fun DesktopCollectionPage(
     val activeProfileHandle = playlistAuthor?.handle
     val canResolvePlaylistAuthorHandle =
         collection.type == BrowseType.PLAYLIST &&
+            playlistAuthorDataAuth.isConfigured() &&
             collection.owned == true &&
             !collection.collaborative &&
             playlistAuthorBrowseId == null &&
@@ -13936,7 +13975,8 @@ private fun DesktopCollectionPage(
                         label = "playlist-cover-hover-scale",
                     )
                     val canEditPlaylistArtwork =
-                        collection.type == BrowseType.PLAYLIST &&
+                        playlistAuthorDataAuth.isConfigured() &&
+                            collection.type == BrowseType.PLAYLIST &&
                             collection.owned == true &&
                             collection.browseId.startsWith("VL") &&
                             collection.playlistId.isNotBlank()
@@ -14504,20 +14544,6 @@ private fun DesktopCollectionPage(
                                         }
                                     }
                                 }
-                                if (
-                                    !reorderMode &&
-                                    collection.type == BrowseType.PLAYLIST &&
-                                    collection.owned == true &&
-                                    collection.browseId.startsWith("VL") &&
-                                    collection.playlistId.isNotBlank()
-                                ) {
-                                    DesktopCircleButton(
-                                        DesktopIcons.Actions.Edit,
-                                        "Change playlist artwork",
-                                        onClick = { playlistArtworkDialogOpen = true },
-                                        size = buttonSize,
-                                    )
-                                }
                                 if (!reorderMode) {
                                     DesktopCircleButton(
                                         if (searching) DesktopIcons.Actions.Close else BitChordIcons.Search,
@@ -14777,6 +14803,66 @@ private fun DesktopCollectionPage(
                 }
             }
 
+            if (collection.type == BrowseType.PLAYLIST) {
+                item(key = "playlist-track-table-header") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "#",
+                            Modifier.width(28.dp),
+                            color = DesktopSecondary,
+                            fontSize = 10.sp,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.width(68.dp))
+                        Text(
+                            "Title",
+                            Modifier.weight(0.42f),
+                            color = DesktopSecondary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                        Text(
+                            "Album",
+                            Modifier.weight(0.25f).padding(horizontal = 8.dp),
+                            color = DesktopSecondary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                        val addedIndicator = desktopPlaylistAddedSortIndicator(serverSortMode)
+                        TextButton(
+                            onClick = {
+                                sortMode = "default"
+                                onSetPlaylistVideoOrder(nextDesktopPlaylistAddedSort(serverSortMode))
+                            },
+                            enabled = collection.owned == true,
+                            modifier = Modifier.weight(0.18f).padding(horizontal = 4.dp),
+                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                        ) {
+                            Text(
+                                "Added in" + (addedIndicator?.let { " $it" } ?: ""),
+                                color = DesktopSecondary,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                        }
+                        Text(
+                            "Time",
+                            Modifier.width(58.dp),
+                            color = DesktopSecondary,
+                            fontSize = 10.sp,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.width(if (collection.owned == true) 170.dp else 136.dp))
+                    }
+                }
+            }
             itemsIndexed(displayedSongs, key = { _, (index, song) ->
                 song.setVideoId?.let { "playlist-entry-$it" } ?: "${song.videoId}-$index"
             }) { position, (index, song) ->
@@ -15419,6 +15505,14 @@ private fun DesktopCollectionSongRow(
             )
             Spacer(Modifier.width(12.dp))
         }
+        val artistBrowseId = song.artistId
+            ?: song.artists.firstOrNull { !it.browseId.isNullOrBlank() }?.browseId
+        val artistDisplayName = song.artists.firstOrNull { it.browseId == artistBrowseId }?.name
+            ?: song.artist
+        val artistLine = listOfNotNull(
+            song.artist.takeIf(String::isNotBlank),
+            song.viewCountText,
+        ).joinToString(" · ")
         Column(
             Modifier.weight(0.42f),
             verticalArrangement = Arrangement.spacedBy(1.dp),
@@ -15430,6 +15524,18 @@ private fun DesktopCollectionSongRow(
                 overflow = TextOverflow.Ellipsis,
                 fontWeight = FontWeight.Medium,
             )
+            if (collectionType == BrowseType.PLAYLIST) {
+                Text(
+                    artistLine,
+                    Modifier.clickable(enabled = artistBrowseId != null) {
+                        artistBrowseId?.let { onOpenArtist(it, artistDisplayName) }
+                    },
+                    color = if (artistBrowseId != null) DesktopAccent else DesktopSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (!song.isAvailable) {
                 Text(
                     DesktopStrings["playlist_track_unavailable", "Unavailable"],
@@ -15439,25 +15545,23 @@ private fun DesktopCollectionSongRow(
                 )
             }
         }
-        val artistBrowseId = song.artistId
-            ?: song.artists.firstOrNull { !it.browseId.isNullOrBlank() }?.browseId
-        val artistDisplayName = song.artists.firstOrNull { it.browseId == artistBrowseId }?.name
-            ?: song.artist
-        Box(
-            Modifier
-                .weight(0.20f)
-                .padding(horizontal = 8.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Text(
-                listOfNotNull(song.artist.takeIf(String::isNotBlank), song.viewCountText).joinToString(" · "),
-                Modifier.clickable(enabled = artistBrowseId != null) {
-                    artistBrowseId?.let { onOpenArtist(it, artistDisplayName) }
-                },
-                color = if (artistBrowseId != null) DesktopAccent else DesktopSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        if (collectionType != BrowseType.PLAYLIST) {
+            Box(
+                Modifier
+                    .weight(0.20f)
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    artistLine,
+                    Modifier.clickable(enabled = artistBrowseId != null) {
+                        artistBrowseId?.let { onOpenArtist(it, artistDisplayName) }
+                    },
+                    color = if (artistBrowseId != null) DesktopAccent else DesktopSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         // Every row of an album is on that album; the column would only repeat the page's title.
         if (collectionType != BrowseType.ALBUM) {
@@ -15477,6 +15581,15 @@ private fun DesktopCollectionSongRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+        if (collectionType == BrowseType.PLAYLIST) {
+            Text(
+                "—",
+                Modifier.weight(0.18f).padding(horizontal = 8.dp),
+                color = DesktopSecondary.copy(alpha = 0.72f),
+                fontSize = 11.sp,
+                maxLines = 1,
+            )
         }
         Text(
             song.durationText ?: "—",

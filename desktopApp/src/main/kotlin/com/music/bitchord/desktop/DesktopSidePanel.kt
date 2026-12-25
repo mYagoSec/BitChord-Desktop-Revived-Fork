@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Box
@@ -141,6 +142,7 @@ internal fun DesktopSidePanelColumn(
     onClose: () -> Unit,
     blurBackground: Boolean = false,
     headerSubtitle: String? = null,
+    headerSubtitleOnClick: (() -> Unit)? = null,
     content: @Composable (DesktopSidePanel) -> Unit,
 ) {
     // Held through the exit, so the column slides out with what it had in it rather than empty.
@@ -226,7 +228,12 @@ internal fun DesktopSidePanelColumn(
                                     if (which == DesktopSidePanel.DETAILS && !headerSubtitle.isNullOrBlank()) {
                                         Text(
                                             text = headerSubtitle,
-                                            color = DesktopSecondary,
+                                            modifier = if (headerSubtitleOnClick != null) {
+                                                Modifier.clickable(onClick = headerSubtitleOnClick)
+                                            } else {
+                                                Modifier
+                                            },
+                                            color = if (headerSubtitleOnClick != null) DesktopAccent else DesktopSecondary,
                                             fontSize = 11.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
