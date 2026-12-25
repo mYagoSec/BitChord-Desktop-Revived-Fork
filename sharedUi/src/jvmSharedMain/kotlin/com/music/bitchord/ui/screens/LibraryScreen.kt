@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.BasicTextField
@@ -41,6 +43,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenu
@@ -70,6 +73,7 @@ import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.LibraryPage
 import com.music.bitchord.data.model.ShelfItem
+import com.music.bitchord.data.model.Song
 
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.settings.LibrarySort
@@ -598,10 +602,35 @@ private fun HomeShelf.sortedForLibrary(sort: LibrarySort): HomeShelf = when (sor
 private const val PLAYLISTS = YtMusicRepository.PLAYLISTS_SHELF
 
 private enum class DesktopLibraryTab(val label: String, val shelfTitle: String) {
+    SONGS("Songs", "Songs"),
     PLAYLISTS("Playlists", YtMusicRepository.PLAYLISTS_SHELF),
     ALBUMS("Albums", "Albums"),
     ARTISTS("Artists", "Artists"),
+    MUSIC_VIDEOS("Music Videos", "Music Videos"),
     SUBSCRIPTIONS("Subscriptions", "Subscriptions"),
+}
+
+/** The account library's explicitly added tracks, separated by the provider's track type. */
+internal data class DesktopLibraryTrackShelves(
+    val songs: List<ShelfItem>,
+    val musicVideos: List<ShelfItem>,
+)
+
+internal fun desktopLibraryTrackShelves(songs: List<Song>): DesktopLibraryTrackShelves {
+    val tracks = ArrayList<ShelfItem>(songs.size)
+    val videos = ArrayList<ShelfItem>()
+    for (song in songs) {
+        val item = ShelfItem(
+            title = song.title,
+            subtitle = song.artist,
+            thumbnailUrl = song.thumbnailUrl,
+            videoId = song.videoId,
+            browseId = null,
+            isVideo = song.isVideo,
+        )
+        if (song.isVideo) videos += item else tracks += item
+    }
+    return DesktopLibraryTrackShelves(songs = tracks, musicVideos = videos)
 }
 
 @Composable
@@ -629,9 +658,15 @@ private fun DesktopTabbedLibrary(
     val activeSort = localSort ?: globalSort
     val gridState = rememberLazyGridState()
 
+    val librarySongs = (state as? UiState.Success)?.data?.librarySongs.orEmpty()
+    val trackShelves = remember(librarySongs) { desktopLibraryTrackShelves(librarySongs) }
     val shelves = (state as? UiState.Success)?.data?.shelves.orEmpty()
-    val rawShelf = shelves.firstOrNull { it.title.equals(selectedTab.shelfTitle, ignoreCase = true) }
-        ?: HomeShelf(selectedTab.shelfTitle, emptyList())
+    val rawShelf = when (selectedTab) {
+        DesktopLibraryTab.SONGS -> HomeShelf(selectedTab.shelfTitle, trackShelves.songs)
+        DesktopLibraryTab.MUSIC_VIDEOS -> HomeShelf(selectedTab.shelfTitle, trackShelves.musicVideos)
+        else -> shelves.firstOrNull { it.title.equals(selectedTab.shelfTitle, ignoreCase = true) }
+            ?: HomeShelf(selectedTab.shelfTitle, emptyList())
+    }
     val preparedShelf = rawShelf
         .let { if (selectedTab == DesktopLibraryTab.PLAYLISTS) it.pinnedFirst(pinnedPlaylists) else it }
         .sortedForLibrary(activeSort)
@@ -676,6 +711,8 @@ private fun DesktopTabbedLibrary(
                     }
                     Row(
                         modifier = Modifier
+                            .widthIn(max = 560.dp)
+                            .horizontalScroll(rememberScrollState())
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
                             .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), CircleShape)
