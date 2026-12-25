@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.screens
 
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.settings.LibrarySort
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -49,4 +50,27 @@ class DesktopLibraryTrackShelvesTest {
         assertTrue(shelves.songs.isEmpty())
         assertTrue(shelves.musicVideos.isEmpty())
     }
+    @Test
+    fun filtersAndSortsSongsWithoutChangingTheOriginalCollection() {
+        val songs = listOf(
+            Song(videoId = "zulu", title = "Zulu", artist = "Artist B", thumbnailUrl = null),
+            Song(videoId = "alpha", title = "Alpha", artist = "Artist A", thumbnailUrl = null),
+            Song(videoId = "middle", title = "Middle", artist = "Artist B", thumbnailUrl = null),
+        )
+
+        assertEquals(
+            listOf("zulu", "alpha", "middle"),
+            desktopLibrarySongsForTab(songs, "", LibrarySort.DEFAULT).map { it.videoId },
+        )
+        assertEquals(
+            listOf("middle", "zulu"),
+            desktopLibrarySongsForTab(songs, "artist b", LibrarySort.TITLE_ASC).map { it.videoId },
+        )
+        assertEquals(
+            listOf("zulu", "middle"),
+            desktopLibrarySongsForTab(songs, "artist b", LibrarySort.TITLE_DESC).map { it.videoId },
+        )
+        assertEquals(listOf("zulu", "alpha", "middle"), songs.map { it.videoId })
+    }
+
 }

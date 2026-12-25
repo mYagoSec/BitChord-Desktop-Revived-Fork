@@ -8233,6 +8233,7 @@ internal fun BitChordDesktopApp(
                                 } else Modifier
                             },
                         ) {
+                            val libraryDownloadedIds = remember(downloads) { downloads.mapTo(HashSet(), Song::videoId) }
                             LibraryScreen(
                             signedIn = youtubeSignedIn,
                             state = libraryState,
@@ -8278,7 +8279,37 @@ internal fun BitChordDesktopApp(
                             links = libraryLinks,
                             deviceItems = libraryDeviceItems,
                             showTitle = true,
-                                animateHover = !DesktopAppearanceSettings.reduceAnimation.value,
+                            animateHover = !DesktopAppearanceSettings.reduceAnimation.value,
+                            librarySongRow = { song, candidates, onPlay ->
+                                DesktopSongRow(
+                                    song = song,
+                                    liked = false,
+                                    onClick = onPlay,
+                                    onToggleLike = null,
+                                    onDownload = ::downloadSong,
+                                    onAddToPlaylist = { playlistTarget = it },
+                                    downloaded = song.videoId in libraryDownloadedIds,
+                                    downloadInProgress = song.videoId in downloadInProgress,
+                                    menu = { selectedSong -> songMenu(selectedSong) },
+                                    selectionCandidates = candidates,
+                                    onContextMenu = ::openMenu,
+                                )
+                            },
+                            onPlayLibrarySongs = { songs, index ->
+                                playSongs(
+                                    songs,
+                                    index,
+                                    DesktopQueueSource(DesktopStrings["library", "Library"], PlaybackSourceType.BROWSE),
+                                )
+                            },
+                            onShuffleLibrarySongs = { songs ->
+                                if (!shuffle) setShuffle(true)
+                                playSongs(
+                                    songs,
+                                    0,
+                                    DesktopQueueSource(DesktopStrings["library", "Library"], PlaybackSourceType.BROWSE),
+                                )
+                            },
                             )
                         }
                         destination == DesktopDestination.HISTORY -> DesktopHistoryPage(
