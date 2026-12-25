@@ -5571,3 +5571,75 @@ The Windows manual run reported severe and inconsistent track-start delays, a st
 - **PR #11:** open, Draft, unmerged, base `custom`; no upstream edits, no retarget, no merge.
 - **Verified latest portable ZIP:** `/mnt/data/BitChord-Custom-Portable-763d137-artifact.zip`, SHA-256 `ee02d9340c0cfe30385398d78719648ff178de69784e3c622d1c1ccf58925889`.
 - **Android validation:** latest successful Dev Debug build remains run #1 on `505039f`; no Android source changes occurred in this side-panel block.
+
+
+## 151. User-driven playlist layout, navigation and first-render improvements (2026-12-25)
+
+### User validation feedback on portable build 1.8.1450
+
+The user tested the exact portable ZIP from application commit `763d137afb61ea019ea515b023448aa36f1d6f84` and reported:
+
+- An uploaded YouTube Music track initially surfaced the playback failure `YouTube Music could not play the selected upload and no exact alternative was found; no other enabled source returned a playable stream`, but later began playing. Track changes remain slow; no confirmed freeze was observed during this short test.
+- Opening a playlist still took around ten seconds.
+- The full-width Search Music field works, but its hover showed an unwanted circular wash.
+- The Now Playing sidebar displayed the source playlist name but did not navigate when clicked.
+- The playlist header exposed a Data API lookup/edit affordance despite the test build having no configured YouTube Data API OAuth client.
+- An unwanted playlist artwork-edit control sat beside the playlist search control.
+- Playlist rows did not match the requested Spotify-like layout: the artist was in its own column rather than beneath the title; the user wants number, title/artist, album, date added and duration columns, with clickable cycling sort and drag/reorder.
+- The broader Cider-inspired premium redesign is not considered complete. The user did not report meaningful improvement to track-change latency or overall responsiveness.
+
+These are user-reported observations, not CI findings. Do not state that audio latency, upload playback or the full visual redesign has been solved.
+
+### Implementation on the test branch
+
+- **`34bd6e87a859243b356dd98a3e2650a615b10fb2` — Improve playlist navigation, sorting and track rows.**
+- **`01d6c5d49e41c0f7eb2f69b54f74959701f145cf` — Keep collapsed search hover circular.**
+- **`da8394455450378808900287d523fce3cda732ff` — Clarify playlist table column labels.**
+- **`8f0424a54aa5669f3a27ca3d6e12309c26c829f1` — Align playlist table headers with selection gutter.**
+
+Source changes:
+
+1. The full-width Search Music bar now uses the theme-aware rounded-rectangle hover fill (`desktopHoverFill`) rather than the round-button wash (`desktopHoverWash`). The collapsed sidebar's circular search affordance retains its original circular wash.
+2. The Now Playing side-panel playlist subtitle has an optional click callback. For browse playback it closes the side panel and navigates to the local playlist or the YouTube Music playlist when its browse ID is known.
+3. The playlist-header artwork-edit circle beside Search was removed. The cover-edit affordance and profile-handle resolution are now gated by `DesktopYouTubeDataAuth.isConfigured()`, preventing dead-end controls when this build has no OAuth client ID.
+4. Opening an owned playlist no longer calls `setPlaylistVideoOrder(MANUAL)` and then performs a second browse just to re-fetch the same first page. The provider's default is already Manual. Explicit Newest/Oldest choices are restored at most once per playlist per active account/profile session; the applied set resets when the account/profile changes. User-selected sort changes are recorded in the session set. This removes unnecessary network round trips from the default open path; it does not eliminate the initial browse call, continuation loading, network latency, or other potential causes of slow navigation.
+5. Playlist rows now use a table-like heading: `#`, `Title`, `Album`, `Date added`, `Duration`. The artist is shown as a clickable second line beneath the title; the Album column shifts left. Non-playlist collection layouts retain their separate artist column. The heading accounts for the row-selection gutter and removes that offset in reorder mode. Existing playlist reorder/drag behavior remains in place.
+6. The `Date added` header cycles through provider-backed `NEWEST_LAST` (ascending/oldest-first, up arrow), `NEWEST_FIRST` (descending/newest-first, down arrow), and `MANUAL` (no arrow). It calls the existing playlist server-sort pathway. Helper logic lives in `DesktopPlaylistAddedSort.kt`; `DesktopPlaylistAddedSortTest.kt` adds focused tests for cycle, indicators, and avoiding unnecessary sort restoration.
+7. **Per-row date values are not yet implemented.** The YouTube Music InnerTube `musicResponsiveListItemRenderer` parser currently extracts the video ID, playlist-set ID, title, artist, album and duration, but not an added timestamp. The date cell intentionally shows `—`; do not fabricate dates. The Song field `localDateAddedSeconds` is for MediaStore/local device sorting and is not a YouTube playlist timestamp.
+
+### YouTube Data API date and OAuth limitation
+
+The official YouTube Data API exposes `playlistItems.snippet.publishedAt`, which is the date/time a playlist item was added. The current desktop integration requires a configured Data API OAuth client ID, which is absent from this test build. The API documentation is https://developers.google.com/youtube/v3/docs/playlistItems. Therefore:
+- Do not claim YouTube has no date-added data at all.
+- Do not invent per-row dates or display MediaStore timestamps for remote playlist items.
+- A later implementation can enrich remote playlist rows from `playlistItems.list` after the OAuth client is configured, with account/profile-scoped caching and stable playlist-entry identity. Duplicates must be mapped by playlist-item identity/setVideoId, not only videoId.
+- Keep the Data API OAuth requirement visible in handoff; do not ship credentials or hardcode secrets.
+- The missing client ID also prevents the artwork/profile lookup integrations from working; gating dead-end controls is only a UX correction, not OAuth implementation.
+
+### Playback upload fallback and track-change latency remain open
+
+No playback engine, source-ranking, exact matcher, decoder, codec, sample rate, bitrate or audio-quality changes were made in this milestone.
+
+Relevant implementation details for continued diagnosis:
+- `DesktopSourceRegistry.resolveYouTubeWithFallback()` tries the selected YouTube upload first, then searches the YouTube Music Songs catalogue for a conservative exact alternative (title/artist and duration confidence). It deliberately refuses to silently replace an explicitly selected/pinned music video.
+- `DesktopSourceRegistry.resolveLive()` races enabled higher-priority sources against YouTube and can surface the reported error when neither leg returns a playable stream. The user's report that the track later began playing means we must distinguish a failed first resolution, retried request, decoder-open delay or later fallback using logs; do not assume the message itself identifies the final cause.
+- The local diagnostic log is `%LOCALAPPDATA%\\bitchord-custom\\desktop.log` on Windows. Useful entries include `source-stage=original-youtube elapsedMs=...`, `source-stage=matching-alternative elapsedMs=...`, `source-stage=initial-selection winner=... elapsedMs=...`, and `playback timing id=... clickEngineMs=... engineSourceMs=... sourceInputMs=... inputProbeMs=... probeCodecMs=... sourceOpenMs=... openPcmMs=... pcmOutputMs=...`.
+- If the new build still has slow track changes or the upload failure, request a focused diagnostic-log excerpt surrounding one affected track selection, with any sensitive tokens/account details removed. Do not weaken matching thresholds or change audio quality blindly.
+
+### Validation status for this milestone
+
+- Focused unit tests were added for the three-state playlist date sort and server-sort restore policy.
+- Windows Quick Build and Portable ZIP workflows were triggered for the latest source commit `8f0424a54aa5669f3a27ca3d6e12309c26c829f1`. At the time this section was prepared, both were still running their Windows desktop test stage; record their final result and artifact ID/checksum after completion.
+- Manual Windows acceptance of the resulting package is pending.
+- CI does not establish actual YouTube account behavior, network latency, successful uploaded-track resolution, audio continuity, UI appearance at the user's display scale or artist/playlist navigation against live data.
+
+### Next recommended work
+
+1. Finish exact-head Windows desktop tests and portable packaging for `8f0424a54aa5669f3a27ca3d6e12309c26c829f1`. Fix any failing test/compile/package stage before sharing the ZIP.
+2. Run one consolidated user acceptance round for: opening the same owned playlist and measuring whether the default path is faster; clicking Date added three times and verifying oldest/newest/manual order; checking the artist-under-title and Album/Date added/Duration alignment; clicking the Now Playing playlist subtitle; verifying the full-width search has a soft rectangular hover and collapsed search remains circular; and trying track changes/upload playback again.
+3. If playlist navigation is still slow, instrument initial browse vs continuation vs rendering before changing caches or prefetch behavior. Avoid keeping inactive pages alive or increasing cache retention without latency/RSS measurements.
+4. If track changes remain slow or uploaded tracks still error, use the source-stage/playback timing log above to isolate the dominant phase. Preserve strict identity matching unless evidence proves a false negative.
+5. Configure the YouTube Data API OAuth integration properly before implementing real `Date added` row values. Use stable playlist item identity to preserve duplicate entries.
+6. Continue the Cider-inspired premium redesign across remaining Home, Library, loading and error surfaces. Preserve BitChord's identity, the existing single Haze blur owner, playback responsiveness and bounded cache. Do not treat this milestone as completion of the redesign.
+
+**Repository safety:** PR #11 remains open, Draft, base `custom`, unmerged. No upstream repository changes, base-branch edits or merge are authorized.
