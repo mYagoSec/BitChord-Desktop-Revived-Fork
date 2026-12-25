@@ -5596,6 +5596,7 @@ These are user-reported observations, not CI findings. Do not state that audio l
 - **`01d6c5d49e41c0f7eb2f69b54f74959701f145cf` — Keep collapsed search hover circular.**
 - **`da8394455450378808900287d523fce3cda732ff` — Clarify playlist table column labels.**
 - **`8f0424a54aa5669f3a27ca3d6e12309c26c829f1` — Align playlist table headers with selection gutter.**
+- **`c2c08fe3c52d0456767e464608a27737d10320c2` — Preserve newest-first playlist order when enabling manual drag.**
 
 Source changes:
 
@@ -5604,7 +5605,7 @@ Source changes:
 3. The playlist-header artwork-edit circle beside Search was removed. The cover-edit affordance and profile-handle resolution are now gated by `DesktopYouTubeDataAuth.isConfigured()`, preventing dead-end controls when this build has no OAuth client ID.
 4. Opening an owned playlist no longer calls `setPlaylistVideoOrder(MANUAL)` and then performs a second browse just to re-fetch the same first page. The provider's default is already Manual. Explicit Newest/Oldest choices are restored at most once per playlist per active account/profile session; the applied set resets when the account/profile changes. User-selected sort changes are recorded in the session set. This removes unnecessary network round trips from the default open path; it does not eliminate the initial browse call, continuation loading, network latency, or other potential causes of slow navigation.
 5. Playlist rows now use a table-like heading: `#`, `Title`, `Album`, `Date added`, `Duration`. The artist is shown as a clickable second line beneath the title; the Album column shifts left. Non-playlist collection layouts retain their separate artist column. The heading accounts for the row-selection gutter and removes that offset in reorder mode. Existing playlist reorder/drag behavior remains in place.
-6. The `Date added` header cycles through provider-backed `NEWEST_LAST` (ascending/oldest-first, up arrow), `NEWEST_FIRST` (descending/newest-first, down arrow), and `MANUAL` (no arrow). It calls the existing playlist server-sort pathway. Helper logic lives in `DesktopPlaylistAddedSort.kt`; `DesktopPlaylistAddedSortTest.kt` adds focused tests for cycle, indicators, and avoiding unnecessary sort restoration.
+6. The `Date added` header cycles through provider-backed `NEWEST_LAST` (ascending/oldest-first, up arrow), `NEWEST_FIRST` (descending/newest-first, down arrow), and a draggable manual order seeded from the visible newest-first arrangement (no arrow). The third click uses the existing `setOpenPlaylistManualNewestFirst()` migration rather than simply restoring the older manual order, so the rows do not jump to an unrelated sequence before the user drags them. A subsequent click starts the cycle again. Helper logic lives in `DesktopPlaylistAddedSort.kt`; `DesktopPlaylistAddedSortTest.kt` adds focused tests for the cycle, indicators, manual modes and avoiding unnecessary sort restoration.
 7. **Per-row date values are not yet implemented.** The YouTube Music InnerTube `musicResponsiveListItemRenderer` parser currently extracts the video ID, playlist-set ID, title, artist, album and duration, but not an added timestamp. The date cell intentionally shows `—`; do not fabricate dates. The Song field `localDateAddedSeconds` is for MediaStore/local device sorting and is not a YouTube playlist timestamp.
 
 ### YouTube Data API date and OAuth limitation
@@ -5629,14 +5630,14 @@ Relevant implementation details for continued diagnosis:
 ### Validation status for this milestone
 
 - Focused unit tests were added for the three-state playlist date sort and server-sort restore policy.
-- Windows Quick Build and Portable ZIP workflows were triggered for the latest source commit `8f0424a54aa5669f3a27ca3d6e12309c26c829f1`. At the time this section was prepared, both were still running their Windows desktop test stage; record their final result and artifact ID/checksum after completion.
+- Windows Quick Build and Portable ZIP workflows were first triggered for `8f0424a54aa5669f3a27ca3d6e12309c26c829f1`, then superseded by the final source commit `c2c08fe3c52d0456767e464608a27737d10320c2` after the manual-drag cycle was corrected. The final-head runs are `51825116278` (Quick Build) and `51825121703` (Portable ZIP); record their final result and artifact ID/checksum after completion.
 - Manual Windows acceptance of the resulting package is pending.
 - CI does not establish actual YouTube account behavior, network latency, successful uploaded-track resolution, audio continuity, UI appearance at the user's display scale or artist/playlist navigation against live data.
 
 ### Next recommended work
 
-1. Finish exact-head Windows desktop tests and portable packaging for `8f0424a54aa5669f3a27ca3d6e12309c26c829f1`. Fix any failing test/compile/package stage before sharing the ZIP.
-2. Run one consolidated user acceptance round for: opening the same owned playlist and measuring whether the default path is faster; clicking Date added three times and verifying oldest/newest/manual order; checking the artist-under-title and Album/Date added/Duration alignment; clicking the Now Playing playlist subtitle; verifying the full-width search has a soft rectangular hover and collapsed search remains circular; and trying track changes/upload playback again.
+1. Finish exact-head Windows desktop tests and portable packaging for `c2c08fe3c52d0456767e464608a27737d10320c2`. Fix any failing test/compile/package stage before sharing the ZIP.
+2. Run one consolidated user acceptance round for: opening the same owned playlist and measuring whether the default path is faster; clicking Date added three times and verifying oldest/newest/manual order, with the third click preserving the displayed newest-first rows for drag reorder; checking the artist-under-title and Album/Date added/Duration alignment; clicking the Now Playing playlist subtitle; verifying the full-width search has a soft rectangular hover and collapsed search remains circular; and trying track changes/upload playback again.
 3. If playlist navigation is still slow, instrument initial browse vs continuation vs rendering before changing caches or prefetch behavior. Avoid keeping inactive pages alive or increasing cache retention without latency/RSS measurements.
 4. If track changes remain slow or uploaded tracks still error, use the source-stage/playback timing log above to isolate the dominant phase. Preserve strict identity matching unless evidence proves a false negative.
 5. Configure the YouTube Data API OAuth integration properly before implementing real `Date added` row values. Use stable playlist item identity to preserve duplicate entries.
