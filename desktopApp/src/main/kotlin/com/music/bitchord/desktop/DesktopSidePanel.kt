@@ -151,23 +151,25 @@ internal fun DesktopSidePanelColumn(
         DesktopAppearanceSettings.blurEnabled(DesktopBlurArea.SIDE_PANELS)
     // Lyrics, Queue and Details share the same material even while crossfading.
     val panelFill = DesktopTheme.palette.lyricsSurface
-    AnimatedVisibility(
-        visible = panel != null,
-        enter = expandHorizontally(tween(SLIDE_MS, easing = FastOutSlowInEasing), expandFrom = Alignment.Start) +
-            fadeIn(tween(SLIDE_MS)),
-        exit = shrinkHorizontally(tween(SLIDE_MS, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Start) +
-            fadeOut(tween(SLIDE_MS / 2)),
-    ) {
-        val glass = if (glassActive) {
-            Modifier.hazeEffect(state = requireNotNull(haze)) {
-                blurEnabled = true
-                blurRadius = 40.dp
-                backgroundColor = panelFill
-                tints = listOf(HazeTint(panelFill.copy(alpha = 0.73f)))
-            }
-        } else Modifier.background(panelFill)
-        BoxWithConstraints(Modifier.fillMaxHeight()) {
-            val panelWidth = desktopSidePanelWidthDp(maxWidth.value).dp
+    // Measure the actual window width outside AnimatedVisibility. Its enter/exit animation
+    // constrains the child width; measuring inside would change the responsive breakpoint mid-slide.
+    BoxWithConstraints(Modifier.fillMaxHeight()) {
+        val panelWidth = desktopSidePanelWidthDp(maxWidth.value).dp
+        AnimatedVisibility(
+            visible = panel != null,
+            enter = expandHorizontally(tween(SLIDE_MS, easing = FastOutSlowInEasing), expandFrom = Alignment.Start) +
+                fadeIn(tween(SLIDE_MS)),
+            exit = shrinkHorizontally(tween(SLIDE_MS, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Start) +
+                fadeOut(tween(SLIDE_MS / 2)),
+        ) {
+            val glass = if (glassActive) {
+                Modifier.hazeEffect(state = requireNotNull(haze)) {
+                    blurEnabled = true
+                    blurRadius = 40.dp
+                    backgroundColor = panelFill
+                    tints = listOf(HazeTint(panelFill.copy(alpha = 0.73f)))
+                }
+            } else Modifier.background(panelFill)
             Box(Modifier.width(panelWidth).fillMaxHeight()) {
                 Row(Modifier.matchParentSize().then(glass)) {
                 Box(Modifier.width(1.dp).fillMaxHeight().background(DesktopDivider))
