@@ -9294,7 +9294,7 @@ private fun DesktopSidebar(
             if (collapsed) {
                 Box(
                     Modifier.fillMaxWidth().height(40.dp).clip(CircleShape)
-                        .desktopHoverFill(corner = 11.dp, alpha = 0.045f)
+                        .desktopHoverWash()
                         .clickable(onClick = onOpenQuickSearch),
                     contentAlignment = Alignment.Center,
                 ) {
