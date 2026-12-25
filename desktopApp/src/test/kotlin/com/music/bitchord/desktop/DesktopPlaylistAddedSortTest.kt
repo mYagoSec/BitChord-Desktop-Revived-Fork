@@ -9,11 +9,12 @@ import kotlin.test.assertTrue
 
 class DesktopPlaylistAddedSortTest {
     @Test
-    fun addedSortCyclesOldestNewestThenManual() {
+    fun addedSortCyclesOldestNewestThenDraggableManualNewest() {
         assertEquals(PlaylistVideoOrder.NEWEST_LAST, nextDesktopPlaylistAddedSort(null))
         assertEquals(PlaylistVideoOrder.NEWEST_FIRST, nextDesktopPlaylistAddedSort(PlaylistVideoOrder.NEWEST_LAST))
-        assertEquals(PlaylistVideoOrder.MANUAL, nextDesktopPlaylistAddedSort(PlaylistVideoOrder.NEWEST_FIRST))
-        assertEquals(PlaylistVideoOrder.NEWEST_LAST, nextDesktopPlaylistAddedSort(PlaylistVideoOrder.MANUAL))
+        assertEquals(PlaylistVideoOrder.MANUAL_NEWEST_FIRST, nextDesktopPlaylistAddedSort(PlaylistVideoOrder.NEWEST_FIRST))
+        assertEquals(PlaylistVideoOrder.NEWEST_LAST, nextDesktopPlaylistAddedSort(PlaylistVideoOrder.MANUAL_NEWEST_FIRST))
+        assertEquals(PlaylistVideoOrder.NEWEST_LAST, nextDesktopPlaylistAddedSort(PlaylistVideoOrder.MANUAL_OLDEST_FIRST))
     }
 
     @Test

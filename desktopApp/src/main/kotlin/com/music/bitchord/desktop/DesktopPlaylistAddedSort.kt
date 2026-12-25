@@ -12,7 +12,7 @@ import com.music.bitchord.data.model.PlaylistVideoOrder
 internal fun nextDesktopPlaylistAddedSort(current: PlaylistVideoOrder?): PlaylistVideoOrder =
     when (current) {
         PlaylistVideoOrder.NEWEST_LAST -> PlaylistVideoOrder.NEWEST_FIRST
-        PlaylistVideoOrder.NEWEST_FIRST -> PlaylistVideoOrder.MANUAL
+        PlaylistVideoOrder.NEWEST_FIRST -> PlaylistVideoOrder.MANUAL_NEWEST_FIRST
         else -> PlaylistVideoOrder.NEWEST_LAST
     }
 

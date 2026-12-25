@@ -14838,7 +14838,11 @@ private fun DesktopCollectionPage(
                         TextButton(
                             onClick = {
                                 sortMode = "default"
-                                onSetPlaylistVideoOrder(nextDesktopPlaylistAddedSort(serverSortMode))
+                                if (serverSortMode == PlaylistVideoOrder.NEWEST_FIRST) {
+                                    onSetManualPlaylistOrderFromNewestFirst()
+                                } else {
+                                    onSetPlaylistVideoOrder(nextDesktopPlaylistAddedSort(serverSortMode))
+                                }
                             },
                             enabled = collection.owned == true,
                             modifier = Modifier.weight(0.18f).padding(horizontal = 4.dp),
