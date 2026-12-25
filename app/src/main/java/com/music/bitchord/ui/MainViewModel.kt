@@ -1791,7 +1791,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
             while (token != null) {
                 if (identity != listenerKey()) return@launch
-                if (!seenTokens.add(token)) {
+                val requestedToken = token ?: break
+                if (!seenTokens.add(requestedToken)) {
                     current = (_library.value as? UiState.Success)?.data ?: return@launch
                     _library.value = UiState.Success(
                         current.copy(
@@ -1802,7 +1803,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
 
-                val result = YtMusicRepository.moreSongs(token)
+                val result = YtMusicRepository.moreSongs(requestedToken)
                 if (identity != listenerKey()) return@launch
                 val nextPage = result.getOrNull()
                 if (nextPage == null) {
@@ -3315,6 +3316,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Ratings and playlists belong to the account that just left; keeping
         // them would show the next signed-in user someone else's hearts.
         likedSyncJob?.cancel()
+        librarySongsJob?.cancel()
         LikeState.clear()
         _playlists.value = emptyList()
         _playlistOwned.value = emptyMap()
