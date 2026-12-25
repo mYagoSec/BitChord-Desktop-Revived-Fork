@@ -1059,6 +1059,9 @@ internal fun BitChordDesktopApp(
     var openedArtist by remember { mutableStateOf<DesktopArtistTarget?>(null) }
     var artistState by remember { mutableStateOf<UiState<ArtistPage>>(UiState.Loading) }
     var artistReloads by remember { mutableStateOf(0) }
+    // Identifies which artist the retained result belongs to. Returning from an album to the
+    // same artist must not throw away a successful response and show a redundant loading page.
+    var artistPageBrowseId by remember { mutableStateOf<String?>(null) }
 
     fun canonicalSong(song: Song): Song {
         val needsArtist = song.artist.isUnknownArtist()
@@ -3717,6 +3720,7 @@ internal fun BitChordDesktopApp(
         overlays.replay = false
         overlays.settingsPage = null
         openedArtist = target
+        artistPageBrowseId = null
         artistState = UiState.Loading
         artistReloads++
     }
@@ -3824,8 +3828,14 @@ internal fun BitChordDesktopApp(
         val target = openedArtist ?: return@LaunchedEffect
         if (artistState !is UiState.Loading) return@LaunchedEffect
         DesktopSearchClient.artistPage(target.browseId).fold(
-            onSuccess = { artistState = UiState.Success(it) },
-            onFailure = { artistState = UiState.Error(it.message ?: "Could not open ${target.name}") },
+            onSuccess = {
+                artistPageBrowseId = target.browseId
+                artistState = UiState.Success(it)
+            },
+            onFailure = {
+                artistPageBrowseId = target.browseId
+                artistState = UiState.Error(it.message ?: "Could not open ${target.name}")
+            },
         )
     }
 
@@ -4183,6 +4193,11 @@ internal fun BitChordDesktopApp(
     var settingsQuery by remember(settingsSession) { mutableStateOf("") }
     val settingsScroll = remember(settingsSession) { DesktopSettingsScroll() }
     val settingsPageState = key(settingsSession) { rememberSaveableStateHolder() }
+    // Keep the saveable UI state (not the full page data) for a small number of recently
+    // visited destinations. This restores list/grid scroll positions without retaining an
+    // unbounded number of page compositions or duplicating thousands of playlist rows.
+    val pageSaveableStateHolder = remember { rememberSaveableStateHolder() }
+    val pageSaveableStateUsage = remember { mutableStateListOf<String>() }
 
     /** Settings in place of the page — from the sidebar, the account switcher or the tray. */
     fun openSettings() {
@@ -5215,7 +5230,8 @@ internal fun BitChordDesktopApp(
         }
         if (entry.artist != openedArtist) {
             openedArtist = entry.artist
-            if (entry.artist != null) {
+            if (entry.artist != null && artistPageBrowseId != entry.artist.browseId) {
+                artistPageBrowseId = null
                 artistState = UiState.Loading
                 artistReloads++
             }
@@ -6249,6 +6265,10 @@ internal fun BitChordDesktopApp(
                             DesktopTrackLog.log("accounts: opening the switcher")
                             overlays.accounts = true
                         },
+                        onOpenQuickSearch = {
+                            dismissDrawer()
+                            openQuickSearch()
+                        },
                         onDestinationSelected = {
                             dismissDrawer()
                             selectDestination(it)
@@ -7268,6 +7288,16 @@ internal fun BitChordDesktopApp(
                         else -> null
                     }
                     RegisterDesktopGlobalScrollbar(pageScrollbarState)
+                    val pageStateKey = here().key.toString()
+                    LaunchedEffect(pageStateKey) {
+                        pageSaveableStateUsage.remove(pageStateKey)
+                        pageSaveableStateUsage.add(pageStateKey)
+                        while (pageSaveableStateUsage.size > 8) {
+                            val evictedKey = pageSaveableStateUsage.removeAt(0)
+                            pageSaveableStateHolder.removeState(evictedKey)
+                        }
+                    }
+                    pageSaveableStateHolder.SaveableStateProvider(pageStateKey) {
                     when {
                         // Settings and its pages stand in for the page, held to the width the
                         // Settings card had. Its prompts are still cards, over the page.
@@ -8304,6 +8334,7 @@ internal fun BitChordDesktopApp(
                             menu = { song -> songMenu(song) },
                         )
                     }
+                    }
                 }
                 }
 
@@ -8780,6 +8811,7 @@ private fun DesktopSidebar(
     accountAvatar: String?,
     showAccountInSidebar: Boolean,
     onOpenAccounts: () -> Unit,
+    onOpenQuickSearch: () -> Unit,
     onDestinationSelected: (DesktopDestination) -> Unit,
     onOpenAccountPlaylist: (ShelfItem) -> Unit,
     onOpenLocalPlaylist: (DesktopPlaylist) -> Unit,
@@ -9028,14 +9060,21 @@ private fun DesktopSidebar(
     } else {
         DesktopTheme.palette.sidebarSurface
     }
-    // Keep the expanded and collapsed navigation rail opaque in both blur modes.
-    // Do not overlay Haze or a reflective dissolve mask over the sidebar fill.
     Box(
         Modifier
             .width(width)
             .fillMaxHeight()
             .clipToBounds()
-            .background(sidebarColor),
+            .then(
+                if (micaSidebarEnabled && DesktopSidebarMica.isSupported) {
+                    Modifier.background(sidebarColor)
+                } else {
+                    // Let the page atmosphere bleed subtly into the navigation rail, like a
+                    // frosted material. The shared blur preference still provides a cheap,
+                    // opaque fallback when blur is disabled.
+                    Modifier.desktopChromeGlass(edge = DesktopChromeEdge.END, fade = 0.16f)
+                },
+            ),
     ) {
         Column(Modifier.fillMaxSize()) {
         Column(
@@ -9087,6 +9126,53 @@ private fun DesktopSidebar(
                     Icon(DesktopIcons.Navigation.ChevronLeft, "Collapse sidebar", tint = DesktopSecondary, modifier = Modifier.size(20.dp))
                 }
             }
+            if (collapsed) {
+                Box(
+                    Modifier.fillMaxWidth().height(40.dp).clip(CircleShape)
+                        .desktopHoverWash()
+                        .clickable(onClick = onOpenQuickSearch),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        BitChordIcons.Search,
+                        contentDescription = "Open quick search",
+                        tint = DesktopSecondary,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+            } else {
+                val searchShape = RoundedCornerShape(11.dp)
+                Row(
+                    Modifier.fillMaxWidth().height(40.dp)
+                        .clip(searchShape)
+                        .background(DesktopSearchFill.copy(alpha = 0.66f))
+                        .border(1.dp, DesktopBarEdge.copy(alpha = 0.9f), searchShape)
+                        .desktopHoverWash()
+                        .clickable(onClick = onOpenQuickSearch)
+                        .padding(horizontal = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        BitChordIcons.Search,
+                        contentDescription = null,
+                        tint = DesktopSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(9.dp))
+                    Text(
+                        "Search music",
+                        color = DesktopSecondary,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        "Ctrl K",
+                        color = DesktopSecondary.copy(alpha = 0.78f),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
             DesktopSidebarItem(
                 DesktopPrimaryNavigationIcons.Home,
                 DesktopStrings["home", "Home"],
