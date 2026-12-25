@@ -690,6 +690,7 @@ internal fun BitChordDesktopApp(
     var history by playbackService.history
     var remoteHistory by remember { mutableStateOf<List<Song>>(emptyList()) }
     var likedIds by remember { mutableStateOf(emptySet<String>()) }
+    var libraryLikedIds by remember { mutableStateOf(emptySet<String>()) }
     // In-flight tails belong to the active account/profile and are cancelled on reload or switch.
     var likedSyncJob by remember { mutableStateOf<Job?>(null) }
     var librarySongsJob by remember { mutableStateOf<Job?>(null) }
@@ -962,6 +963,7 @@ internal fun BitChordDesktopApp(
     fun reloadLibrary() {
         librarySongsJob?.cancel()
         likedSyncJob?.cancel()
+        libraryLikedIds = emptySet()
         libraryState = UiState.Loading
         sessionRevision++
     }
@@ -981,7 +983,7 @@ internal fun BitChordDesktopApp(
     fun startLibrarySongsPagination(accountId: String?, profileId: String?, revision: Int) {
         librarySongsJob?.cancel()
         val initial = (libraryState as? UiState.Success)?.data ?: return
-        var token = initial.librarySongsContinuation ?: return
+        var token: String? = initial.librarySongsContinuation ?: return
         val likedJob = likedSyncJob
         librarySongsJob = scope.launch {
             likedJob?.join()
@@ -989,7 +991,7 @@ internal fun BitChordDesktopApp(
 
             var current = (libraryState as? UiState.Success)?.data ?: return@launch
             val firstPageLiked = current.likedSongs.mapTo(HashSet(), Song::videoId)
-            val excludedIds = likedIds + firstPageLiked
+            val excludedIds = libraryLikedIds + firstPageLiked
             val cleaned = mergeLibrarySongPages(current.librarySongs, emptyList(), excludedIds)
             current = current.copy(
                 librarySongs = cleaned,
@@ -1030,7 +1032,7 @@ internal fun BitChordDesktopApp(
                 val (added, nextToken) = result.getOrThrow()
                 current = (libraryState as? UiState.Success)?.data ?: return@launch
                 val latestFirstPageLiked = current.likedSongs.mapTo(HashSet(), Song::videoId)
-                val latestExcludedIds = likedIds + latestFirstPageLiked
+                val latestExcludedIds = libraryLikedIds + latestFirstPageLiked
                 val merged = mergeLibrarySongPages(current.librarySongs, added, latestExcludedIds)
                 token = nextToken
                 current = current.copy(
@@ -5203,6 +5205,7 @@ internal fun BitChordDesktopApp(
         if (!DesktopYouTubeAuth.isSignedIn) {
             librarySongsJob?.cancel()
             likedSyncJob?.cancel()
+            libraryLikedIds = emptySet()
             libraryState = UiState.Success(LibraryPage(emptyList(), emptyList(), emptyList()))
             loadedAccountId = null
             loadedProfileId = null
@@ -5218,10 +5221,9 @@ internal fun BitChordDesktopApp(
         ) {
             return@LaunchedEffect
         }
-        if (accountChanged) {
-            librarySongsJob?.cancel()
-            likedSyncJob?.cancel()
-        }
+        librarySongsJob?.cancel()
+        likedSyncJob?.cancel()
+        libraryLikedIds = emptySet()
         libraryState = UiState.Loading
         DesktopSearchClient.library().fold(
             onSuccess = { page ->
@@ -5239,6 +5241,7 @@ internal fun BitChordDesktopApp(
                         "shelves ${page.shelves.joinToString { "${it.title}=${it.items.size}" }}",
                 )
                 val fromAccount = page.likedSongs.mapTo(HashSet(), Song::videoId)
+                libraryLikedIds = fromAccount
                 if (!likedIds.containsAll(fromAccount)) {
                     likedIds = likedIds + fromAccount
                     withContext(Dispatchers.IO) { persistence.saveLikedIds(likedIds) }
@@ -5256,6 +5259,7 @@ internal fun BitChordDesktopApp(
                             syncingForAccount != DesktopAccounts.activeAccountId() ||
                             syncingForProfile != DesktopAccounts.activeProfileId()
                         ) return@launch
+                        libraryLikedIds = libraryLikedIds + extra
                         if (!likedIds.containsAll(extra)) {
                             likedIds = likedIds + extra
                             withContext(Dispatchers.IO) { persistence.saveLikedIds(likedIds) }

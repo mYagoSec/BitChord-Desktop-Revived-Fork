@@ -1776,7 +1776,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (identity != listenerKey()) return@launch
 
             var current = (_library.value as? UiState.Success)?.data ?: return@launch
-            var token = current.librarySongsContinuation ?: return@launch
+            var token: String? = current.librarySongsContinuation ?: return@launch
             val seenTokens = HashSet<String>()
             val likedIds = LikeState.overrides.value
                 .filterValues { it == LikeStatus.LIKE }
