@@ -4196,7 +4196,7 @@ internal fun BitChordDesktopApp(
     // Keep the saveable UI state (not the full page data) for a small number of recently
     // visited destinations. This restores list/grid scroll positions without retaining an
     // unbounded number of page compositions or duplicating thousands of playlist rows.
-    val pageSaveableStateHolder = remember { rememberSaveableStateHolder() }
+    val pageSaveableStateHolder = rememberSaveableStateHolder()
     val pageSaveableStateUsage = remember { mutableStateListOf<String>() }
 
     /** Settings in place of the page — from the sidebar, the account switcher or the tray. */
