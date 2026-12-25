@@ -5519,3 +5519,55 @@ The Windows manual run reported severe and inconsistent track-start delays, a st
 - **CI:** Windows Quick Build #50, Windows Portable ZIP #447 and Android Dev Debug #1 all green on that exact head.
 - **Verified local packages:** the two `/mnt/data/...` paths above. Their hash and archive checks are recorded in this section.
 - **No merge, retarget, `custom` edit or upstream push without explicit approval.**
+
+
+---
+
+## 150. Responsive side-panel polish and exact-head Windows ZIP green (2026-12-25)
+
+### Implementation
+
+- **Responsive/empty-state implementation:** `59f45d15ad7c712a94721c5d907e79bd324d9a67` (`Polish responsive side panels and empty states`).
+- **Stable measurement correction:** `763d137afb61ea019ea515b023448aa36f1d6f84` (`Keep side panel width stable through slide animation`).
+- Right-side Lyrics / Queue / Details panel width is now responsive: 320dp below 1,360dp available window width, 360dp from 1,360dp up to 2,000dp, and 400dp at 2,000dp or wider. The responsive width is measured outside `AnimatedVisibility`, so its expand/shrink animation cannot distort the breakpoint or cause a mid-slide width jump.
+- Empty Lyrics, Queue and Details states now each have a semantic icon, distinct heading and explanatory copy. The component is shared by all three panel states; it adds no network calls and leaves the actual playing-song path unchanged.
+- `DesktopNowPlayingDetailsPanel` now uses `DesktopTheme.palette.cardFill` for its cards instead of separate hard-coded light/dark colors. The existing artwork-tinted lyric preview remains independent.
+- The panel's single Haze material, blur-area preference and blur radius remain owned by `DesktopSidePanelColumn`; no second blur layer was added. No lyric fetch, queue model, player state, playback, seek, codec, bitrate, sample-rate or artwork decoding behavior changed.
+- Added `DesktopSidePanelTest` for the narrow/medium/ultrawide width policy and the three distinct empty-state content models.
+
+### Exact-head Windows validation
+
+- Application/test head: `763d137afb61ea019ea515b023448aa36f1d6f84`.
+- Windows Portable Quick Build [#53 / run 51763915839](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51763915839) completed with `success` on that exact head.
+- Official Windows Portable ZIP / PR workflow [#450 / run 51763921698](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51763921698) completed with `success` on that exact head.
+- Both workflows passed `:shared:jvmTest`, `:desktopRuntime:test`, `:desktopUi:jvmTest`, `:desktopApp:test`, portable app-image creation, packaged JavaFX WebView runtime smoke, Automix native runtime/on-demand model checks, portable ZIP packaging, real in-place updater-helper exercise and the one-extraction folder layout validation.
+- Android sources were not modified by this desktop-only block. The shared/Android code was already validated by Android Dev Debug [#1 / run 51757560384](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51757560384) on `505039f`, including `:app:assembleDevDebug`. Do not claim a fresh Android build on `763d137`; none was triggered by these desktop-only file changes.
+
+### Official portable ZIP and independent archive audit
+
+- User-facing official package: [BitChord-Custom-Portable-dev-test, artifact 17840392353](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51763921698/artifacts/17840392353).
+- GitHub metadata: **411,471,425 bytes**, SHA-256 `ee02d9340c0cfe30385398d78719648ff178de69784e3c622d1c1ccf58925889`, created 2026-12-25 09:45:42 UTC, expires 2027-01-01 09:45:38 UTC.
+- Downloaded from this exact artifact to the active container and independently checked. Local file size/hash exactly match GitHub metadata.
+- ZIP audit: 351 entries; sole root folder `BitChord/`; exactly one `BitChord/BitChord.exe`; exactly one `BitChord/.bitchord-portable`; `BitChord/app/BitChord.cfg` and `BitChord/app/.jpackage.xml` exist. All ZIP CRCs pass. No duplicate paths, traversal/unsafe paths, nested ZIP/MSI, additional EXEs or loose root files.
+- Five JavaFX module JARs are in `BitChord/app/javafx/` (base, controls, graphics, media and web); launcher config uses `--module-path=$APPDIR/javafx` and `--add-modules=javafx.web`.
+- Packaged app version is `1.8.1450` (distribution label `dev-test`); this remains a test build, not a public release.
+- **Verified local ZIP:** `/mnt/data/BitChord-Custom-Portable-763d137-artifact.zip`. Its exact hash is the one above. Do not relabel another artifact with this digest.
+
+### Manual acceptance boundary
+
+- The portable package is ready for one consolidated manual Windows acceptance pass. Extract it once to a new folder so `BitChord/` appears directly, then launch `BitChord/BitChord.exe`. Keep the previous install/data untouched while testing.
+- Side panels: open Lyrics, Queue and Details at narrow, standard and ultrawide window widths; confirm the panel has enough space, the main page reflows correctly, and the opening/closing slide has no width jump. With no current track, confirm the three distinct empty states; repeat in Light and Dark themes and with blur disabled.
+- Confirm normal Lyrics/Queue/Details behavior with a playing track: synced lyric line and seek interaction, queue ordering/reorder/remove/jump, artwork/artist/credits, Canvas fallback and controls all remain intact. Confirm panel surface/blur still follows the existing per-area preference.
+- Keep the broader Library checks from Section 149 in the same pass: incremental Songs loading without duplicates, Play/Shuffle/search/sort, on-device playlists while signed out/loading, account/profile isolation, and playback/large-seek continuity.
+- CI cannot establish the actual visual appearance on the user's display, actual account data, uninterrupted audio or audio/playhead/lyrics sync. Do not call those manually accepted until the user tests this exact portable package.
+- Next visual work after acceptance: harmonize the remaining Library/Home/loading/error surfaces with the premium Cider-inspired direction while preserving bounded Home cache and foreground playback responsiveness.
+
+### Next-session anchor
+
+- **Repository:** `mYagoSec/BitChord-Desktop-Revived-Fork`
+- **Branch:** `test/integrated-windows-build`
+- **Application/test commit:** `763d137afb61ea019ea515b023448aa36f1d6f84`.
+- **Documentation/CI evidence:** this section records Quick Build #53 and Portable ZIP #450 green on that exact application commit.
+- **PR #11:** open, Draft, unmerged, base `custom`; no upstream edits, no retarget, no merge.
+- **Verified latest portable ZIP:** `/mnt/data/BitChord-Custom-Portable-763d137-artifact.zip`, SHA-256 `ee02d9340c0cfe30385398d78719648ff178de69784e3c622d1c1ccf58925889`.
+- **Android validation:** latest successful Dev Debug build remains run #1 on `505039f`; no Android source changes occurred in this side-panel block.
