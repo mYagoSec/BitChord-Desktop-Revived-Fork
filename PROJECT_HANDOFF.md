@@ -104,14 +104,15 @@ The Claude report was primarily static analysis. It did not run BitChord, captur
 
 ## Library implementation block — Songs list and local playlists (2026-12-25)
 
-- **Implementation commit:** pending exact-head Windows CI; the code change will be recorded here once the GitHub commit is created.
-- **Songs tab:** desktop Songs now has a dedicated vertical track list rather than artwork-only cards. It reuses the existing `DesktopSongRow` from `DesktopApp.kt`, preserving artwork loading, current-track indication, selection, menu/context actions, download/add-to-playlist controls and drag handle. The existing search field and sort selector continue to apply. Filtering and sorting are isolated in `desktopLibrarySongsForTab` and never mutate the source `LibraryPage` collection.
+- **Implementation commits:** `a90d4f4` (feature), `4e91230` (Compose annotation correction), and `4053769` (missing import correction).
+- **Exact-head validation:** Windows Portable Quick Build [#45 / run 51752936004](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51752936004) and Windows Portable ZIP [#442 / run 51752944033](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51752944033) both completed successfully on `405376911760fb438425be7e9f6cdb39ca726264`.
+- **Songs tab:** desktop Songs now has a dedicated vertical track list rather than artwork-only cards. It reuses the existing `DesktopSongRow` from `DesktopApp.kt`, preserving artwork loading, current-track indication, selection, menu/context actions, download/add-to-playlist controls and drag handle. Existing search and sort still apply. Filtering and sorting are isolated in `desktopLibrarySongsForTab` and never mutate the source `LibraryPage` collection.
 - **Playback:** the row callback and page-level Play/Shuffle controls call the existing `playSongs` queue path with the visible Library collection and selected index. Shuffle uses the existing global shuffle state and queue construction rather than creating a parallel playback implementation. No decoder, playback engine, codec, bitrate, sample-rate, seek or artwork-quality changes are part of this block.
-- **On-device playlists:** the desktop Playlists tab now receives the already-built `deviceItems` and shows them in a distinct **On this device** group, separate from the YouTube Music account shelf. They are filtered by the Library search and remain visible during account-library loading/errors and when signed out. Existing account ownership/pinning logic is not applied to device playlists.
-- **Focused tests:** `DesktopLibraryTrackShelvesTest` additionally covers case-insensitive search by title/artist, ascending/descending ordering, stable source ordering for Default, and source-list immutability.
-- **Scope intentionally not included yet:** staged/paginated loading of `librarySongs`. The current common `LibraryPage` model has no separate continuation field for the Songs feed and `YtMusicRepository.library()` awaits the full `songsPaged` chain. Since the same repository/model serves Android and desktop, shortening that request without adding explicit continuation ownership, partial/complete state, cancellation and account/profile guards would risk silently losing tracks or changing Android behavior. This remains the immediate next Library sub-block; do not “fix” the delay by truncating the list.
-- **Validation:** run full Windows desktop tests and portable build on the exact code commit. Manually verify Play starts from the selected row with the expected surrounding Library queue; Shuffle enters the full visible collection in shuffled order; search/sort match row order; local playlists open correctly; and device playlists remain visible signed out/loading. Package only after exact-head CI, then group user testing into one consolidated pass.
-- **Next visual work:** this is a structural/functionality improvement, not the finished Cider-inspired redesign. Continue the premium visual work in parallel, using only the official Cider 4.1 reference screenshots recorded in the section above. Do not treat the new standard track list as the final visual target.
+- **On-device playlists:** the desktop Playlists tab now receives the existing `deviceItems` and shows them in a distinct **On this device** group, separate from the YouTube Music account shelf. They are filtered by Library search and remain visible during account-library loading/errors and when signed out. Existing account ownership/pinning logic is not applied to device playlists.
+- **Focused tests:** `DesktopLibraryTrackShelvesTest` covers case-insensitive search by title/artist, ascending/descending ordering, stable source ordering for Default, and source-list immutability.
+- **Follow-on paging work:** the former full-chain wait in `YtMusicRepository.library()` has now been replaced by the staged continuation design recorded in Section 148. The list is not truncated; the first page renders immediately and the owning Android/desktop scopes follow every continuation with deduplication and retry state.
+- **Manual acceptance:** after the combined exact-head Windows and Android checks are green, perform one consolidated pass: Play from a selected row with the expected surrounding Library queue; Shuffle the visible collection; verify search/sort; open local playlists; and confirm device playlists remain visible signed out/loading. The new paged tail must continue filling in without duplicates or losing already loaded songs.
+- **Visual follow-through:** the track list is a structural improvement, not the final Cider-inspired visual target. The whole-app premium redesign remains active; official Cider 4.1 references and constraints are recorded earlier in this handoff.
 
 ## 1. Project identity
 
@@ -5408,3 +5409,53 @@ The Windows manual run reported severe and inconsistent track-start delays, a st
 - CI and the unit test do not establish real Windows audio continuity, speaker latency, network behavior or authenticated playlist behavior. Do not mark those accepted until the user confirms them in the actual portable app.
 - PR #11 stays open/draft/unmerged on `test/integrated-windows-build`, targeting `custom`. No upstream edits, no retarget, no merge, and no changes to `custom` without explicit approval.
 
+
+
+---
+
+## 148. Incremental Library Songs paging, Android validation and responsive premium headers (2026-12-25)
+
+### Exact implementation chain
+
+- **Library Songs first-page/paging implementation:** `481271db3ced2013a308f42f33686710566b1863` (`Load Library Songs incrementally`).
+- **Account/profile scoping:** `1a3ea10af74d868fe70114295b20171736610667` (`Scope library paging to the active profile`).
+- **Responsive artist/release visual refinement:** `571592e6ca7cf14bd1cde81db271a7b3f7ed1d9a` (`Refine responsive artist and release headers`).
+- **Desktop nullable-token compile correction:** `63039c18028c76cf75643ba9ea42e9dbbe9b64e8` (`Narrow captured library continuation token`).
+- **Android compile/CI coverage follow-up:** `43da8062c11714a09a46d93fb2f181ccf29f3bdf` (`Validate staged library paging on Android`).
+- PR #11 remains open, Draft, unmerged and based on `custom`. The code and documentation commits are on `test/integrated-windows-build`; no merge, retarget or upstream change is authorized.
+
+### Library paging behavior
+
+- The common `LibraryPage` now carries `librarySongsContinuation`, `librarySongsLoading` and `librarySongsError`. `isEmpty` treats a page with a pending liked/library continuation as non-empty, even before any first-page rows arrive.
+- `YtMusicRepository.library()` requests only the first `LIBRARY_SONGS` page instead of awaiting the entire `songsPaged()` chain. It returns the initial page and its continuation while the other Library shelves are assembled. Existing separation between Liked Music (`VLLM`) and explicitly added Library Songs (`FEmusic_liked_videos`) is retained.
+- Shared `mergeLibrarySongPages` preserves provider order, removes repeated track IDs and excludes IDs already represented by Liked Music. It does not mutate the existing list.
+- Android `MainViewModel` owns the continuation in `viewModelScope`; desktop `DesktopApp` owns it in the window scope. Both publish each page as it arrives, retain already loaded songs after a later-page failure, detect repeated continuation tokens and expose a retry path.
+- The Android and desktop pagers wait for the current Liked Music ID sync before extending Library Songs, and check listener/account/profile identity around every page request. Desktop keeps a profile-scoped `libraryLikedIds` separate from its broader persisted like cache so a previous account's IDs are not used as the active Library filter.
+- Jobs are cancelled on refresh/account/profile transition. The follow-up commit above also cancels `librarySongsJob` in the explicit Android sign-out path and narrows each nullable page token to a non-null request value before using it.
+- No page limit is introduced; all server continuations remain eligible to load. No audio engine, playback transport, codec, bitrate, sample-rate or artwork-quality setting was changed.
+
+### Focused test coverage
+
+- `ModelsTest` covers stable merge order, de-duplication, exclusion of Liked Music IDs and the case where an empty first page still has a continuation.
+- `DesktopPremiumPageLayoutTest` covers responsive release header metrics at medium/wide widths, preservation of the compact stacked size and the artist highlights breakpoint.
+- The Windows workflows cover `:shared:jvmTest`, `:desktopRuntime:test`, `:desktopUi:jvmTest`, `:desktopApp:test`, portable app-image creation and packaged runtime/ZIP checks as configured in `.github/workflows/build-windows-portable.yml`.
+- The Android test APK workflow was previously scoped only to `feature/mobile-spotify-stability`, so the changed Android `MainViewModel` had no automatic build on this branch. This commit extends `.github/workflows/build-android-test.yml` to `test/integrated-windows-build`. The dev-debug workflow builds `:app:assembleDevDebug`; it does not alter or invoke the signed release flow.
+
+### Responsive Cider-inspired artist and collection polish
+
+- `DesktopPremiumPageLayout.kt` centralizes release header sizing: stacked compact stays at 132dp artwork / 22sp title / 32dp actions; medium desktop uses 246–280dp artwork and proportional typography; wide desktop grows up to 300dp artwork, 32sp title and 42dp actions.
+- Artist Latest Release artwork/card grows from 145dp to 160dp. Latest Release and the three-column Top Songs composition share a row only from 1080dp onward, rather than trying to force the combination at 920dp. Below the threshold the page stacks the sections.
+- This refinement intentionally reuses the current artwork-derived collection ambience/fade and artist hero. It does not add another Haze/blur layer or increase live-video/hero effects. Blur/GPU costs remain unmeasured and must not be described as performance improvements.
+- The official Cider 4.1 references recorded above remain the visual north star: artwork-derived dark album ambience, strong cover/title hierarchy, softly separated track rows, a persistent right-side queue, artist hero/fade and clear Top Songs columns, and an immersive cover-plus-lyrics composition. BitChord must preserve its own visual identity and use no copied Cider assets/code.
+
+### Current validation status and acceptance boundary
+
+- Prior Windows CI on `4053769` passed Quick Build #45 / run `51752936004` and Portable ZIP #442 / run `51752944033`. Those results cover the earlier Songs/local-playlists commit, not incremental paging or the responsive visual changes.
+- Windows runs #47/#444 on `1a3ea10` failed at Kotlin desktop compilation because a mutable nullable continuation token was passed as non-null. The subsequent desktop correction in `63039c1` narrows the token explicitly. The failed old runs are not considered validation of the current code.
+- Windows runs #49 / `51756870020` (Quick Build) and #446 / `51756876383` (Portable ZIP) were running on `63039c1` when this follow-up commit was prepared; they are superseded by the combined exact head containing Android CI wiring. Do not count them as success.
+- **Exact-head Windows and Android results for `43da8062c11714a09a46d93fb2f181ccf29f3bdf` must be inspected after this push.** The expected Windows workflows are the Quick Build push job and official PR ZIP job. The expected Android job is Build Android Test APK / Dev Debug. A build failure must be diagnosed from the corresponding logs and fixed before distribution.
+- CI/source inspection does not prove actual visual appearance, memory use, playback continuity, seek behavior, lyrics alignment or authenticated library behavior on the user's Windows machine. One consolidated manual acceptance pass remains required after exact-head CI.
+- No portable artifact is approved from this milestone until the exact-head PR ZIP run succeeds and its archive is independently checked for one-extraction `BitChord/BitChord.exe`, portable marker/config, valid CRCs and no nested archive/unsafe paths.
+- The visual player review found the existing landscape player already keeps artwork/actions at left and switches the right pane among lyrics/queue while reusing the same playback and lyric state. `DesktopNowPlayingDetailsPanel` already shows a three-line playhead-synced lyric preview and artist overview; its comment confirms the host owns frosted material and it adds no second blur layer. Preserve this architecture. The next visual pass should harmonize queue/lyrics/details side-panel surfaces and empty/loading states rather than build another player or lyrics fetcher.
+- Home feed retention is intentionally bounded: leaving Home disposes the in-memory feed/scroll state, with a bounded account/profile-aware disk cache and a memory-pressure eviction policy. Do not retain every inactive page indefinitely. Before changing Home retention, measure cache-hit/revisit latency and RSS impact; the current 384 KiB/8-shelf/16-item cache is deliberately bounded.
+- No user-facing package was produced or offered by this work. Keep PR #11 open/draft/unmerged, base `custom`; do not alter `custom` or upstream.
