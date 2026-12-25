@@ -11538,7 +11538,11 @@ private fun DesktopArtistHighlights(
             bottom = 6.dp,
         ),
     ) {
-        val sideBySide = maxWidth >= 920.dp && latest != null && songs.isNotEmpty()
+        val sideBySide = desktopArtistHighlightsSideBySide(
+            maxWidthDp = maxWidth.value,
+            hasLatestRelease = latest != null,
+            hasTopSongs = songs.isNotEmpty(),
+        )
         if (sideBySide) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
                 latest?.let { release ->
@@ -11600,14 +11604,14 @@ private fun DesktopArtistLatestRelease(
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(145.dp)
+                .height(160.dp)
                 .hoverable(hoverInteraction)
                 .desktopNoHoverClickable(hoverShape = shape, onClick = onClick),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 Modifier
-                    .size(145.dp)
+                    .size(160.dp)
                     .hoverable(coverHoverInteraction)
                     .desktopCoverHover(coverHovered, shape),
             ) {
@@ -13915,11 +13919,8 @@ private fun DesktopCollectionPage(
                         compactCollectionHeader && collection.type == BrowseType.PLAYLIST &&
                             songs.isNotEmpty() && shouldShowDesktopPlaylistStatistics(maxWidth.value)
                     val playlistStatisticsComplete = collection.continuation == null && !loadingMore
-                    val artworkSize = when {
-                        !compactCollectionHeader -> 286.dp
-                        stacked -> 132.dp
-                        else -> 246.dp
-                    }
+                    val releaseMetrics = desktopReleaseHeaderMetrics(maxWidth.value, stacked)
+                    val artworkSize = if (compactCollectionHeader) releaseMetrics.artworkSizeDp.dp else 286.dp
                     // The services hang motion artwork off the release, so a page for one asks for
                     // it directly rather than picking a track and hoping it sits on the right
                     // edition.
@@ -14222,8 +14223,8 @@ private fun DesktopCollectionPage(
                                 collection.title,
                                 style = if (compactCollectionHeader) {
                                     MaterialTheme.typography.titleMedium.copy(
-                                        fontSize = if (stacked) 22.sp else 26.sp,
-                                        lineHeight = if (stacked) 28.sp else 32.sp,
+                                        fontSize = releaseMetrics.titleFontSizeSp.sp,
+                                        lineHeight = releaseMetrics.titleLineHeightSp.sp,
                                     )
                                 } else MaterialTheme.typography.displaySmall,
                                 fontWeight = FontWeight.Bold,
@@ -14306,7 +14307,7 @@ private fun DesktopCollectionPage(
                             }
                         }
                     }
-                    val buttonSize = if (compactCollectionHeader && stacked) 32.dp else if (compactCollectionHeader) 36.dp else 50.dp
+                    val buttonSize = if (compactCollectionHeader) releaseMetrics.actionSizeDp.dp else 50.dp
                     val collectionActionIconTint = desktopCollectionActionIconTint(
                         LocalDesktopAccentMode.current,
                         DesktopForeground,
