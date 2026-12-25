@@ -5459,3 +5459,63 @@ The Windows manual run reported severe and inconsistent track-start delays, a st
 - The visual player review found the existing landscape player already keeps artwork/actions at left and switches the right pane among lyrics/queue while reusing the same playback and lyric state. `DesktopNowPlayingDetailsPanel` already shows a three-line playhead-synced lyric preview and artist overview; its comment confirms the host owns frosted material and it adds no second blur layer. Preserve this architecture. The next visual pass should harmonize queue/lyrics/details side-panel surfaces and empty/loading states rather than build another player or lyrics fetcher.
 - Home feed retention is intentionally bounded: leaving Home disposes the in-memory feed/scroll state, with a bounded account/profile-aware disk cache and a memory-pressure eviction policy. Do not retain every inactive page indefinitely. Before changing Home retention, measure cache-hit/revisit latency and RSS impact; the current 384 KiB/8-shelf/16-item cache is deliberately bounded.
 - No user-facing package was produced or offered by this work. Keep PR #11 open/draft/unmerged, base `custom`; do not alter `custom` or upstream.
+
+
+---
+
+## 149. Exact-head Windows + Android CI green; portable package independently verified (2026-12-25)
+
+### Source / exact-head validation
+
+- **Application code head:** `43da8062c11714a09a46d93fb2f181ccf29f3bdf` (`Validate staged library paging on Android`).
+- **Documentation/combined CI head:** `505039f50027356a2d67449cf9a3836a05d424bf` (`Document staged library paging and premium layout milestone`). It contains the application code above plus only the workflow and handoff updates.
+- The three exact-head workflows all completed with `success` on `505039f`:
+  - Windows Portable Quick Build [#50 / run 51757560276](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51757560276).
+  - Official Windows Portable ZIP / PR workflow [#447 / run 51757566665](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51757566665).
+  - Android Dev Debug APK [#1 / run 51757560384](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51757560384).
+- Both Windows workflows passed `:shared:jvmTest`, `:desktopRuntime:test`, `:desktopUi:jvmTest`, `:desktopApp:test`, portable image creation, JavaFX WebView smoke, Automix native-runtime/model checks, ZIP packaging, actual in-place update-helper exercise, one-extraction folder layout check and artifact upload. The desktop test failure reporter was skipped because the test step passed.
+- Android's `:app:assembleDevDebug` completed successfully; the workflow listed all generated APKs and uploaded the artifact. This verifies the changed Android `MainViewModel` build, in addition to the Windows shared/desktop tests.
+- PR #11 was re-read after this run: remains open, Draft, unmerged, base `custom`, head `505039f`. No merge, retarget, `custom` edit or upstream push occurred.
+
+### Official portable Windows ZIP: artifact and independent audit
+
+- Official user-facing ZIP artifact: [BitChord-Custom-Portable-dev-test, artifact 17838200997](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51757566665/artifacts/17838200997).
+- GitHub metadata: **411,466,837 bytes**, SHA-256 `a8c44271a845740320a134dc628e5aa267024e3f0152db48f6af512009208a97`, created 2026-12-25 08:57:08 UTC, expires 2027-01-01 08:57:02 UTC.
+- Downloaded from that exact artifact to the working container and independently checked the downloaded file. Its local size and SHA-256 exactly match GitHub's artifact metadata.
+- ZIP inspection: 351 entries; only root folder is `BitChord/`; exactly one `BitChord/BitChord.exe`; exactly one `BitChord/.bitchord-portable`; `BitChord/app/BitChord.cfg` and `BitChord/app/.jpackage.xml` both exist. All ZIP CRCs pass. No duplicate paths, traversal/unsafe paths, nested ZIP/MSI, additional EXEs or loose root files.
+- All five JavaFX module JARs are present only below `BitChord/app/javafx/` (base, controls, graphics, media, web). The launcher config uses `--module-path=$APPDIR/javafx` and `--add-modules=javafx.web`.
+- Packaged application version is `1.8.1447`; build distribution label is `dev-test`. This is a test portable package, not a public release.
+- **Local verified copy:** `/mnt/data/BitChord-Custom-Portable-505039f-artifact.zip`. This is the exact archive whose digest and entries were checked; do not rebuild/rename it and then claim its original digest.
+
+### Android Dev Debug APK artifact and audit
+
+- Official artifact: [BitChord-Android-Dev-505039f, artifact 17837557371](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51757560384/artifacts/17837557371).
+- GitHub metadata: **380,536,362 bytes**, SHA-256 `fcae1b2c1ea153a20d41e64a6a6e81ae452ec2ab3faddb51fc1d9efe892b08ec`, created 2026-12-25 08:51:10 UTC, expires 2027-01-01 08:50:59 UTC.
+- Local downloaded artifact size/hash match the GitHub metadata. The outer archive contains exactly four APKs and passes CRC validation:
+  - `app-dev-arm64-v8a-debug.apk` — 107,930,992 bytes; SHA-256 `ba2739d83d940c7cadbbfa75f68cd979d69bd2aa983dff5acce55b518a2b7f3f`.
+  - `app-dev-armeabi-v7a-debug.apk` — 98,694,344 bytes; SHA-256 `9864b25c072a24c77cc13f3e4fe99be6e0cbfa545a672b5b9a14bb704d91eda5`.
+  - `app-dev-universal-debug.apk` — 206,589,711 bytes; SHA-256 `0fb00a81ca95d7c8b6b40217ceebd6925f9745e47d358ffa0547391e2dc61c3f`.
+  - `app-dev-x86_64-debug.apk` — 114,116,832 bytes; SHA-256 `23ee5de1c46030d3345307fe7c0256b0741c6e806c0362a331f8c1cbdbe966b1`.
+- **Local verified copy:** `/mnt/data/BitChord-Android-Dev-505039f-artifact.zip`. These are development/debug APKs, not signed production/release APKs.
+
+### Manual acceptance remains separate from CI
+
+- The portable Windows package is eligible for the user's consolidated manual test. Extract once so `BitChord/` appears directly, then launch `BitChord/BitChord.exe`. Keep the previous build/profile untouched while evaluating this isolated portable folder.
+- Verify Library Songs: the first rows appear without waiting for all pages; later pages append in source order; no duplicates or Liked Music overlap; Play from a selected row and Shuffle use the visible collection; search and sort match the rendered order; a failed page keeps earlier rows and offers Retry.
+- Verify **On this device** playlists remain distinct and usable while signed out and while the online Library loads/errors.
+- Verify the collection header scaling and Artist Latest Release/Top Songs switch from side-by-side to stacked at the responsive threshold, including narrower and wide window sizes.
+- Verify account/profile switching does not leak Library Songs or liked IDs between identities.
+- Re-run the existing playback acceptance: initial/next-track start, uninterrupted playback, a large forward seek where audible position, progress/time and lyrics stay aligned, and no UI operation interrupts the playing stream. CI does not prove real-device audio continuity, latency, display scaling, network behavior or authenticated account data.
+- One combined acceptance pass is preferred; no need to test every small code change separately. Do not request diagnostic-log uploads through ChatGPT. User may inspect the local in-app diagnostic log.
+- Continue next with the side-panel visual consistency pass (Lyrics, Queue and Details, plus empty/loading states) described in Section 148. Reuse the current player/lyrics/queue state and per-area blur owner; do not add a duplicate lyric fetch or additional blur layer. Preserve the home cache's explicit bounds and avoid keeping every inactive page alive.
+
+### Next-session anchor
+
+- **Repository:** `mYagoSec/BitChord-Desktop-Revived-Fork`
+- **Branch:** `test/integrated-windows-build`
+- **PR:** #11, open / Draft / unmerged, base `custom`.
+- **Last application code commit:** `43da8062c11714a09a46d93fb2f181ccf29f3bdf`.
+- **Last exact-head CI/documentation commit:** `505039f50027356a2d67449cf9a3836a05d424bf`.
+- **CI:** Windows Quick Build #50, Windows Portable ZIP #447 and Android Dev Debug #1 all green on that exact head.
+- **Verified local packages:** the two `/mnt/data/...` paths above. Their hash and archive checks are recorded in this section.
+- **No merge, retarget, `custom` edit or upstream push without explicit approval.**
