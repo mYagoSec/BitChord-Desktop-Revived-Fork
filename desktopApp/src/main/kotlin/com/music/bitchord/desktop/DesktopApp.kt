@@ -1003,7 +1003,7 @@ internal fun BitChordDesktopApp(
             val seenTokens = HashSet<String>()
             while (token != null) {
                 if (!libraryIdentityIsCurrent(accountId, profileId, revision)) return@launch
-                val requestedToken = token
+                val requestedToken = token ?: break
                 if (!seenTokens.add(requestedToken)) {
                     current = (libraryState as? UiState.Success)?.data ?: return@launch
                     libraryState = UiState.Success(
