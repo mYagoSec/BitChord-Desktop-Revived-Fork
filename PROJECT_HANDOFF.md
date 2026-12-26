@@ -5644,3 +5644,24 @@ Relevant implementation details for continued diagnosis:
 6. Continue the Cider-inspired premium redesign across remaining Home, Library, loading and error surfaces. Preserve BitChord's identity, the existing single Haze blur owner, playback responsiveness and bounded cache. Do not treat this milestone as completion of the redesign.
 
 **Repository safety:** PR #11 remains open, Draft, base `custom`, unmerged. No upstream repository changes, base-branch edits or merge are authorized.
+
+
+### Final exact-head validation and package audit — 2026-12-25
+
+- Final application/test commit: c2c08fe3c52d0456767e464608a27737d10320c2.
+- Windows Portable Quick Build [#59 / run 51825116278](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51825116278) succeeded on that exact code commit.
+- Windows Portable ZIP [#456 / run 51825121703](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51825121703) succeeded on that exact code commit. Both completed desktop tests, portable app build, packaged JavaFX WebView smoke, Automix native-runtime/model checks, ZIP packaging, real updater-helper exercise, one-extraction layout validation and artifact upload.
+- Official portable artifact: [BitChord-Custom-Portable-dev-test, artifact 17863184640](https://github.com/mYagoSec/BitChord-Desktop-Revived-Fork/actions/runs/51825121703/artifacts/17863184640).
+- Artifact size: **411,479,118 bytes**; SHA-256: 7cec293b93a6aaa489ec1263228f69a2c24254cc120c71ec766e35a20c92b0aa; expires 2027-01-01 18:07:22 UTC.
+- Downloaded independently to /mnt/data/BitChord-Playlist-Polish-c2c08fe.zip; local size and SHA-256 match the GitHub metadata.
+- ZIP audit: 351 entries; only root folder BitChord/; exactly one BitChord/BitChord.exe; one .bitchord-portable; both BitChord/app/BitChord.cfg and .jpackage.xml exist. All CRCs pass, no duplicates, traversal paths, nested archives, extra executables or loose root files. Five JavaFX module JARs are present. Packaged app version **1.8.1456**.
+- Final documentation-only head after recording the manual-drag behavior: 0cf652f2dfe33f7f081fc769633c0da90cdd8276 (commit message: docs: record final playlist sort behavior [skip ci]). It contains no application source changes.
+- Manual acceptance of 1.8.1456 is pending. Do not report a successful user-side test until the user runs this exact ZIP.
+
+### Remaining explicit blockers after this package
+
+- **Remote per-track Date added values:** the table heading and provider-backed sorting exist, but the InnerTube row parser has no reliable per-entry timestamp. The cells deliberately show —; do not populate them from the local MediaStore timestamp. The YouTube Data API integration needs an OAuth client ID in the build (GitHub Actions secret YOUTUBE_DATA_CLIENT_ID) before it can request playlistItems.snippet.publishedAt. No credential is present in this package. The repo's workflow already maps that secret into local.properties; the client ID must be configured by the Google Cloud project owner and then supplied to the repository's Actions secret settings. Never commit credentials or ask the user to paste a private client secret into chat.
+- **Slow track switching and uploaded-track resolution:** no engine timeout, source-matching threshold, codec, bitrate or sample-rate change was made. Existing source-stage and playback timing logs should be used to isolate original-upload resolution, the alternative match, other enabled providers, decoder opening and first audio output before changing time budgets. User's report of a playback error followed by eventual audio is not sufficient to identify which request ultimately succeeded.
+- **Playlist opening:** the default owned-playlist path avoids the redundant MANUAL order write and duplicate first-page browse. This removes one known extra request but does not prove a target latency or guarantee the user's observed ~10-second delay is solved.
+- **Premium redesign:** this milestone is a playlist/player UX refinement, not completion of the broader Cider-inspired redesign. Remaining Home, Library, loading and error surfaces still need a coherent premium pass, with foreground playback responsiveness and bounded cache preserved.
+- **PR #11 remains open, Draft, unmerged and based on custom. No merge, retarget, upstream change or base-branch change is authorized.
