@@ -24,11 +24,13 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +44,9 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.ui.icons.BitChordIcons
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /**
  * Everything the account integrations can be told, on one panel.
@@ -55,6 +60,8 @@ import kotlin.math.roundToInt
 internal fun DesktopIntegrationsDialog(
     song: Song?,
     spotifyConnected: Boolean,
+    youtubeDataAccount: DesktopGoogleAccount?,
+    onYouTubeDataAccountChanged: () -> Unit,
     onOpenYouTube: () -> Unit,
     onOpenSpotify: () -> Unit,
     onDisconnectSpotify: () -> Unit,
@@ -87,6 +94,10 @@ internal fun DesktopIntegrationsDialog(
                     modifier = Modifier.padding(start = panelInset(20.dp), end = panelInset(20.dp), top = 18.dp, bottom = 12.dp),
                 )
             }
+            YouTubePlaylistArtworkSection(
+                account = youtubeDataAccount,
+                onAccountChanged = onYouTubeDataAccountChanged,
+            )
             SpotifySection(spotifyConnected, onOpenSpotify, onDisconnectSpotify)
             DiscordSection(song, onOpenDiscordToken, onChoose = { choosing = it }, onEdit = { editing = it })
             ScrobblingSection(onOpenLastfm, onOpenListenBrainz)
@@ -119,6 +130,327 @@ internal fun DesktopIntegrationsDialog(
             onSave = { field.onSave(it); editing = null },
             onDismiss = { editing = null },
         )
+    }
+}
+
+
+/**
+ * Separate Google OAuth grant for playlist artwork. It intentionally does not reuse
+ * the YouTube Music cookie/session or switch the currently active Music channel.
+ */
+@Composable
+private fun YouTubePlaylistArtworkSection(
+    account: DesktopGoogleAccount?,
+    onAccountChanged: () -> Unit,
+) {
+    val auth = remember { DesktopYouTubeDataAuth() }
+    val api = remember { DesktopYouTubeDataApi() }
+    val scope = rememberCoroutineScope()
+    val configured = auth.isConfigured()
+    val accountId = account?.accountId
+    val subject = account?.youtubeDataOidcSubject
+    var channels by remember(accountId, subject) {
+        mutableStateOf<List<DesktopYouTubeDataApi.OwnedChannel>>(emptyList())
+    }
+    var loading by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var disclosureOpen by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var operationJob by remember { mutableStateOf<Job?>(null) }
+
+    DisposableEffect(auth) {
+        onDispose { auth.cancelInteractiveSignIn() }
+    }
+
+    suspend fun loadOwnedChannels(target: DesktopGoogleAccount) {
+        val linkedSubject = target.youtubeDataOidcSubject?.takeIf(String::isNotBlank) ?: return
+        loading = true
+        error = null
+        try {
+            when (val authorization = auth.authorize(linkedSubject)) {
+                DesktopYouTubeDataAuth.Outcome.NeedsConsent -> {
+                    channels = emptyList()
+                    status = "Google authorization needs to be renewed. Connect again to continue."
+                }
+                is DesktopYouTubeDataAuth.Outcome.Granted -> {
+                    val loaded = api.listOwnedChannels(authorization.accessToken)
+                    val reconciled = DesktopAccounts.reconcileYouTubeDataChannelSelection(
+                        accountId = target.accountId,
+                        expectedSubject = linkedSubject,
+                        ownedChannels = loaded,
+                    )
+                    if (!reconciled) {
+                        channels = emptyList()
+                        status = "The connected BitChord account changed. Reopen Integrations to refresh."
+                        return
+                    }
+                    channels = loaded
+                    status = when {
+                        loaded.isEmpty() -> "Google did not return any YouTube channels for this account."
+                        else -> "Choose the channel that owns the playlists whose artwork you want to manage."
+                    }
+                    onAccountChanged()
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            channels = emptyList()
+            error = failure.message?.takeIf(String::isNotBlank) ?: "Could not load YouTube channels."
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(accountId, subject, configured) {
+        channels = emptyList()
+        error = null
+        status = when {
+            account == null -> "Sign in to YouTube Music in BitChord first."
+            account.email.isBlank() -> "The connected BitChord account has no verified email to match."
+            !configured -> "This build does not have a YouTube Data API OAuth client ID configured."
+            subject.isNullOrBlank() -> "Connect Google separately to authorize playlist artwork."
+            else -> null
+        }
+        val target = account
+        if (configured && target != null && !subject.isNullOrBlank()) {
+            loadOwnedChannels(target)
+        }
+    }
+
+    fun beginGoogleAuthorization() {
+        val target = account ?: return
+        val email = target.email.trim()
+        if (!configured || email.isBlank() || busy) return
+        disclosureOpen = false
+        operationJob = scope.launch {
+            busy = true
+            error = null
+            status = "Waiting for Google authorization…"
+            try {
+                val signedIn = auth.signInInteractive(expectedEmail = email)
+                val identity = signedIn.identity
+                // A different account becoming active while the browser was open must not
+                // silently receive this grant. Revoke the just-issued grant on any failed bind.
+                if (DesktopAccounts.active()?.accountId != target.accountId) {
+                    runCatching { auth.revoke(identity.subject) }
+                    error = "The active BitChord account changed during Google sign-in. Nothing was linked."
+                    return@launch
+                }
+                if (!DesktopAccounts.bindYouTubeDataIdentity(target.accountId, email, identity)) {
+                    runCatching { auth.revoke(identity.subject) }
+                    error = "Google's verified identity did not match the saved BitChord account. The grant was revoked."
+                    return@launch
+                }
+                status = if (signedIn.sessionOnly) {
+                    "Google connected for this session only; protected token storage was unavailable."
+                } else {
+                    "Google connected. Loading channels…"
+                }
+                // Load against the account captured before OAuth, then refresh the parent UI.
+                loadOwnedChannels(target.copy(youtubeDataOidcSubject = identity.subject))
+                onAccountChanged()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = failure.message?.takeIf(String::isNotBlank) ?: "Google sign-in could not be completed."
+            } finally {
+                busy = false
+                operationJob = null
+            }
+        }
+    }
+
+    fun refreshChannels() {
+        val target = account ?: return
+        if (busy || loading) return
+        operationJob = scope.launch {
+            loadOwnedChannels(target)
+            operationJob = null
+        }
+    }
+
+    fun disconnectGoogle() {
+        val target = account ?: return
+        val linkedSubject = target.youtubeDataOidcSubject?.takeIf(String::isNotBlank) ?: return
+        if (busy) return
+        operationJob = scope.launch {
+            busy = true
+            error = null
+            try {
+                val remoteRevoked = runCatching { auth.revoke(linkedSubject) }.getOrDefault(false)
+                val unlinked = DesktopAccounts.unlinkYouTubeDataIdentity(target.accountId, linkedSubject)
+                channels = emptyList()
+                onAccountChanged()
+                status = when {
+                    !unlinked -> "The saved Google link changed before it could be removed. Refresh the account."
+                    remoteRevoked -> "Google access disconnected and the local token removed."
+                    else -> "The local token was removed, but Google did not confirm remote revocation."
+                }
+            } finally {
+                busy = false
+                operationJob = null
+            }
+        }
+    }
+
+    DesktopSettingsGroup(
+        title = "YouTube Data API access",
+        footer = "This Google authorization is separate from YouTube Music sign-in. When you open your own playlist creator, BitChord may resolve the active profile's public @handle. Playlist-image edits still require a selected channel and exact ownership verification; selecting that image channel never changes your Music profile.",
+    ) {
+        when {
+            !configured -> DesktopSettingsRow(
+                title = "YouTube Data API is not configured",
+                subtitle = "This build needs its own public OAuth client ID before Google sign-in can start.",
+                enabled = false,
+            )
+            account == null -> DesktopSettingsRow(
+                title = "Connect a YouTube Music account first",
+                subtitle = "BitChord uses its saved account email only as a one-time Google identity match.",
+                enabled = false,
+            )
+            account.email.isBlank() -> DesktopSettingsRow(
+                title = "A saved Google email is required",
+                subtitle = "Reconnect the YouTube Music account so BitChord can verify which Google account is signing in.",
+                enabled = false,
+            )
+            else -> DesktopSettingsRow(
+                title = if (subject.isNullOrBlank()) "Connect Google for playlist artwork" else "Reconnect Google authorization",
+                subtitle = if (subject.isNullOrBlank()) {
+                    "Authorize a separate YouTube Data API grant for ${account.email}"
+                } else {
+                    "Authorized Google account: ${account.email}"
+                },
+                value = if (subject.isNullOrBlank()) "Not connected" else "Connected",
+                enabled = !busy,
+                onClick = { disclosureOpen = true },
+            )
+        }
+
+        if (!subject.isNullOrBlank() && configured) {
+            DesktopSettingsDivider()
+            DesktopSettingsRow(
+                title = "Refresh YouTube channels",
+                subtitle = if (loading) "Checking channels returned by Google…" else "Update the list of channels owned by this Google account",
+                enabled = !busy && !loading,
+                onClick = ::refreshChannels,
+            )
+            if (loading) {
+                DesktopSettingsRow("Loading channels", subtitle = "Contacting the YouTube Data API…", enabled = false)
+            }
+            if (channels.isNotEmpty()) {
+                DesktopSettingsDivider()
+                Text(
+                    "Select the channel that owns your playlists",
+                    color = DesktopSecondary,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                )
+                channels.forEach { channel ->
+                    DesktopSettingsRow(
+                        title = channel.title,
+                        subtitle = listOfNotNull(channel.customUrl, channel.id).joinToString(" · "),
+                        selected = channel.id == account?.youtubeDataChannelId,
+                        enabled = !busy,
+                        onClick = {
+                            val target = account
+                            val linkedSubject = target?.youtubeDataOidcSubject
+                            if (target != null && !linkedSubject.isNullOrBlank()) {
+                                if (DesktopAccounts.selectYouTubeDataChannel(target.accountId, linkedSubject, channel)) {
+                                    status = "Selected ${channel.title}."
+                                    error = null
+                                    onAccountChanged()
+                                } else {
+                                    error = "The account or Google authorization changed. Refresh the channels before selecting."
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+            DesktopSettingsDivider()
+            DesktopSettingsRow(
+                title = "Disconnect Google",
+                subtitle = "Remove the separate YouTube Data API grant from this BitChord account",
+                enabled = !busy,
+                onClick = ::disconnectGoogle,
+            )
+        }
+
+        status?.let {
+            Text(
+                it,
+                color = DesktopSecondary,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+        error?.let {
+            Text(
+                it,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+        if (busy) {
+            DesktopSettingsRow("Google authorization", subtitle = "Complete the browser step or cancel it from the Google page.", enabled = false)
+        }
+    }
+
+    if (disclosureOpen) {
+        DesktopDialogPanel(
+            onDismiss = { if (!busy) disclosureOpen = false },
+            maxWidth = 470,
+            popup = true,
+            dismissOnEscape = !busy,
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    "Before connecting Google",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = DesktopForeground,
+                )
+                Text(
+                    "BitChord requests the YouTube Data API permission youtube.force-ssl, together with basic Google sign-in identity (openid and email).",
+                    color = DesktopForeground,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    "Important: Google describes youtube.force-ssl as permission to see, edit and permanently delete your YouTube videos, ratings, comments and captions. It is broader than playlist artwork and is not a cover-only permission.",
+                    color = DesktopForeground,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    "BitChord uses this grant to resolve a public channel handle when you open your active profile, list channels owned by this Google account, and—after you select a channel and playlist ownership is verified—manage playlist images. It does not access private YouTube Music listening history or use this grant for playback.",
+                    color = DesktopSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    DesktopYouTubeDataAuth.YOUTUBE_DATA_SCOPE,
+                    color = DesktopSecondary,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = { disclosureOpen = false }, enabled = !busy) {
+                        Text("Cancel", color = DesktopSecondary)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(onClick = ::beginGoogleAuthorization, enabled = !busy && configured && account?.email?.isNotBlank() == true) {
+                        Text("Continue to Google", color = DesktopAccent)
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -15,6 +15,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -149,6 +151,19 @@ internal class DesktopPlaybackService(
             durationNanos = System.nanoTime() - started,
         )
         while (!closed.get() && pendingActions.isNotEmpty()) pendingActions.removeFirst().invoke()
+    }
+
+    init {
+        scope.launch {
+            localPlaybackPositionUpdates(
+                localPlayback = engine.state,
+                remotePlaybackActive = PhoneConnectController.remote
+                    .map { it.active }
+                    .distinctUntilChanged(),
+            ).collect { state ->
+                state.reportTo(position)
+            }
+        }
     }
 
     fun startRestoring() { restoration.start() }

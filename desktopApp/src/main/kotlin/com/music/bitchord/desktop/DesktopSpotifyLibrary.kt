@@ -52,9 +52,11 @@ import com.music.bitchord.data.spotify.SpotifyPlaylist
 import com.music.bitchord.data.spotify.SpotifyTrack
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
+import java.util.concurrent.atomic.AtomicInteger
 
 /** The Library row that opens the Spotify account's playlists; the phone's browse id. */
 internal const val SPOTIFY_LIBRARY_ID = "app:spotify"
@@ -115,6 +117,83 @@ internal fun Song.unresolvedSpotifyTrack(): SpotifyTrack? {
  * page of them arrives, then every row swapped in place for its YouTube Music match, or marked as
  * having none. [update] applies a change to the page if it is still the one open.
  */
+
+
+/**
+ * Processes a collection with a fixed number of workers rather than creating one suspended
+ * coroutine per item. The action receives the original index so callers can publish out-of-order
+ * completions without changing the source ordering. Workers inherit the caller context.
+ */
+internal suspend fun <T> forEachIndexedBounded(
+    items: List<T>,
+    parallelism: Int,
+    action: suspend (index: Int, item: T) -> Unit,
+) = coroutineScope {
+    require(parallelism > 0) { "Parallelism must be positive." }
+    if (items.isEmpty()) return@coroutineScope
+
+    val nextIndex = AtomicInteger()
+    List(minOf(parallelism, items.size)) {
+        launch {
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val index = nextIndex.getAndIncrement()
+                if (index >= items.size) break
+                action(index, items[index])
+            }
+        }
+    }.joinAll()
+}
+
+/** Convert ordinary Spotify API errors into Result without swallowing coroutine cancellation. */
+internal suspend fun <T> spotifyResult(request: suspend () -> T): Result<T> =
+    try {
+        Result.success(request())
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        Result.failure(failure)
+    }
+
+
+internal class SpotifyPlaylistBatchWriteException(
+    val completedCount: Int,
+    cause: Exception,
+) : Exception(cause.message ?: "Spotify playlist update failed", cause)
+
+/** Writes ordered Spotify-import matches in bounded batches and preserves cancellation. */
+internal suspend fun <T> writeSpotifyPlaylistBatches(
+    items: List<T>,
+    batchSize: Int = 50,
+    writeBatch: suspend (List<T>) -> Unit,
+    onProgress: (Int) -> Unit = {},
+): Int {
+    require(batchSize > 0) { "Spotify playlist batch size must be positive." }
+    var completed = 0
+    for (batch in items.chunked(batchSize)) {
+        try {
+            writeBatch(batch)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            throw SpotifyPlaylistBatchWriteException(completed, failure)
+        }
+        completed += batch.size
+        onProgress(completed)
+    }
+    return completed
+}
+
+/** Return null for ordinary Spotify lookup failures, but never swallow coroutine cancellation. */
+internal suspend fun <T> spotifyValueOrNull(load: suspend () -> T?): T? =
+    try {
+        load()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
 internal suspend fun loadSpotifyPlaylist(
     playlistId: String,
     isOpen: () -> Boolean,
@@ -122,7 +201,7 @@ internal suspend fun loadSpotifyPlaylist(
 ) = coroutineScope {
     launch {
         // The library card only had a thumbnail.
-        runCatching { SpotifyLibrary.cover(playlistId) }.getOrNull()
+        spotifyValueOrNull { SpotifyLibrary.cover(playlistId) }
             ?.let { cover -> update { it.copy(thumbnailUrl = cover) } }
     }
     // SpotifyLibrary calls onPage from its IO dispatcher. Forward those snapshots through a
@@ -146,21 +225,16 @@ internal suspend fun loadSpotifyPlaylist(
         pageConsumer.join()
     }
     check(tracks.isNotEmpty()) { "This Spotify playlist has no tracks." }
-    val gate = Semaphore(MATCH_PARALLELISM)
-    tracks.forEachIndexed { index, track ->
-        launch {
-            gate.withPermit {
-                if (!isOpen()) return@withPermit
-                val match = runCatching { SpotifyImporter.matchTrack(track) }.getOrNull()
-                val row = match?.copy(thumbnailUrl = match.thumbnailUrl ?: track.imageUrl)
-                    ?: track.asPendingSong().copy(videoId = SPOTIFY_MISSING_PREFIX + track.id)
-                update { page ->
-                    if (index < page.songs.size) {
-                        page.copy(songs = page.songs.toMutableList().also { it[index] = row })
-                    } else {
-                        page
-                    }
-                }
+    forEachIndexedBounded(tracks, MATCH_PARALLELISM) { index, track ->
+        if (!isOpen()) return@forEachIndexedBounded
+        val match = spotifyValueOrNull { SpotifyImporter.matchTrack(track) }
+        val row = match?.copy(thumbnailUrl = match.thumbnailUrl ?: track.imageUrl)
+            ?: track.asPendingSong().copy(videoId = SPOTIFY_MISSING_PREFIX + track.id)
+        update { page ->
+            if (index < page.songs.size) {
+                page.copy(songs = page.songs.toMutableList().also { it[index] = row })
+            } else {
+                page
             }
         }
     }
@@ -385,4 +459,29 @@ internal fun DesktopSpotifyImportDialog(
             onDismiss = { if (!importBusy) onDismiss() },
         )
     }
+}
+
+
+/**
+ * Runs the Spotify resolver without depending on a visible Compose page, collecting every
+ * incremental page and per-track YouTube match into one complete collection snapshot. Updates can
+ * arrive from different child coroutines, so serialize each transform instead of losing a
+ * concurrent row replacement.
+ */
+internal suspend fun loadSpotifyPlaylistSnapshot(
+    initial: DesktopCollection,
+    verifyContext: () -> Unit = {},
+    load: suspend (applyUpdate: (((DesktopCollection) -> DesktopCollection) -> Unit)) -> Unit,
+): DesktopCollection {
+    verifyContext()
+    val lock = Any()
+    var latest = initial
+    load { transform ->
+        synchronized(lock) {
+            verifyContext()
+            latest = transform(latest)
+        }
+    }
+    verifyContext()
+    return synchronized(lock) { latest }
 }

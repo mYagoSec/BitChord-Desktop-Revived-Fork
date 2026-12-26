@@ -101,7 +101,7 @@ internal fun DesktopAppleArtistHero(
     modifier: Modifier,
 ) {
     val appleBitmap by produceState<ImageBitmap?>(
-        initialValue = null,
+        initialValue = appleUrl?.takeIf(String::isNotBlank)?.let(DesktopArtworkCache::peek),
         key1 = appleUrl,
     ) {
         value = if (appleUrl.isNullOrBlank()) null else withContext(Dispatchers.IO) {

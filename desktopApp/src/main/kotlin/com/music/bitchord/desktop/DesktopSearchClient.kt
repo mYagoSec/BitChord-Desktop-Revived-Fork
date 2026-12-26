@@ -1,6 +1,7 @@
 package com.music.bitchord.desktop
 
 import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.PlaylistManualOrderResult
 import com.music.bitchord.data.innertube.Innertube
 import com.music.bitchord.data.model.ArtistPage
 import com.music.bitchord.data.model.BrowseItem
@@ -12,6 +13,7 @@ import com.music.bitchord.data.model.LibraryPage
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.MoodGenreSection
 import com.music.bitchord.data.model.PlaylistPrivacy
+import com.music.bitchord.data.model.PlaylistVideoOrder
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.Song
@@ -37,6 +39,24 @@ object DesktopSearchClient {
         return YtMusicRepository.search(query.trim(), filter)
     }
 
+    /** First page for the regular Search screen, retaining YouTube's continuation token. */
+    suspend fun searchPage(
+        query: String,
+        filter: SearchFilter,
+    ): Result<YtMusicRepository.SearchPage> {
+        if (query.isBlank()) return Result.failure(IllegalArgumentException("Search query cannot be empty"))
+        return YtMusicRepository.searchPage(query.trim(), filter)
+    }
+
+    /** Later page for the regular Search screen; Quick Search intentionally remains first-page only. */
+    suspend fun searchContinuation(
+        token: String,
+        filter: SearchFilter,
+    ): Result<YtMusicRepository.SearchPage> {
+        if (token.isBlank()) return Result.failure(IllegalArgumentException("Search continuation cannot be empty"))
+        return YtMusicRepository.searchContinuation(token, filter)
+    }
+
     suspend fun home(): Result<HomeFeed> = YtMusicRepository.home()
 
     /** The original BitChord Radio feed: account-specific, localized music mixes. */
@@ -46,6 +66,15 @@ object DesktopSearchClient {
 
     suspend fun homeSupplement(browseId: String): Result<List<HomeShelf>> =
         YtMusicRepository.homeSupplement(browseId)
+
+    /** Optional personalized shelf, fetched after the regional New feed appears. */
+    suspend fun followedArtistsForNew(): Result<HomeShelf?> =
+        YtMusicRepository.followedArtistsForNew()
+
+    fun appendFollowedArtistsShelf(
+        existing: List<HomeShelf>,
+        followed: HomeShelf?,
+    ): List<HomeShelf> = com.music.bitchord.data.appendFollowedArtistsShelf(existing, followed)
 
     suspend fun browseShelves(browseId: String, params: String? = null): Result<List<HomeShelf>> =
         YtMusicRepository.browseShelves(browseId, params)
@@ -61,6 +90,10 @@ object DesktopSearchClient {
         YtMusicRepository.moodGenreArtwork(browseId, params)
 
     /** An album, playlist or artist song list, in the shape the desktop's collection page draws. */
+    /** One metadata-only lookup for a remote playlist's authoritative track count. */
+    suspend fun playlistTrackCount(browseId: String): Result<Int?> =
+        YtMusicRepository.playlistTrackCount(browseId)
+
     suspend fun browse(browseId: String, fallback: BrowseItem? = null): Result<DesktopCollection> =
         YtMusicRepository.browseSongs(browseId).map { page ->
             val header = page.header
@@ -76,6 +109,11 @@ object DesktopSearchClient {
                 continuation = page.continuation,
                 description = page.description,
                 owned = page.owned,
+                suggestedSongs = page.suggested,
+                authorName = header?.authorName,
+                authorBrowseId = header?.authorBrowseId,
+                authorThumbnailUrl = header?.authorThumbnailUrl,
+                collaborative = header?.collaborative == true,
             )
         }
 
@@ -126,8 +164,40 @@ object DesktopSearchClient {
     suspend fun addToPlaylist(playlistId: String, videoIds: List<String>): Result<Map<String, String>> =
         YtMusicRepository.addToPlaylist(playlistId, videoIds)
 
+    suspend fun addToPlaylistEntries(playlistId: String, videoIds: List<String>): Result<List<Pair<String, String>>> =
+        YtMusicRepository.addToPlaylistEntries(playlistId, videoIds)
+
     suspend fun removeFromPlaylist(playlistId: String, entries: List<Pair<String, String>>): Result<Unit> =
         YtMusicRepository.removeFromPlaylist(playlistId, entries)
+
+    /** Every current playlist row, fetched across pages with its stable set-video id. */
+    suspend fun playlistEntries(browseId: String): Result<List<Song>> =
+        YtMusicRepository.playlistEntries(browseId)
+
+    /** Persists a complete ordering of a playlist's set-video ids. */
+    suspend fun reorderPlaylist(
+        playlistId: String,
+        current: List<String>,
+        target: List<String>,
+    ): Result<Unit> = YtMusicRepository.reorderPlaylist(playlistId, current, target)
+
+    suspend fun setPlaylistVideoOrder(
+        playlistId: String,
+        order: PlaylistVideoOrder,
+    ): Result<Unit> = YtMusicRepository.setPlaylistVideoOrder(playlistId, order)
+
+    /** Explicitly converts the playlist's current contents to newest-first Manual order. */
+    suspend fun setManualPlaylistOrderFromNewestFirst(
+        playlistId: String,
+        browseId: String,
+    ): Result<PlaylistManualOrderResult> =
+        YtMusicRepository.setManualPlaylistOrderFromNewestFirst(playlistId, browseId)
+
+    suspend fun setManualPlaylistOrderFromOldestFirst(
+        playlistId: String,
+        browseId: String,
+    ): Result<PlaylistManualOrderResult> =
+        YtMusicRepository.setManualPlaylistOrderFromOldestFirst(playlistId, browseId)
 
     suspend fun searchTypeahead(input: String): Result<List<SearchResult>> =
         YtMusicRepository.searchTypeahead(input).map { it.rows }
@@ -183,9 +253,30 @@ data class DesktopCollection(
      * knew, drawn as a loader until the browse answers.
      */
     val loading: Boolean = false,
+    /** YouTube Music's separate suggestions shelf for an owned playlist, not part of its track list. */
+    val suggestedSongs: List<Song> = emptyList(),
+    /** Public creator metadata from the playlist header; absent when YouTube does not supply it. */
+    val authorName: String? = null,
+    val authorBrowseId: String? = null,
+    val authorThumbnailUrl: String? = null,
+    /** True when YouTube marks the header facepile as a collaboration. */
+    val collaborative: Boolean = false,
 ) {
     /** The raw id an edit is addressed to; the browse id carries a `VL` prefix. */
     val playlistId: String get() = browseId.removePrefix("VL")
+}
+
+/** Safe, unique audio suggestions that are not already present in the complete loaded playlist. */
+internal fun desktopPlaylistSuggestions(collection: DesktopCollection): List<Song> {
+    if (collection.type != BrowseType.PLAYLIST ||
+        !collection.browseId.startsWith("VL") ||
+        collection.owned != true
+    ) return emptyList()
+
+    val existingVideoIds = collection.songs.mapTo(HashSet(), Song::videoId)
+    return collection.suggestedSongs
+        .filter { !it.isVideo && DesktopSearchClient.isVideoId(it.videoId) && it.videoId !in existingVideoIds }
+        .distinctBy(Song::videoId)
 }
 
 internal fun browseTypeOf(browseId: String): BrowseType = when {

@@ -30,6 +30,10 @@ class SharedLoadCache<K : Any, V : Any>(
     private var generation = 0L
     private var closed = false
     val heldBytes: Long get() = values.heldBytes
+    /** A non-loading lookup for UI composition paths that can reuse a warm value. */
+    fun getIfPresent(key: K): V? = synchronized(lock) {
+        if (closed) null else values[key]
+    }
     val cachedEntries: Int get() = values.size
     val pendingLoads: Int get() = synchronized(lock) { flights.size }
 

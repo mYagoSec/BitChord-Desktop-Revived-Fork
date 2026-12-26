@@ -5,6 +5,7 @@ import kotlinx.coroutines.delay
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -121,6 +122,10 @@ fun MeshGradientBackground(
      * while — a scroll, the player up over it — and picks it up again after.
      */
     paused: Boolean = false,
+    /** Normalized orbit radius; animates when changed so enabling the option never jumps. */
+    driftAmplitude: Float = 0.16f,
+    /** Optional cap for the expensive continuous blur redraw; zero keeps the normal frame clock. */
+    continuousFrameIntervalMillis: Long = 0L,
 
 ) {
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
@@ -132,6 +137,13 @@ fun MeshGradientBackground(
     // Each colour slot crossfades independently when the track (palette) changes,
     // unless "reduce animation" is on, in which case colours snap straight to target.
     val colorSpec: AnimationSpec<Color> = if (reduceAnimation || !animated) snap() else tween(1400)
+    val amplitudeSpec: AnimationSpec<Float> =
+        if (reduceAnimation || !animated) snap() else tween(900, easing = FastOutSlowInEasing)
+    val orbitAmplitude by animateFloatAsState(
+        targetValue = driftAmplitude.coerceIn(0f, 0.24f),
+        animationSpec = amplitudeSpec,
+        label = "meshOrbitAmplitude",
+    )
     val animatedColors = tuned.mapIndexed { index, color ->
         animateColorAsState(color, colorSpec, label = "meshColor$index").value
     }
@@ -140,7 +152,7 @@ fun MeshGradientBackground(
     // Read in the draw lambda, not here: an Animatable read during draw
     // invalidates only the drawing, leaving composition out of the loop.
     val phase = remember { Animatable(0f) }
-    LaunchedEffect(trackKey, reduceAnimation, continuous, animated, paused) {
+    LaunchedEffect(trackKey, reduceAnimation, continuous, continuousFrameIntervalMillis, animated, paused) {
         when {
             !animated || reduceAnimation -> phase.snapTo(0f)
             paused -> Unit
@@ -148,11 +160,34 @@ fun MeshGradientBackground(
             // infinite spec: the blobs' speeds are irrational multiples of each
             // other, so the pattern never repeats, and a linear phase keeps the
             // orbit even instead of easing to a halt each lap.
-            continuous -> while (isActive) {
-                phase.animateTo(
-                    targetValue = phase.value + (2 * PI).toFloat(),
-                    animationSpec = tween(driftMillis * 4, easing = LinearEasing),
-                )
+            continuous -> {
+                if (continuousFrameIntervalMillis > 0L) {
+                    val cycleDurationNanos = driftMillis.toLong().coerceAtLeast(1L) * 4_000_000L
+                    while (isActive) {
+                        val cycleStartPhase = phase.value
+                        val cycleStartNanos = System.nanoTime()
+                        var elapsedNanos = 0L
+                        while (isActive && elapsedNanos < cycleDurationNanos) {
+                            delay(continuousFrameIntervalMillis)
+                            elapsedNanos = (System.nanoTime() - cycleStartNanos)
+                                .coerceIn(0L, cycleDurationNanos)
+                            phase.snapTo(
+                                continuousMeshPhase(
+                                    cycleStartPhase,
+                                    elapsedNanos,
+                                    cycleDurationNanos,
+                                ),
+                            )
+                        }
+                    }
+                } else {
+                    while (isActive) {
+                        phase.animateTo(
+                            targetValue = phase.value + (2 * PI).toFloat(),
+                            animationSpec = tween(driftMillis * 4, easing = LinearEasing),
+                        )
+                    }
+                }
             }
             else -> phase.animateTo(
                 targetValue = phase.value + DRIFT_RADIANS,
@@ -198,8 +233,8 @@ fun MeshGradientBackground(
         animatedColors.forEachIndexed { index, color ->
             val anchor = anchors[index]
             val center = Offset(
-                x = (anchor.x + 0.16f * cos(drift * speeds[index] + index * 1.7f)) * size.width,
-                y = (anchor.y + 0.16f * sin(drift * speeds[index] * 0.9f + index * 2.3f)) * size.height,
+                x = (anchor.x + orbitAmplitude * cos(drift * speeds[index] + index * 1.7f)) * size.width,
+                y = (anchor.y + orbitAmplitude * sin(drift * speeds[index] * 0.9f + index * 2.3f)) * size.height,
             )
             val radius = size.maxDimension * 0.62f
             drawCircle(
@@ -414,3 +449,15 @@ private fun Color.dimmed(): Color {
 
 /** Palette shared by the mix waveform and mesh renderer. */
 fun artworkMeshColors(bitmap: ImageBitmap): List<Color> = paletteOf(bitmap)
+
+
+/** Phase progress for a paced continuous mesh cycle; elapsed time is clamped to one orbit. */
+internal fun continuousMeshPhase(
+    startPhase: Float,
+    elapsedNanos: Long,
+    cycleDurationNanos: Long,
+): Float {
+    val duration = cycleDurationNanos.coerceAtLeast(1L)
+    val progress = (elapsedNanos.toDouble() / duration.toDouble()).coerceIn(0.0, 1.0)
+    return startPhase + (2 * PI * progress).toFloat()
+}

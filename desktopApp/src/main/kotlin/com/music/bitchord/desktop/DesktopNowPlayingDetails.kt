@@ -142,7 +142,8 @@ internal fun DesktopNowPlayingDetailsPanel(
     }
 
     val shape = RoundedCornerShape(9.dp)
-    val tile = if (DesktopTheme.isDark) Color(0xFF222222) else Color(0xFFE5E9F0)
+    // Use the same semantic card surface as the rest of Desktop, in both light and dark themes.
+    val tile = DesktopTheme.palette.cardFill
     val foreground = DesktopForeground
     val secondary = DesktopSecondary
     // The Canvas fades to the side-panel surface at both ends. On light surfaces
@@ -157,198 +158,210 @@ internal fun DesktopNowPlayingDetailsPanel(
     val showLike = signedIn && song.localUri == null
     val upcoming = queue.withIndex().filter { it.index > queueIndex }.take(2)
 
-    Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(13.dp),
-    ) {
-        // Spotify Canvas clips are portrait loops. Keep the still cover underneath
-        // until the video decoder produces its first frame, or whenever no clip exists.
-        Box(
-            Modifier.fillMaxWidth()
-                .aspectRatio(if (spotifyCanvas != null) 0.78f else 1f)
-                .clip(shape),
+    val detailsScrollState = rememberScrollState()
+    val detailsScrollbarAdapter = remember(detailsScrollState) {
+        DesktopScrollableScrollbarAdapter(detailsScrollState)
+    }
+    Box(modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(detailsScrollState)
+                .padding(start = 12.dp, end = 18.dp, top = 10.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(13.dp),
         ) {
-            DesktopArtwork(
-                url = song.thumbnailUrl,
-                modifier = Modifier.fillMaxSize(),
-                px = 800,
-                contentDescription = "Artwork for " + song.title,
-            )
-            spotifyCanvas?.let { clip ->
-                key(clip.url) {
-                    DesktopCanvasView(
-                        url = clip.url,
-                        fallbackUrl = clip.fallbackUrl,
-                        modifier = Modifier.fillMaxSize(),
-                        isPlaying = isPlaying,
-                        playbackIdentity = song.videoId,
-                    )
-                }
-                // Blend only the lower edge into Astra's panel surface. The Canvas itself
-                // stays sharp and keeps its original colours; no full-frame black mask or blur.
-                Box(
-                    Modifier.fillMaxSize().background(
-                        Brush.verticalGradient(
-                            // Let the Canvas emerge from the panel surface at the top as well
-                            // as disappear into it at the bottom. The middle stays untouched.
-                            0f to DesktopTheme.palette.lyricsSurface,
-                            0.10f to DesktopTheme.palette.lyricsSurface.copy(alpha = 0.58f),
-                            0.22f to Color.Transparent,
-                            0.62f to Color.Transparent,
-                            0.82f to DesktopTheme.palette.lyricsSurface.copy(alpha = 0.42f),
-                            1f to DesktopTheme.palette.lyricsSurface,
+            // Spotify Canvas clips are portrait loops. Keep the still cover underneath
+            // until the video decoder produces its first frame, or whenever no clip exists.
+            Box(
+                Modifier.fillMaxWidth()
+                    .aspectRatio(if (spotifyCanvas != null) 0.78f else 1f)
+                    .clip(shape),
+            ) {
+                DesktopArtwork(
+                    url = song.thumbnailUrl,
+                    modifier = Modifier.fillMaxSize(),
+                    px = 800,
+                    contentDescription = "Artwork for " + song.title,
+                )
+                spotifyCanvas?.let { clip ->
+                    key(clip.url) {
+                        DesktopCanvasView(
+                            url = clip.url,
+                            fallbackUrl = clip.fallbackUrl,
+                            modifier = Modifier.fillMaxSize(),
+                            isPlaying = isPlaying,
+                            playbackIdentity = song.videoId,
+                        )
+                    }
+                    // Blend only the lower edge into Astra's panel surface. The Canvas itself
+                    // stays sharp and keeps its original colours; no full-frame black mask or blur.
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            Brush.verticalGradient(
+                                // Let the Canvas emerge from the panel surface at the top as well
+                                // as disappear into it at the bottom. The middle stays untouched.
+                                0f to DesktopTheme.palette.lyricsSurface,
+                                0.10f to DesktopTheme.palette.lyricsSurface.copy(alpha = 0.58f),
+                                0.22f to Color.Transparent,
+                                0.62f to Color.Transparent,
+                                0.82f to DesktopTheme.palette.lyricsSurface.copy(alpha = 0.42f),
+                                1f to DesktopTheme.palette.lyricsSurface,
+                            ),
                         ),
-                    ),
-                )
-                Text(
-                    song.title,
-                    color = canvasCaptionInk,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 17.dp, end = 16.dp),
-                )
+                    )
+                    Text(
+                        song.title,
+                        color = canvasCaptionInk,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 17.dp, end = 16.dp),
+                    )
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .align(Alignment.BottomStart)
+                            .padding(start = 18.dp, end = 10.dp, top = 42.dp, bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                song.title,
+                                color = canvasCaptionInk,
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                song.artist,
+                                color = canvasCaptionInk.copy(alpha = 0.82f),
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.clickable { onOpenArtist(song.artistId, song.artist) },
+                            )
+                        }
+                        if (showLike) {
+                            DesktopToolbarButton(onClick = onToggleLike, size = 32.dp) {
+                                Icon(
+                                    imageVector = if (liked) DesktopIcons.Player.LikeFilled else DesktopIcons.Player.Like,
+                                    contentDescription = if (liked) "Remove from liked" else "Add to liked",
+                                    tint = if (liked) DesktopAccent else canvasCaptionInk,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                        }
+                        DesktopToolbarButton(
+                            onClick = { onOpenArtist(song.artistId, song.artist) },
+                            size = 32.dp,
+                        ) {
+                            Icon(
+                                DesktopIcons.Status.Info,
+                                "Artist details",
+                                tint = canvasCaptionInk,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            // Keep the conventional title row for the static-cover fallback. With Spotify
+            // Canvas present, title and artist are composited over its bottom fade like Spotify.
+            if (spotifyCanvas == null) {
                 Row(
-                    Modifier.fillMaxWidth()
-                        .align(Alignment.BottomStart)
-                        .padding(start = 18.dp, end = 10.dp, top = 42.dp, bottom = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.Bottom,
+                    Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
                             song.title,
-                            color = canvasCaptionInk,
-                            fontSize = 19.sp,
+                            color = foreground,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             song.artist,
-                            color = canvasCaptionInk.copy(alpha = 0.82f),
-                            fontSize = 13.sp,
+                            color = secondary,
+                            fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.clickable { onOpenArtist(song.artistId, song.artist) },
                         )
                     }
                     if (showLike) {
-                        DesktopToolbarButton(onClick = onToggleLike, size = 32.dp) {
+                        DesktopToolbarButton(onClick = onToggleLike, size = 34.dp) {
                             Icon(
                                 imageVector = if (liked) DesktopIcons.Player.LikeFilled else DesktopIcons.Player.Like,
                                 contentDescription = if (liked) "Remove from liked" else "Add to liked",
-                                tint = if (liked) DesktopAccent else canvasCaptionInk,
+                                tint = if (liked) DesktopAccent else secondary,
                                 modifier = Modifier.size(19.dp),
                             )
                         }
                     }
-                    DesktopToolbarButton(
-                        onClick = { onOpenArtist(song.artistId, song.artist) },
-                        size = 32.dp,
-                    ) {
-                        Icon(
-                            DesktopIcons.Status.Info,
-                            "Artist details",
-                            tint = canvasCaptionInk,
-                            modifier = Modifier.size(19.dp),
-                        )
+                    DesktopToolbarButton(onClick = { onOpenArtist(song.artistId, song.artist) }, size = 34.dp) {
+                        Icon(DesktopIcons.Status.Info, "Artist details", tint = secondary, modifier = Modifier.size(19.dp))
                     }
                 }
             }
-        }
-        // Keep the conventional title row for the static-cover fallback. With Spotify
-        // Canvas present, title and artist are composited over its bottom fade like Spotify.
-        if (spotifyCanvas == null) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        song.title,
-                        color = foreground,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        song.artist,
-                        color = secondary,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable { onOpenArtist(song.artistId, song.artist) },
-                    )
+            LyricsPreviewCard(
+                lyrics = lyrics,
+                loading = lyricsLoading,
+                position = position,
+                onShowLyrics = onShowLyrics,
+                surfaceColor = lyricsCardColor,
+            )
+            ArtistOverviewCard(
+                artistName = artistPage?.name?.takeIf(String::isNotBlank) ?: song.artist,
+                artistImage = artistPage?.thumbnailUrl,
+                about = artistPage?.description,
+                monthlyListeners = artistPage?.monthlyListenerCount,
+                subscribers = artistPage?.subscriberCountText,
+                loading = artistLoading,
+                tile = tile,
+                onOpenArtist = { onOpenArtist(song.artistId ?: song.artists.firstOrNull()?.browseId, song.artist) },
+            )
+            CreditsPreviewCard(
+                artists = song.artists.ifEmpty { listOf(ArtistRef(song.artist, song.artistId)) },
+                tile = tile,
+                onOpenArtist = onOpenArtist,
+            )
+            Column(Modifier.fillMaxWidth().clip(shape).background(tile).padding(16.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Next in queue", color = foreground, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    PanelTextAction("Open queue", onShowQueue)
                 }
-                if (showLike) {
-                    DesktopToolbarButton(onClick = onToggleLike, size = 34.dp) {
-                        Icon(
-                            imageVector = if (liked) DesktopIcons.Player.LikeFilled else DesktopIcons.Player.Like,
-                            contentDescription = if (liked) "Remove from liked" else "Add to liked",
-                            tint = if (liked) DesktopAccent else secondary,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
-                }
-                DesktopToolbarButton(onClick = { onOpenArtist(song.artistId, song.artist) }, size = 34.dp) {
-                    Icon(DesktopIcons.Status.Info, "Artist details", tint = secondary, modifier = Modifier.size(19.dp))
-                }
-            }
-        }
-        LyricsPreviewCard(
-            lyrics = lyrics,
-            loading = lyricsLoading,
-            position = position,
-            onShowLyrics = onShowLyrics,
-            surfaceColor = lyricsCardColor,
-        )
-        ArtistOverviewCard(
-            artistName = artistPage?.name?.takeIf(String::isNotBlank) ?: song.artist,
-            artistImage = artistPage?.thumbnailUrl,
-            about = artistPage?.description,
-            monthlyListeners = artistPage?.monthlyListenerCount,
-            subscribers = artistPage?.subscriberCountText,
-            loading = artistLoading,
-            tile = tile,
-            onOpenArtist = { onOpenArtist(song.artistId ?: song.artists.firstOrNull()?.browseId, song.artist) },
-        )
-        CreditsPreviewCard(
-            artists = song.artists.ifEmpty { listOf(ArtistRef(song.artist, song.artistId)) },
-            tile = tile,
-            onOpenArtist = onOpenArtist,
-        )
-        Column(Modifier.fillMaxWidth().clip(shape).background(tile).padding(16.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Next in queue", color = foreground, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                PanelTextAction("Open queue", onShowQueue)
-            }
-            Spacer(Modifier.height(14.dp))
-            if (upcoming.isEmpty()) {
-                Text("Nothing up next", color = secondary, fontSize = 13.sp)
-            } else {
-                upcoming.forEach { (index, next) ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp))
-                            .clickable { onPlayQueueIndex(index) }
-                            .padding(vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(11.dp),
-                    ) {
-                        DesktopArtwork(next.thumbnailUrl, Modifier.size(47.dp).clip(RoundedCornerShape(4.dp)), px = 160)
-                        Column(Modifier.weight(1f)) {
-                            Text(next.title, color = foreground, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(next.artist, color = secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(14.dp))
+                if (upcoming.isEmpty()) {
+                    Text("Nothing up next", color = secondary, fontSize = 13.sp)
+                } else {
+                    upcoming.forEach { (index, next) ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp))
+                                .clickable { onPlayQueueIndex(index) }
+                                .padding(vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(11.dp),
+                        ) {
+                            DesktopArtwork(next.thumbnailUrl, Modifier.size(47.dp).clip(RoundedCornerShape(4.dp)), px = 160)
+                            Column(Modifier.weight(1f)) {
+                                Text(next.title, color = foreground, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(next.artist, color = secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }
             }
+            Spacer(Modifier.height(14.dp))
         }
-        Spacer(Modifier.height(14.dp))
+        if (detailsScrollState.maxValue > 0) {
+            DesktopVerticalScrollbar(
+                adapter = detailsScrollbarAdapter,
+                modifier = Modifier.align(Alignment.CenterEnd),
+            )
+        }
     }
 }
 

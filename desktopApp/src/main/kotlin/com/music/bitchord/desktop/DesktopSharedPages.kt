@@ -85,21 +85,85 @@ internal object DesktopAppUiHost : AppUiHost {
         _homeRecentsViewType.value = value
     }
 
-    /** Playlist pins are local preferences, shared by Library cards and playlist overflow menus. */
-    private const val KEY_PINNED_PLAYLISTS = "pinned_playlists"
-    private val _pinnedPlaylists = MutableStateFlow(
-        persistence.string(KEY_PINNED_PLAYLISTS, "").split('\n').filter(String::isNotBlank).distinct(),
+    /**
+     * The old unscoped key is intentionally read-only after migration. Typed pins are stored
+     * separately so an old YouTube browse ID can never be confused with a tagged record.
+     */
+    private const val KEY_PINNED_PLAYLISTS_LEGACY = "pinned_playlists"
+    private const val KEY_PINNED_PLAYLISTS_V2 = "pinned_playlists_v2"
+    private const val KEY_PINNED_PLAYLISTS_MIGRATED_V2 = "pinned_playlists_migrated_v2"
+    private val pinMigration = DesktopPlaylistPinStore.migrate(
+        legacyRaw = persistence.string(KEY_PINNED_PLAYLISTS_LEGACY, ""),
+        typedRaw = persistence.string(KEY_PINNED_PLAYLISTS_V2, ""),
+        migrationComplete = persistence.boolean(KEY_PINNED_PLAYLISTS_MIGRATED_V2, false),
     )
-    override val pinnedPlaylists: StateFlow<List<String>> = _pinnedPlaylists
+    private val _playlistPins = MutableStateFlow(pinMigration.pins)
+    val playlistPins: StateFlow<List<DesktopPlaylistPin>> = _playlistPins
 
-    fun togglePinnedPlaylist(browseId: String): Boolean {
-        if (browseId.isBlank()) return false
-        val existing = _pinnedPlaylists.value
-        val updated = if (browseId in existing) existing.filterNot { it == browseId }
-            else existing + browseId
-        persistence.saveString(KEY_PINNED_PLAYLISTS, updated.joinToString("\n"))
-        _pinnedPlaylists.value = updated
-        return browseId in updated
+    private val _pinnedPlaylists = MutableStateFlow<List<String>>(emptyList())
+    override val pinnedPlaylists: StateFlow<List<String>> = _pinnedPlaylists
+    private var activePinAccountId: String? = null
+
+    init {
+        if (pinMigration.needsPersist) {
+            persistence.saveString(KEY_PINNED_PLAYLISTS_V2, DesktopPlaylistPinStore.encode(pinMigration.pins))
+            persistence.saveBoolean(KEY_PINNED_PLAYLISTS_MIGRATED_V2, true)
+        }
+    }
+
+    fun setActiveAccountId(accountId: String?) {
+        activePinAccountId = accountId?.takeIf(String::isNotBlank)
+        publishRemotePins()
+    }
+
+    fun toggleRemotePin(accountId: String, browseId: String): Boolean {
+        val updated = DesktopPlaylistPinStore.toggleRemote(_playlistPins.value, accountId, browseId)
+        savePlaylistPins(updated)
+        return DesktopPlaylistPin.Remote(accountId, browseId) in _playlistPins.value
+    }
+
+    fun toggleLocalPin(localPlaylistId: String): Boolean {
+        val updated = DesktopPlaylistPinStore.toggleLocal(_playlistPins.value, localPlaylistId)
+        savePlaylistPins(updated)
+        return DesktopPlaylistPin.Local(localPlaylistId) in _playlistPins.value
+    }
+
+    fun toggleFolderPin(folderId: String): Boolean {
+        val updated = DesktopPlaylistPinStore.toggleFolder(_playlistPins.value, folderId)
+        savePlaylistPins(updated)
+        return DesktopPlaylistPin.Folder(folderId) in _playlistPins.value
+    }
+
+    fun moveActivePinBefore(moving: DesktopPlaylistPin, target: DesktopPlaylistPin) {
+        savePlaylistPins(
+            DesktopPlaylistPinStore.moveActivePinBefore(
+                _playlistPins.value,
+                activePinAccountId,
+                moving,
+                target,
+            ),
+        )
+    }
+
+    fun reorderActivePins(ordered: List<DesktopPlaylistPin>) {
+        savePlaylistPins(
+            DesktopPlaylistPinStore.reorderActivePins(
+                _playlistPins.value,
+                activePinAccountId,
+                ordered,
+            ),
+        )
+    }
+
+    private fun savePlaylistPins(updated: List<DesktopPlaylistPin>) {
+        if (updated == _playlistPins.value) return
+        persistence.saveString(KEY_PINNED_PLAYLISTS_V2, DesktopPlaylistPinStore.encode(updated))
+        _playlistPins.value = updated
+        publishRemotePins()
+    }
+
+    private fun publishRemotePins() {
+        _pinnedPlaylists.value = DesktopPlaylistPinStore.remoteBrowseIds(_playlistPins.value, activePinAccountId)
     }
 
     private val _librarySort = MutableStateFlow(
@@ -256,11 +320,13 @@ internal fun DesktopPlayPill(
     size: Dp = 50.dp,
     compact: Boolean = false,
 ) {
+    val accentMode by DesktopAppearanceSettings.accentMode.collectAsState()
+    val pillColors = desktopPlayPillColors(accentMode, DesktopAccent, DesktopOnAccent)
     Row(
         Modifier
             .then(if (iconOnly) Modifier.size(size) else Modifier.height(size))
             .clip(CircleShape)
-            .background(DesktopAccent)
+            .background(pillColors.background)
             .desktopHoverWash()
             .clickable(onClick = onClick)
             .then(if (iconOnly) Modifier else Modifier.padding(horizontal = if (compact) 12.dp else 32.dp)),
@@ -270,10 +336,8 @@ internal fun DesktopPlayPill(
         Icon(
             BitChordIcons.Play,
             contentDescription = if (iconOnly) label else null,
-            tint = DesktopOnAccent,
-            modifier = Modifier.size(
-                if (iconOnly) size * 0.44f else if (compact) 14.dp else 18.dp,
-            ),
+            tint = pillColors.content,
+            modifier = Modifier.size(desktopPlayPillGlyphSize(size, iconOnly, compact)),
         )
         if (!iconOnly) {
             Spacer(Modifier.width(if (compact) 4.dp else 8.dp))
@@ -281,7 +345,7 @@ internal fun DesktopPlayPill(
                 label,
                 style = if (compact) MaterialTheme.typography.titleMedium.copy(fontSize = 12.sp)
                     else MaterialTheme.typography.titleMedium,
-                color = DesktopOnAccent,
+                color = pillColors.content,
             )
         }
     }
@@ -297,6 +361,7 @@ internal fun DesktopCircleButton(
     contentDescription: String,
     onClick: () -> Unit,
     size: Dp = 50.dp,
+    iconTint: Color = DesktopForeground,
 ) {
     Box(
         Modifier
@@ -307,6 +372,6 @@ internal fun DesktopCircleButton(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription, tint = DesktopForeground, modifier = Modifier.size(size * 0.44f))
+        Icon(icon, contentDescription, tint = iconTint, modifier = Modifier.size(desktopCircleButtonGlyphSize(size)))
     }
 }

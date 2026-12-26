@@ -25,9 +25,23 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.TimeoutException
+
+internal enum class DesktopRangeRequestSource(val logName: String) {
+    PREFETCH("prefetch"),
+    ON_DEMAND("on-demand"),
+}
+
+internal class DesktopRangeRequestFailure(
+    val statusCode: Int,
+    val offset: Long,
+    val requestSource: DesktopRangeRequestSource,
+    val attempt: Int,
+) : IOException("Audio range request returned HTTP $statusCode")
 
 /** Reads/caches bounded windows. FFmpeg's native HTTP remains responsible for HLS/DASH/add-ons. */
 internal class DesktopRangeStream(
@@ -40,6 +54,8 @@ internal class DesktopRangeStream(
     private val requestTimeoutMs: Long = 6_000,
     private val networkRead: ((Long) -> Unit)? = null,
     private val prefetchNext: Boolean = false,
+    private val onPlaybackRefused: (String, Int) -> Unit = StreamResolver::onDesktopPlaybackRefused,
+    private val diagnosticsBinding: DesktopPlaybackDiagnosticsBinding? = null,
 ) {
     init { require(windowBytes >= 1 && (cache == null || windowBytes <= DesktopAudioCache.MAX_SPAN)) }
     @Volatile var unsupportedRange: Boolean = false
@@ -53,6 +69,7 @@ internal class DesktopRangeStream(
     private var windowStart = -1L
     private var prefetchedStart = -1L
     private var prefetchFuture: CompletableFuture<RangeResponse?>? = null
+    private val reportedPrefetchRefusals = ConcurrentHashMap.newKeySet<Long>()
     private val rangeClient: OkHttpClient by lazy {
         Http.client.newBuilder()
             .callTimeout(requestTimeoutMs, TimeUnit.MILLISECONDS)
@@ -62,7 +79,7 @@ internal class DesktopRangeStream(
     private val expiresAt = minOf(System.currentTimeMillis() + 24 * 60 * 60 * 1000L,
         Regex("(?:^|&)expire=(\\d+)(?:&|$)").find(uri.rawQuery.orEmpty())?.groupValues?.get(1)
             ?.toLongOrNull()?.takeIf { it in 1..Long.MAX_VALUE / 1000 }?.times(1000) ?: Long.MAX_VALUE)
-    private val cacheKey = if (uri.userInfo != null || headers.keys.any { it.equals("Authorization", true) || it.equals("Cookie", true) }) null
+    private val cacheKey = if (cache == null || uri.userInfo != null || headers.keys.any { it.equals("Authorization", true) || it.equals("Cookie", true) }) null
         else DesktopAudioCache.identity("$cacheIdentity|$url|$windowBytes|" + headers.toSortedMap(String.CASE_INSENSITIVE_ORDER).entries.joinToString())
 
     fun position(): Long = position
@@ -85,13 +102,19 @@ internal class DesktopRangeStream(
 
     private fun fetchWindowFor(at: Long): Boolean {
         val start = at - (at % windowBytes)
-        val key = if (cache == null) null else cacheKey?.takeIf { expiresAt > System.currentTimeMillis() }
-        key?.let { cache?.read(it, start) }?.let {
-            windowStart = start; length = it.total; window = it.bytes
-            DesktopPlaybackDiagnostics.cacheHit.incrementAndGet()
-            return holds(at)
+        val key = cacheKey?.takeIf { expiresAt > System.currentTimeMillis() }
+        if (key == null) {
+            diagnosticsBinding?.recordRangeCacheBypass()
+        } else {
+            cache?.read(key, start)?.let {
+                windowStart = start; length = it.total; window = it.bytes
+                diagnosticsBinding?.recordRangeCacheHit()
+                DesktopTrackLog.log("audio range cache=hit offset=" + start + " bytes=" + it.bytes.size)
+                return holds(at)
+            }
+            diagnosticsBinding?.recordRangeCacheMiss()
+            DesktopTrackLog.log("audio range cache=miss offset=" + start)
         }
-        DesktopPlaybackDiagnostics.cacheMiss.incrementAndGet()
         val end = start + windowBytes - 1
         if (cancelled() || Thread.currentThread().isInterrupted) return false
         val started = if (networkRead != null) System.nanoTime() else 0L
@@ -110,8 +133,13 @@ internal class DesktopRangeStream(
             }
         }
         if (status != 200 && status != 206) {
-            StreamResolver.onPlaybackRefused(url, status)
-            failure = IOException("Audio range request returned HTTP $status")
+            reportPlaybackRefusal(start, status)
+            failure = DesktopRangeRequestFailure(
+                statusCode = status,
+                offset = start,
+                requestSource = response.requestSource,
+                attempt = response.attempt,
+            )
             return false
         }
         val body = response.body
@@ -156,60 +184,195 @@ internal class DesktopRangeStream(
 
     private fun consumePrefetchOrFetch(start: Long, end: Long): RangeResponse? {
         val inFlight = if (prefetchedStart == start) prefetchFuture else {
-            prefetchFuture?.cancel(true)
+            prefetchFuture?.let {
+                DesktopTrackLog.log("audio range prefetch cancelled offset=" + prefetchedStart + " reason=seek-to-different-window")
+                it.cancel(true)
+            }
             null
         }
         prefetchedStart = -1L
         prefetchFuture = null
         if (inFlight != null) {
-            val prefetched = runCatching { inFlight.get(requestTimeoutMs, TimeUnit.MILLISECONDS) }.getOrNull()
-            if (prefetched != null && prefetched.statusCode in listOf(200, 206)) return prefetched
+            val waitMs = requestTimeoutMs * PREFETCH_ATTEMPTS + PREFETCH_WAIT_GRACE_MS
+            val prefetched = try {
+                inFlight.get(waitMs, TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+                inFlight.cancel(true)
+                Thread.currentThread().interrupt()
+                return null
+            } catch (_: TimeoutException) {
+                DesktopTrackLog.log("audio range prefetch wait expired offset=" + start + "; retrying on demand")
+                inFlight.cancel(true)
+                null
+            } catch (failure: ExecutionException) {
+                DesktopTrackLog.log(
+                    "audio range prefetch failed offset=" + start + " result=" +
+                        (failure.cause?.javaClass?.simpleName ?: "transport") + "; retrying on demand",
+                )
+                null
+            } catch (_: java.util.concurrent.CancellationException) {
+                if (cancelled() || Thread.currentThread().isInterrupted) return null
+                null
+            }
+            // Keep terminal responses (notably a late CDN 403) so fetchWindowFor can report the
+            // refusal immediately. A timed-out speculative request is cancelled before the
+            // bounded on-demand retry starts, so this range is never fetched concurrently.
+            if (prefetched != null && prefetched.statusCode !in 502..504) {
+                DesktopTrackLog.log(
+                    "audio range source=prefetch offset=" + start + " bytes=" + prefetched.body.size +
+                        " status=" + prefetched.statusCode,
+                )
+                return prefetched
+            }
+            inFlight.cancel(true)
         }
-        return fetchRange(buildRangeRequest(start, end))
+        return fetchRange(buildRangeRequest(start, end), start)
     }
 
     private fun schedulePrefetch(nextStart: Long) {
         if (cancelled() || prefetchedStart == nextStart) return
-        prefetchFuture?.cancel(true)
+        prefetchFuture?.let {
+            DesktopTrackLog.log("audio range prefetch cancelled offset=" + prefetchedStart + " reason=replaced")
+            it.cancel(true)
+        }
         val nextEnd = minOf(nextStart + windowBytes - 1, length - 1)
         if (nextEnd < nextStart) return
         val request = buildRangeRequest(nextStart, nextEnd)
+        // Publish the future before enqueueing the HTTP request. The server can observe the
+        // request immediately; publishing afterwards lets a concurrent seek miss the in-flight
+        // future and issue the same byte range a second time.
+        val prefetched = CompletableFuture<RangeResponse?>()
+        val activeCall = AtomicReference<CompletableFuture<RangeResponse>?>()
         prefetchedStart = nextStart
-        prefetchFuture = enqueueRange(request)
-            .handle { response, _ -> response }
+        prefetchFuture = prefetched
+        prefetched.whenComplete { _, _ ->
+            if (prefetched.isCancelled) activeCall.get()?.cancel(true)
+        }
+
+        fun issueAttempt(attempt: Int) {
+            if (prefetched.isDone || cancelled() || Thread.currentThread().isInterrupted) return
+            val startedAt = System.nanoTime()
+            val diagnosticRequest = DesktopPlaybackDiagnostics.rangeRequestStarted(
+                "prefetch offset=$nextStart attempt=$attempt",
+            )
+            val requestFuture = enqueueRange(request, DesktopRangeRequestSource.PREFETCH, attempt)
+            activeCall.set(requestFuture)
+            requestFuture.whenComplete { response, failure ->
+                DesktopPlaybackDiagnostics.rangeRequestFinished(diagnosticRequest)
+                if (!prefetched.isDone) {
+                    val elapsedMs = (System.nanoTime() - startedAt).coerceAtLeast(0L) / 1_000_000L
+                    val retryableStatus = response != null && response.statusCode in 502..504
+                    if ((failure != null || retryableStatus) && attempt < PREFETCH_ATTEMPTS) {
+                        val reason = failure?.cause?.javaClass?.simpleName
+                            ?: failure?.javaClass?.simpleName
+                            ?: ("HTTP " + response?.statusCode)
+                        DesktopTrackLog.log(
+                            "audio range source=prefetch offset=" + nextStart + " attempt=" + attempt +
+                                " elapsed_ms=" + elapsedMs + " result=" + reason + "; retrying",
+                        )
+                        issueAttempt(attempt + 1)
+                    } else if (failure != null) {
+                        DesktopTrackLog.log(
+                            "audio range source=prefetch offset=" + nextStart + " attempt=" + attempt +
+                                " elapsed_ms=" + elapsedMs + " result=" +
+                                (failure.cause?.javaClass?.simpleName ?: failure.javaClass.simpleName),
+                        )
+                        prefetched.completeExceptionally(failure)
+                    } else {
+                        val status = response?.statusCode ?: -1
+                        val byteCount = response?.body?.size ?: 0
+                        DesktopTrackLog.log(
+                            "audio range source=prefetch offset=" + nextStart + " attempt=" + attempt +
+                                " elapsed_ms=" + elapsedMs + " status=" + status + " bytes=" + byteCount,
+                        )
+                        prefetched.complete(response)
+                    }
+                }
+            }
+        }
+
+        issueAttempt(1)
+        prefetched.whenComplete { response, failure ->
+            if (failure == null && response != null && response.statusCode in CDN_REFUSAL_CODES) {
+                // A refused future range is known while the current window is still playable.
+                reportPlaybackRefusal(nextStart, response.statusCode)
+            }
+        }
+    }
+
+    private fun reportPlaybackRefusal(start: Long, status: Int) {
+        if (status !in CDN_REFUSAL_CODES || reportedPrefetchRefusals.add(start)) {
+            onPlaybackRefused(url, status)
+        }
     }
 
     fun close() {
-        prefetchFuture?.cancel(true)
+        prefetchFuture?.let {
+            DesktopTrackLog.log("audio range prefetch cancelled offset=" + prefetchedStart + " reason=stream-close")
+            it.cancel(true)
+        }
         prefetchFuture = null
         prefetchedStart = -1L
+        reportedPrefetchRefusals.clear()
         window = ByteArray(0)
         windowStart = -1L
     }
 
-    private fun fetchRange(request: Request): RangeResponse? {
-        repeat(2) { attempt ->
+    private fun fetchRange(request: Request, start: Long): RangeResponse? {
+        repeat(PREFETCH_ATTEMPTS) { attempt ->
             if (cancelled() || Thread.currentThread().isInterrupted) return null
-            val callFuture = enqueueRange(request)
+            val startedAt = System.nanoTime()
+            val diagnosticRequest = DesktopPlaybackDiagnostics.rangeRequestStarted(
+                "on-demand offset=$start attempt=${attempt + 1} timeoutMs=$requestTimeoutMs",
+            )
+            val callFuture = enqueueRange(request, DesktopRangeRequestSource.ON_DEMAND, attempt + 1)
             try {
                 val response = callFuture.get(requestTimeoutMs, TimeUnit.MILLISECONDS)
-                if (attempt == 1 || response.statusCode !in 502..504) return response
+                val elapsedMs = (System.nanoTime() - startedAt).coerceAtLeast(0L) / 1_000_000L
+                if (attempt == PREFETCH_ATTEMPTS - 1 || response.statusCode !in 502..504) {
+                    DesktopTrackLog.log(
+                        "audio range source=on-demand offset=" + start + " attempt=" + (attempt + 1) +
+                            " elapsed_ms=" + elapsedMs + " status=" + response.statusCode +
+                            " bytes=" + response.body.size,
+                    )
+                    return response
+                }
+                DesktopTrackLog.log(
+                    "audio range source=on-demand offset=" + start + " attempt=" + (attempt + 1) +
+                        " elapsed_ms=" + elapsedMs + " status=" + response.statusCode + "; retrying",
+                )
             } catch (_: InterruptedException) {
                 callFuture.cancel(true)
                 Thread.currentThread().interrupt()
+                DesktopTrackLog.log("audio range source=on-demand offset=" + start + " cancelled")
                 return null
             } catch (_: TimeoutException) {
                 callFuture.cancel(true)
-                if (attempt == 1) failure = SocketTimeoutException("Audio range body timed out")
+                DesktopTrackLog.log(
+                    "audio range source=on-demand offset=" + start + " attempt=" + (attempt + 1) +
+                        " result=timeout",
+                )
+                if (attempt == PREFETCH_ATTEMPTS - 1) failure = SocketTimeoutException("Audio range body timed out")
             } catch (e: ExecutionException) {
                 if (unsupportedRange) return null
-                if (attempt == 1) failure = IOException("Audio range request failed", e.cause)
+                DesktopTrackLog.log(
+                    "audio range source=on-demand offset=" + start + " attempt=" + (attempt + 1) +
+                        " result=" + (e.cause?.javaClass?.simpleName ?: "transport") +
+                        (if (attempt < PREFETCH_ATTEMPTS - 1) "; retrying" else ""),
+                )
+                if (attempt == PREFETCH_ATTEMPTS - 1) failure = IOException("Audio range request failed", e.cause)
+            } finally {
+                DesktopPlaybackDiagnostics.rangeRequestFinished(diagnosticRequest)
             }
         }
         return null
     }
 
-    private fun enqueueRange(request: Request): CompletableFuture<RangeResponse> {
+    private fun enqueueRange(
+        request: Request,
+        requestSource: DesktopRangeRequestSource,
+        attempt: Int,
+    ): CompletableFuture<RangeResponse> {
         val future = CompletableFuture<RangeResponse>()
         val call = rangeClient.newCall(request)
         future.whenComplete { _, _ -> if (future.isCancelled) call.cancel() }
@@ -229,6 +392,8 @@ internal class DesktopRangeStream(
                                 contentRange = res.header("Content-Range"),
                                 cacheControl = res.header("Cache-Control"),
                                 hasSetCookie = res.header("Set-Cookie") != null,
+                                requestSource = requestSource,
+                                attempt = attempt,
                             ),
                         )
                     }
@@ -246,10 +411,15 @@ internal class DesktopRangeStream(
         val contentRange: String?,
         val cacheControl: String?,
         val hasSetCookie: Boolean,
+        val requestSource: DesktopRangeRequestSource,
+        val attempt: Int,
     )
 
     companion object {
         const val DEFAULT_WINDOW = 512 * 1024
+        private const val PREFETCH_ATTEMPTS = 2
+        private const val PREFETCH_WAIT_GRACE_MS = 250L
+        private val CDN_REFUSAL_CODES = setOf(403, 404, 410)
 
         /** Cancels oversized/ignored range responses before they can allocate a whole track. */
         private fun readBoundedBytes(response: Response, limit: Int, onOversize: () -> Unit): ByteArray {
@@ -285,6 +455,8 @@ internal class DesktopWindowedAvio(
     cancelled: () -> Boolean = { false },
     rangeRead: ((Long) -> Unit)? = null,
     prefetchNext: Boolean = false,
+    diagnosticsBinding: DesktopPlaybackDiagnosticsBinding? = null,
+    onPlaybackRefused: (String, Int) -> Unit = StreamResolver::onDesktopPlaybackRefused,
 ) : AutoCloseable {
     val source = DesktopRangeStream(
         url = url,
@@ -295,6 +467,8 @@ internal class DesktopWindowedAvio(
         cancelled = cancelled,
         networkRead = rangeRead,
         prefetchNext = prefetchNext,
+        diagnosticsBinding = diagnosticsBinding,
+        onPlaybackRefused = onPlaybackRefused,
     )
     private var readPacket: Read_packet_Pointer_BytePointer_int?
     private var seekPacket: Seek_Pointer_long_int?

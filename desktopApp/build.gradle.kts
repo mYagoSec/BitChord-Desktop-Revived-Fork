@@ -89,6 +89,7 @@ val lastfmApiKey = localProperty("LASTFM_API_KEY")
 val lastfmSecret = localProperty("LASTFM_SECRET")
 val driveClientId = localProperty("DRIVE_CLIENT_ID")
 val driveClientSecret = localProperty("DRIVE_CLIENT_SECRET")
+val youtubeDataClientId = localProperty("YOUTUBE_DATA_CLIENT_ID")
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
@@ -209,6 +210,7 @@ dependencies {
 
     testImplementation(kotlin("test"))
     testImplementation(compose.desktop.uiTestJUnit4)
+    testImplementation("com.squareup.okhttp3:mockwebserver:5.3.2")
 }
 
 kotlin {
@@ -234,6 +236,8 @@ val analysisNativeDir = layout.buildDirectory.dir("native/$targetOs")
 
 /** The tiny Windows frame bridge is independent of the optional analyser and SMTC libraries. */
 val windowNativeDir = layout.buildDirectory.dir("native-window/$targetOs")
+/** The WinRT media-controls bridge requires the Windows SDK and MSVC. */
+val smtcNativeDir = layout.buildDirectory.dir("native-smtc/$targetOs")
 
 /**
  * Whether this build is producing the analyser for a platform that is not the one running the
@@ -290,7 +294,16 @@ fun findOnPath(tool: String): File? {
         .firstOrNull { it.isFile && (hostIsWindows || it.canExecute()) && runs(it) }
 }
 
-fun cmakeBinary(): String = findOnPath("cmake")?.absolutePath ?: "cmake"
+val configuredCmakePath = providers.gradleProperty("bitchord.cmakePath").orNull
+    ?.takeIf { it.isNotBlank() }
+
+fun cmakeFile(): File? = if (configuredCmakePath != null) {
+    File(configuredCmakePath).takeIf { it.isFile && runs(it) }
+} else {
+    findOnPath("cmake")
+}
+
+val requireNativeAnalysis = providers.gradleProperty("bitchord.requireNativeAnalysis").orNull == "true"
 
 val buildAnalysisNative by tasks.registering {
     val cmakeSource = project.file("native")
@@ -305,25 +318,26 @@ val buildAnalysisNative by tasks.registering {
     inputs.property("target", targetOs)
     outputs.dir(outputDir)
     onlyIf {
-        val cmake = findOnPath("cmake")
-        if (cmake == null) {
-            logger.lifecycle(
-                "no usable cmake — building without the Automix analyser. If cmake is installed, " +
-                    "a Gradle daemon started before it was on PATH may be in use: ./gradlew --stop",
-            )
-        }
+        val cmake = cmakeFile()
         val compilerName = if (crossing) "x86_64-w64-mingw32-g++" else "g++"
         val compiler = targetOs != "windows" || findOnPath(compilerName) != null
         val ninja = targetOs != "windows" || findOnPath("ninja") != null
-        if (cmake != null && (!compiler || !ninja)) {
-            logger.lifecycle(
-                "$compilerName or Ninja not found — the Windows build will have no Automix analyser. " +
-                    "Install a MinGW C++ compiler and Ninja, then rebuild.",
-            )
+        val missing = buildList {
+            if (cmake == null) add("CMake")
+            if (!compiler) add(compilerName)
+            if (!ninja) add("Ninja")
         }
-        cmake != null && compiler && ninja
+        if (missing.isNotEmpty()) {
+            val reason = "Automix native build prerequisites unavailable: ${missing.joinToString()}"
+            if (requireNativeAnalysis) error("Required $reason")
+            logger.lifecycle("$reason. Building without the optional Automix analyser.")
+            false
+        } else {
+            true
+        }
     }
     doLast {
+        val cmake = cmakeFile() ?: error("CMake disappeared while building the Automix analyser")
         val javaHome = System.getProperty("java.home")
         val compiler = if (targetOs == "windows") {
             findOnPath(if (crossing) "x86_64-w64-mingw32-g++" else "g++")
@@ -339,7 +353,7 @@ val buildAnalysisNative by tasks.registering {
         providers.exec {
             commandLine(
                 buildList {
-                    addAll(listOf(cmakeBinary(), "-S", cmakeSource.absolutePath, "-B", outputDir.absolutePath))
+                    addAll(listOf(cmake.absolutePath, "-S", cmakeSource.absolutePath, "-B", outputDir.absolutePath))
                     if (targetOs == "windows") {
                         // The host may not have Visual Studio/nmake. Select the MinGW toolchain we
                         // checked above and discard any generator cached by an earlier configure.
@@ -359,7 +373,7 @@ val buildAnalysisNative by tasks.registering {
             environment("JAVA_HOME", javaHome)
         }.result.get().assertNormalExitValue()
         providers.exec {
-            commandLine(cmakeBinary(), "--build", outputDir.absolutePath, "--config", "Release", "-j", "4")
+            commandLine(cmake.absolutePath, "--build", outputDir.absolutePath, "--config", "Release", "-j", "4")
             environment("JAVA_HOME", javaHome)
         }.result.get().assertNormalExitValue()
     }
@@ -380,7 +394,7 @@ val buildWindowNative by tasks.registering {
     outputs.dir(outputDir)
     onlyIf {
         if (targetOs != "windows") return@onlyIf false
-        val cmake = findOnPath("cmake")
+        val cmake = cmakeFile()
         val compiler = findOnPath(if (crossing) "x86_64-w64-mingw32-g++" else "g++")
         val ninja = findOnPath("ninja")
         if (cmake == null || compiler == null || ninja == null) {
@@ -393,6 +407,7 @@ val buildWindowNative by tasks.registering {
     }
     doLast {
         val javaHome = System.getProperty("java.home")
+        val cmake = cmakeFile() ?: error("CMake disappeared while building the Windows frame bridge")
         val compiler = findOnPath(if (crossing) "x86_64-w64-mingw32-g++" else "g++")
             ?: error("MinGW C++ compiler disappeared while building the Windows frame")
         val ninja = findOnPath("ninja")
@@ -402,7 +417,7 @@ val buildWindowNative by tasks.registering {
                 buildList {
                     addAll(
                         listOf(
-                            cmakeBinary(),
+                            cmake.absolutePath,
                             "-S", cmakeSource.absolutePath,
                             "-B", outputDir.absolutePath,
                             "-G", "Ninja",
@@ -417,20 +432,73 @@ val buildWindowNative by tasks.registering {
             environment("JAVA_HOME", javaHome)
         }.result.get().assertNormalExitValue()
         providers.exec {
-            commandLine(cmakeBinary(), "--build", outputDir.absolutePath, "-j", "4")
+            commandLine(cmake.absolutePath, "--build", outputDir.absolutePath, "-j", "4")
             environment("JAVA_HOME", javaHome)
         }.result.get().assertNormalExitValue()
     }
 }
 
+/**
+ * Builds the WinRT System Media Transport Controls bridge.
+ *
+ * C++/WinRT requires the Windows SDK/MSVC toolchain. Linux cross-builds intentionally skip this
+ * optional library; Windows hosts with CMake and Visual Studio build and package it explicitly.
+ */
+val buildSmtcNative by tasks.registering {
+    val cmakeSource = project.file("native/smtc")
+    val outputDir = smtcNativeDir.get().asFile
+    inputs.dir(cmakeSource)
+    inputs.property("target", targetOs)
+    outputs.dir(outputDir)
+    onlyIf {
+        if (targetOs != "windows" || !hostIsWindows) return@onlyIf false
+        val cmake = cmakeFile()
+        if (cmake == null) {
+            logger.lifecycle("cmake not found — Windows media controls will be unavailable in this build.")
+        }
+        cmake != null
+    }
+    doLast {
+        val cmake = cmakeFile()
+            ?: error("CMake disappeared while building the Windows media-controls bridge")
+        val javaHome = System.getProperty("java.home")
+        exec {
+            commandLine(
+                cmake.absolutePath,
+                "-S", cmakeSource.absolutePath,
+                "-B", outputDir.absolutePath,
+                "-DCMAKE_BUILD_TYPE=Release",
+            )
+            environment("JAVA_HOME", javaHome)
+            standardOutput = System.out
+            errorOutput = System.err
+        }.assertNormalExitValue()
+        exec {
+            commandLine(cmake.absolutePath, "--build", outputDir.absolutePath, "--config", "Release", "--verbose", "-j", "4")
+            environment("JAVA_HOME", javaHome)
+            standardOutput = System.out
+            errorOutput = System.err
+        }.assertNormalExitValue()
+    }
+}
+
 tasks.named<ProcessResources>("processResources") {
-    dependsOn(buildAnalysisNative, buildWindowNative)
+    dependsOn(buildAnalysisNative, buildWindowNative, buildSmtcNative)
     from(analysisNativeDir) {
         include("*.so", "*.dll", "*.dylib")
+        // On a native Windows host the dedicated MSVC task below produces the C++/WinRT
+        // bridge. Do not also package the optional MinGW ABI bridge at the same resource path.
+        if (targetOs == "windows" && hostIsWindows) {
+            exclude("bitchord_smtc.dll")
+        }
         into("native")
     }
     from(windowNativeDir) {
         include("*.dll")
+        into("native")
+    }
+    from(smtcNativeDir) {
+        include("bitchord_smtc.dll")
         into("native")
     }
 }
@@ -468,6 +536,7 @@ val windowsPortableAssemble by tasks.registering {
     val lastfmSharedSecret = lastfmSecret
     val driveOAuthClientId = driveClientId
     val driveOAuthClientSecret = driveClientSecret
+    val youtubeDataOAuthClientId = youtubeDataClientId
     val mainClass = composeMainClass
     // Declared, not implied.
     inputs.file(appJar)
@@ -476,6 +545,7 @@ val windowsPortableAssemble by tasks.registering {
     inputs.property("moduleIndex", moduleIndex)
     inputs.property("lastfm", lastfmKey.isNotBlank())
     inputs.property("driveOAuth", driveOAuthClientId.isNotBlank())
+    inputs.property("youtubeDataOAuth", youtubeDataOAuthClientId.isNotBlank())
     inputs.property("mainClass", mainClass)
     outputs.dir(stage)
     doLast {
@@ -513,6 +583,9 @@ val windowsPortableAssemble by tasks.registering {
                     if (driveOAuthClientSecret.isNotBlank()) {
                         append(" -Dbitchord.drive.clientSecret=$driveOAuthClientSecret")
                     }
+                }
+                if (youtubeDataOAuthClientId.isNotBlank()) {
+                    append(" -Dbitchord.youtubeData.clientId=$youtubeDataOAuthClientId")
                 }
                 appendLine(" -cp \"%HERE%lib\\*\" $mainClass %*")
                 appendLine("endlocal")
@@ -575,6 +648,8 @@ compose.desktop {
     application {
         mainClass = composeMainClass
         jvmArgs("-Xms32m", "-Xmx512m")
+        // HotSpot native fatal errors are collected from this report on the next launch.
+        jvmArgs("-XX:ErrorFile=hs_err_pid%p.log")
         jvmArgs(
             "-XX:MaxDirectMemorySize=128m",
             "-XX:ReservedCodeCacheSize=128m",
@@ -615,6 +690,9 @@ compose.desktop {
                 jvmArgs("-Dbitchord.drive.clientSecret=$driveClientSecret")
             }
         }
+        if (youtubeDataClientId.isNotBlank()) {
+            jvmArgs("-Dbitchord.youtubeData.clientId=$youtubeDataClientId")
+        }
         if (listenTogetherServer.isNotBlank()) {
             jvmArgs("-Dbitchord.listentogether.server=$listenTogetherServer")
         }
@@ -645,6 +723,9 @@ compose.desktop {
                 "java.instrument",
                 "java.logging",
                 "java.management",
+                // Playback timing reads process CPU metrics through this management extension.
+                // The full JDK includes it by default; a slim jpackage runtime does not.
+                "jdk.management",
                 "java.naming",
                 "java.net.http",
                 "java.prefs",
@@ -657,6 +738,8 @@ compose.desktop {
                 // Without this module the slim production runtime crashes in twkExecuteScript,
                 // while development runs work because the full JDK already contains it.
                 "jdk.jsobject",
+                // JavaFX WebEngine references DOM APIs supplied by this runtime module.
+                "jdk.xml.dom",
                 "jdk.localedata",
                 "jdk.security.auth",
                 "jdk.unsupported",
@@ -682,4 +765,105 @@ compose.desktop {
         }
     }
 
+}
+
+
+// JavaFX 21 must be resolved as named modules, not as classpath JARs. The regular
+// Gradle runtime dependencies include tiny platform-neutral stubs as well as the
+// Windows native JARs. Keep the native JARs under $APPDIR/javafx and point only the
+// packaged launcher at that module path; do not alter the development run classpath.
+if (targetOs == "windows") {
+    tasks.matching { it.name == "createDistributable" }.configureEach {
+        doLast {
+            val appDirectory = project.layout.buildDirectory
+                .dir("compose/binaries/main/app/BitChord/app")
+                .get()
+                .asFile
+            check(appDirectory.isDirectory) {
+                "jpackage app directory was not created: ${appDirectory.absolutePath}"
+            }
+
+            val expectedModules = listOf("base", "graphics", "controls", "media", "web")
+            val rootJavaFxJars = appDirectory.listFiles().orEmpty().filter { file ->
+                file.isFile && file.name.startsWith("javafx-") && file.name.endsWith(".jar")
+            }
+            val platformJars = rootJavaFxJars.filter { file ->
+                file.name.contains("-win-")
+            }
+            val selectedJars = expectedModules.map { module ->
+                val matches = platformJars.filter { it.name.startsWith("javafx-$module-") }
+                check(matches.size == 1) {
+                    "Expected exactly one Windows JavaFX $module module JAR, found ${matches.size}"
+                }
+                matches.single()
+            }
+
+            val moduleDirectory = File(appDirectory, "javafx")
+            if (moduleDirectory.exists()) {
+                check(moduleDirectory.deleteRecursively()) {
+                    "Could not clear stale JavaFX module directory"
+                }
+            }
+            check(moduleDirectory.mkdirs() || moduleDirectory.isDirectory) {
+                "Could not create JavaFX module directory: ${moduleDirectory.absolutePath}"
+            }
+            selectedJars.forEach { jar ->
+                jar.copyTo(File(moduleDirectory, jar.name), overwrite = true)
+            }
+
+            val launcherConfig = File(appDirectory, "BitChord.cfg")
+            check(launcherConfig.isFile) {
+                "jpackage launcher configuration is missing: ${launcherConfig.absolutePath}"
+            }
+            val configLines = launcherConfig.readLines(Charsets.UTF_8)
+            val classpathJavaFx = configLines.filter { line ->
+                line.startsWith("app.classpath=") && line.contains("javafx-")
+            }
+            check(classpathJavaFx.size >= expectedModules.size) {
+                "Expected JavaFX classpath entries to remove; found ${classpathJavaFx.size}"
+            }
+            val filteredConfig = configLines.filterNot { line ->
+                line.startsWith("app.classpath=") && line.contains("javafx-")
+            }
+            check(filteredConfig.any { line ->
+                line.startsWith("app.classpath=") &&
+                    line.substringAfter("app.classpath=").isNotBlank()
+            }) {
+                "Removing JavaFX modules also removed every non-JavaFX application classpath entry"
+            }
+            val moduleOptions = listOf(
+                "java-options=--module-path=\$APPDIR/javafx",
+                "java-options=--add-modules=javafx.web",
+            )
+            check(moduleOptions.none { it in filteredConfig }) {
+                "JavaFX module launcher options were already present; refusing to duplicate them"
+            }
+            launcherConfig.writeText(
+                (filteredConfig + moduleOptions).joinToString("\n", postfix = "\n"),
+                Charsets.UTF_8,
+            )
+            check(launcherConfig.readLines(Charsets.UTF_8).none { line ->
+                line.startsWith("app.classpath=") && line.contains("javafx-")
+            }) {
+                "JavaFX JARs are still present on the packaged application classpath"
+            }
+
+            // The module-path copies are now authoritative. Remove both the original
+            // Windows JARs and platform-neutral stubs from app/ so the portable ZIP
+            // does not ship a second unused copy of every JavaFX module.
+            rootJavaFxJars.forEach { jar ->
+                check(jar.delete()) {
+                    "Could not remove redundant JavaFX application JAR: ${jar.absolutePath}"
+                }
+            }
+            check(appDirectory.listFiles().orEmpty().none { file ->
+                file.isFile && file.name.startsWith("javafx-") && file.name.endsWith(".jar")
+            }) {
+                "Redundant JavaFX JARs remain in the application directory after module staging"
+            }
+            logger.lifecycle(
+                "JavaFX WebView modules staged: ${selectedJars.size} Windows modules; redundant classpath copies removed",
+            )
+        }
+    }
 }

@@ -27,4 +27,16 @@ internal object DesktopPlayerThemeSettings {
         DesktopPersistence().saveString(KEY_PLAYER_THEME, value.name)
         selected.value = value
     }
+
+    private const val KEY_CONTINUOUS_BACKDROP_MOTION = "continuous_legacy_backdrop_motion"
+    private val continuousMotion = MutableStateFlow(
+        DesktopPersistence().boolean(KEY_CONTINUOUS_BACKDROP_MOTION, false),
+    )
+    val continuousBackdropMotion: StateFlow<Boolean> = continuousMotion
+
+    fun setContinuousBackdropMotion(value: Boolean) {
+        if (continuousMotion.value == value) return
+        DesktopPersistence().saveBoolean(KEY_CONTINUOUS_BACKDROP_MOTION, value)
+        continuousMotion.value = value
+    }
 }

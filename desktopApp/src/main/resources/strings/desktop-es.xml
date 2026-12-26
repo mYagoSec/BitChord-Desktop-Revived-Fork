@@ -96,4 +96,8 @@
     <string name="d_off">Desactivado</string>
     <string name="d_ui_scale">Escala de la interfaz</string>
     <string name="d_ui_scale_subtitle">Ajusta el tamaño del texto, los controles y los paneles de BitChord.</string>
+    <string name="d_accent_style">Estilo de resaltado</string>
+    <string name="d_accent_style_subtitle">Elige el estilo actual o Apple Music Red. El rojo también resalta la pista que se está reproduciendo en una playlist.</string>
+    <string name="d_accent_style_control_subtitle">Apple Music Red colorea el botón principal de reproducción y señala la pista activa en la playlist.</string>
+    <string name="d_now_playing_track">Reproduciendo, pista %1$d</string>
 </resources>

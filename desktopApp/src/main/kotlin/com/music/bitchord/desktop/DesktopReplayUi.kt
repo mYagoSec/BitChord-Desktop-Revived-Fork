@@ -87,6 +87,7 @@ internal fun DesktopReplayPage(
     contentPadding: PaddingValues,
 ) {
     val replayListState = rememberLazyListState()
+    RegisterDesktopGlobalScrollbar(replayListState)
     // The mesh behind this page is painted by the frame, so the chrome is tinted by it too.
     Box(Modifier.fillMaxSize().background(DesktopTheme.palette.replaySurface)) {
         LazyColumn(

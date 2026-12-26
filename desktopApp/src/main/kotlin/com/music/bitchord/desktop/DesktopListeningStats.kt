@@ -82,7 +82,7 @@ data class DesktopReplaySummary(
  */
 object DesktopListeningStats {
 
-    private val preferences: Preferences = Preferences.userRoot().node("com.music.bitchord.desktop.stats")
+    private val preferences: Preferences = Preferences.userRoot().node(DesktopAppIdentity.STATS_PREFERENCES_NODE)
     private val lock = Any()
     private var cachedPeriod: DesktopReplayPeriod? = null
     private var cachedSummary: DesktopReplaySummary? = null

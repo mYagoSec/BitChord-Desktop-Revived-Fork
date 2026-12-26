@@ -19,6 +19,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -99,6 +104,8 @@ fun Modifier.longPressMenuClickable(
     enabled: Boolean = true,
     hoverShape: Shape = RoundedCornerShape(8.dp),
     hoverHighlight: Boolean = true,
+    /** Ctrl/Shift-click handler; regular clicks and holds keep their existing behavior. */
+    onModifiedClick: ((control: Boolean, shift: Boolean) -> Unit)? = null,
 ): Modifier {
     val capture = remember { HoldCapture() }
     val graphicsContext = LocalGraphicsContext.current
@@ -129,6 +136,42 @@ fun Modifier.longPressMenuClickable(
         .background(hoverBackground, hoverShape)
         .hoverable(hoverInteraction)
         .onPlaced { capture.coordinates = it }
+        .then(
+            onModifiedClick?.let { handler ->
+                Modifier.pointerInput(handler) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val down = event.changes.firstOrNull { it.changedToDownIgnoreConsumed() }
+                                ?: continue
+                            val keyboard = event.keyboardModifiers
+                            val control = keyboard.isCtrlPressed
+                            val shift = keyboard.isShiftPressed
+                            if (!control && !shift) continue
+
+                            // Do not consume the down event: a real drag must still reach
+                            // the desktop drag source. A short modified click consumes only
+                            // its release so combinedClickable cannot also play the row.
+                            val start = down.position
+                            while (true) {
+                                val update = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = update.changes.firstOrNull { it.id == down.id } ?: continue
+                                if (!change.pressed) {
+                                    if ((change.position - start).getDistance() <= viewConfiguration.touchSlop) {
+                                        change.consume()
+                                        handler(control, shift)
+                                    }
+                                    break
+                                }
+                                if ((change.position - start).getDistance() > viewConfiguration.touchSlop) {
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
+            } ?: Modifier,
+        )
         .combinedClickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,

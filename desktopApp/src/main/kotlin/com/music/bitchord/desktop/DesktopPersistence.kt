@@ -1,6 +1,8 @@
 package com.music.bitchord.desktop
 
 import com.music.bitchord.data.lyrics.LyricsSource
+import com.music.bitchord.data.model.ArtistRef
+import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.Song
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -12,7 +14,7 @@ import java.util.prefs.Preferences
 
 /** Small OS-backed store for desktop state; no Android Context is required. */
 class DesktopPersistence internal constructor(internal val preferences: Preferences) {
-    constructor() : this(Preferences.userRoot().node("com.music.bitchord.desktop"))
+    constructor() : this(Preferences.userRoot().node(DesktopAppIdentity.PREFERENCES_NODE))
     private val sourceJson = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -279,6 +281,12 @@ class DesktopPersistence internal constructor(internal val preferences: Preferen
         song.localDateModifiedSeconds?.toString().orEmpty(),
         song.sourceQuality.orEmpty(),
         song.isExplicit?.toString().orEmpty(),
+        song.isAvailable.toString(),
+        encodeArtistRefs(song.artists),
+        song.downloadFormat.orEmpty(),
+        song.playbackSource.orEmpty(),
+        song.playbackSourceType?.name.orEmpty(),
+        song.playbackSourceId.orEmpty(),
     ).joinToString(DELIMITER, transform = ::encode)
 
     private fun decodeSong(value: String): Song? {
@@ -304,8 +312,20 @@ class DesktopPersistence internal constructor(internal val preferences: Preferen
             localDateModifiedSeconds = fields.getOrNull(15)?.toLongOrNull(),
             sourceQuality = fields.getOrNull(16)?.ifBlank { null },
             isExplicit = fields.getOrNull(17)?.toBooleanStrictOrNull(),
+            isAvailable = fields.getOrNull(18)?.toBooleanStrictOrNull() ?: true,
+            artists = decodeArtistRefs(fields.getOrNull(19).orEmpty()),
+            downloadFormat = fields.getOrNull(20)?.ifBlank { null },
+            playbackSource = fields.getOrNull(21)?.ifBlank { null },
+            playbackSourceType = fields.getOrNull(22)?.takeIf(String::isNotBlank)?.let { value ->
+                runCatching { PlaybackSourceType.valueOf(value) }.getOrNull()
+            },
+            playbackSourceId = fields.getOrNull(23)?.ifBlank { null },
         )
     }
+
+    internal fun encodePlaylistSnapshot(playlist: DesktopPlaylist): String = playlist.toPreferenceLine()
+
+    internal fun decodePlaylistSnapshot(value: String): DesktopPlaylist? = decodePlaylist(value)
 
     private fun decodePlaylist(value: String): DesktopPlaylist? {
         val fields = value.split(PLAYLIST_DELIMITER)
@@ -376,15 +396,98 @@ private fun DesktopPlaylist.toPreferenceLine(): String = listOf(
             song.localDateModifiedSeconds?.toString().orEmpty(),
             song.sourceQuality.orEmpty(),
             song.isExplicit?.toString().orEmpty(),
+            song.isAvailable.toString(),
+            encodeArtistRefs(song.artists),
+            song.downloadFormat.orEmpty(),
+            song.playbackSource.orEmpty(),
+            song.playbackSourceType?.name.orEmpty(),
+            song.playbackSourceId.orEmpty(),
         ).joinToString("|", transform = { field ->
             Base64.getUrlEncoder().withoutPadding().encodeToString(field.toByteArray(StandardCharsets.UTF_8))
         })
     },
 ).joinToString("#")
 
+/**
+ * Artist credits are nested Base64 fields so commas, colons, pipes and non-ASCII names remain
+ * lossless inside the existing pipe-delimited, outer-Base64 song record.
+ */
+private fun encodeArtistRefs(artists: List<ArtistRef>): String =
+    artists.joinToString(",") { artist ->
+        val name = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(artist.name.toByteArray(StandardCharsets.UTF_8))
+        val browseId = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(artist.browseId.orEmpty().toByteArray(StandardCharsets.UTF_8))
+        "$name:$browseId"
+    }
+
+private fun decodeArtistRefs(value: String): List<ArtistRef> {
+    if (value.isBlank()) return emptyList()
+    val decoder = Base64.getUrlDecoder()
+    return value.split(",").mapNotNull { entry ->
+        val separator = entry.indexOf(':')
+        if (separator < 0) return@mapNotNull null
+        val name = runCatching {
+            String(decoder.decode(entry.substring(0, separator)), StandardCharsets.UTF_8)
+        }.getOrNull() ?: return@mapNotNull null
+        val browseId = runCatching {
+            String(decoder.decode(entry.substring(separator + 1)), StandardCharsets.UTF_8)
+        }.getOrNull() ?: return@mapNotNull null
+        ArtistRef(name = name, browseId = browseId.ifBlank { null })
+    }
+}
+
 /** Preserve playlist ordering and metadata, but play the actual verified local files. */
 internal fun DesktopPlaylist.availableDownloads(downloads: List<Song>): List<Song> {
     if (songs.isEmpty() || downloads.isEmpty()) return emptyList()
     val localById = downloads.filter(DesktopDownloadManager::isSaved).associateBy(Song::videoId)
     return songs.mapNotNull { localById[it.videoId] }.distinctBy(Song::videoId)
+}
+
+
+/** Server-side playlist sort choices remembered per signed-in account/profile. */
+internal object DesktopPlaylistServerSortPreferences {
+    private const val KEY = "playlist_server_sort_modes_v1"
+    private val persistence = DesktopPersistence()
+    private val lock = Any()
+    private var cache: MutableMap<String, com.music.bitchord.data.model.PlaylistVideoOrder>? = null
+
+    private fun identity(accountId: String?, profileId: String?, browseId: String): String =
+        listOf(accountId.orEmpty(), profileId.orEmpty(), browseId).joinToString("\u0000")
+
+    private fun entries(): MutableMap<String, com.music.bitchord.data.model.PlaylistVideoOrder> {
+        cache?.let { return it }
+        val decoder = Base64.getUrlDecoder()
+        val parsed = persistence.string(KEY).lineSequence().mapNotNull { line ->
+            val separator = line.indexOf(':')
+            if (separator <= 0) return@mapNotNull null
+            val key = runCatching {
+                String(decoder.decode(line.substring(0, separator)), StandardCharsets.UTF_8)
+            }.getOrNull() ?: return@mapNotNull null
+            val order = runCatching {
+                com.music.bitchord.data.model.PlaylistVideoOrder.valueOf(line.substring(separator + 1))
+            }.getOrNull() ?: return@mapNotNull null
+            key to order
+        }.toMap().toMutableMap()
+        cache = parsed
+        return parsed
+    }
+
+    fun get(accountId: String?, profileId: String?, browseId: String): com.music.bitchord.data.model.PlaylistVideoOrder? =
+        synchronized(lock) { entries()[identity(accountId, profileId, browseId)] }
+
+    fun save(
+        accountId: String?,
+        profileId: String?,
+        browseId: String,
+        order: com.music.bitchord.data.model.PlaylistVideoOrder,
+    ) = synchronized(lock) {
+        val updated = entries().apply { put(identity(accountId, profileId, browseId), order) }
+        val encoder = Base64.getUrlEncoder().withoutPadding()
+        val encoded = updated.entries.sortedBy { it.key }
+            .joinToString("\n") { (key, value) ->
+                encoder.encodeToString(key.toByteArray(StandardCharsets.UTF_8)) + ":" + value.name
+            }
+        persistence.saveString(KEY, encoded)
+    }
 }

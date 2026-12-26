@@ -1,6 +1,7 @@
 package com.music.bitchord.desktop
 
 import com.music.bitchord.data.Http
+import com.music.bitchord.data.innertube.executeCancellable
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.ui.components.ArtworkHover
 import com.music.bitchord.ui.components.ArtworkHoverMode
@@ -28,8 +29,18 @@ import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.decodeToImageBitmap
 import com.music.bitchord.desktop.runtime.SharedLoadCache
 import kotlinx.coroutines.CancellationException
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
+
+/**
+ * Leave CPU capacity for UI rendering and playback instead of flooding mid-range machines
+ * with simultaneous network/decode producers. The decoded cache remains capped separately.
+ */
+internal fun desktopArtworkDecodeConcurrency(logicalProcessorCount: Int): Int {
+    val processors = logicalProcessorCount.coerceAtLeast(1)
+    return if (processors <= 2) processors else ((processors + 1) / 2).coerceAtMost(8)
+}
 
 /**
  * Decoded artwork with a byte budget, shared producers and application ownership.
@@ -38,19 +49,28 @@ import java.util.concurrent.TimeUnit
 internal object DesktopArtworkCache {
 
     /**
-     * A thirty-second of the heap, within reason.
-     *
-     * Derived rather than fixed so the budget still makes sense against whatever `-Xmx` the
-     * launcher was given, and clamped at both ends so a small heap still caches something and a
-     * large one does not decide it may hold half a gigabyte of thumbnails.
+     * Keep a useful decoded-thumbnail working set without allowing native bitmap memory
+     * to grow without bound. The limit scales with the configured heap, with a conservative
+     * floor and ceiling so smaller portable builds still reuse covers across navigation.
      */
     internal val budgetBytes: Long =
-        (Runtime.getRuntime().maxMemory() / 32).coerceIn(6L * 1024 * 1024, 8L * 1024 * 1024)
+        (Runtime.getRuntime().maxMemory() / 24).coerceIn(16L * 1024 * 1024, 32L * 1024 * 1024)
+    val decodeConcurrencyLimit: Int = desktopArtworkDecodeConcurrency(Runtime.getRuntime().availableProcessors())
 
     private val artworkHttp by lazy {
         Http.imageClient.newBuilder()
             .callTimeout(10, TimeUnit.SECONDS)
             .build()
+    }
+
+    /**
+     * Compressed originals survive decoded-bitmap eviction. This is deliberately a disk cache:
+     * increasing the native bitmap budget would make the user's memory-pressure report worse.
+     */
+    private val diskCache by lazy {
+        DesktopArtworkDiskCache(
+            directory = DesktopMediaCache.directory.resolve("artwork"),
+        )
     }
 
     /** Four bytes a pixel, which is what every format here decodes to. */
@@ -59,40 +79,111 @@ internal object DesktopArtworkCache {
         owner.own("artwork") {
             SharedLoadCache<String, ImageBitmap>(owner.scope, budgetBytes,
                 sizeOf = { it.width.toLong() * it.height.toLong() * 4L },
-                maxConcurrentLoads = 12)
+                maxConcurrentLoads = decodeConcurrencyLimit)
         }
     }
 
     val heldBytes: Long get() = if (images.isInitialized()) images.value.heldBytes else 0
+    val pendingLoads: Int get() = if (images.isInitialized()) images.value.pendingLoads else 0
+    /** Fast, non-blocking lookup used to paint a warm cover on the first composition frame. */
+    fun peek(url: String?): ImageBitmap? {
+        if (url.isNullOrBlank() || !images.isInitialized()) return null
+        return images.value.getIfPresent(url)
+    }
+    val diskHeldBytes: Long get() = diskCache.sizeBytes()
+    val diskBudgetBytes: Long get() = DesktopArtworkDiskCache.DEFAULT_BUDGET_BYTES
 
-    /** Everything held, dropped — what the Storage settings' "Clear image cache" does. */
-    fun clear() { if (images.isInitialized()) images.value.clear() }
+    /** Drop decoded bitmaps without deleting compressed artwork retained on disk. */
+    fun clearMemory() {
+        if (images.isInitialized()) images.value.clear()
+    }
+
+    /** Everything held, dropped — the explicit Storage "Clear image cache" action. */
+    fun clear() {
+        clearMemory()
+        diskCache.clear()
+    }
 
     suspend fun load(url: String?): ImageBitmap? {
         if (url.isNullOrBlank()) return null
-        return images.value.load(url) {
-            var loaded: ImageBitmap? = null
-            for (attempt in 0 until ARTWORK_ATTEMPTS) {
-                if (attempt > 0) delay(ARTWORK_RETRY_BASE_MS * attempt)
-                loaded = try {
-                    val request = Request.Builder().url(url).build()
-                    artworkHttp.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) null
-                        else response.body?.bytes()?.decodeToImageBitmap()
+        val cache = images.value
+        val memoryHit = cache.getIfPresent(url)
+        if (memoryHit != null) return memoryHit
+
+        return cache.load(url) {
+            val diagnostics = DesktopPlaybackDiagnostics.enabled
+            val totalStarted = if (diagnostics) System.nanoTime() else 0L
+            var diskReadNanos = 0L
+            var decodeNanos = 0L
+            var fetchNanos = 0L
+            var writeNanos = 0L
+            var source = "network"
+            var encodedBytes = 0
+
+            fun report(result: String, bitmap: ImageBitmap? = null) {
+                if (!diagnostics) return
+                val totalMs = (System.nanoTime() - totalStarted) / 1_000_000L
+                if (result != "success" || totalMs >= 250L) {
+                    DesktopPlaybackDiagnostics.report {
+                        DesktopTrackLog.log(
+                            "[ARTWORK_CACHE] result=$result source=$source durationMs=$totalMs " +
+                                "diskReadMs=${diskReadNanos / 1_000_000L} fetchMs=${fetchNanos / 1_000_000L} " +
+                                "decodeMs=${decodeNanos / 1_000_000L} diskWriteMs=${writeNanos / 1_000_000L} " +
+                                "encodedBytes=$encodedBytes bitmap=${bitmap?.let { "${it.width}x${it.height}" } ?: "none"}",
+                        )
                     }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    null
                 }
-                if (loaded != null) break
             }
-            loaded
+
+            try {
+                val disk = diskCache
+                val diskStarted = if (diagnostics) System.nanoTime() else 0L
+                val cachedBytes = disk.read(url)
+                if (diagnostics) diskReadNanos = System.nanoTime() - diskStarted
+                if (cachedBytes != null) {
+                    val decodeStarted = if (diagnostics) System.nanoTime() else 0L
+                    val cachedBitmap = try {
+                        cachedBytes.decodeToImageBitmap()
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (diagnostics) decodeNanos += System.nanoTime() - decodeStarted
+                    if (cachedBitmap != null) {
+                        source = "disk"
+                        encodedBytes = cachedBytes.size
+                        report("success", cachedBitmap)
+                        return@load cachedBitmap
+                    }
+                    // A partial write, stale file or invalid response must not poison future loads.
+                    disk.remove(url)
+                }
+
+                source = "network"
+                val fetchStarted = if (diagnostics) System.nanoTime() else 0L
+                val encoded = fetchEncodedArtwork(artworkHttp, url)
+                if (diagnostics) fetchNanos = System.nanoTime() - fetchStarted
+                if (encoded == null) {
+                    report("empty-or-http-error")
+                    return@load null
+                }
+                encodedBytes = encoded.size
+                val decodeStarted = if (diagnostics) System.nanoTime() else 0L
+                val bitmap = encoded.decodeToImageBitmap()
+                if (diagnostics) decodeNanos = System.nanoTime() - decodeStarted
+                val writeStarted = if (diagnostics) System.nanoTime() else 0L
+                disk.write(url, encoded)
+                if (diagnostics) writeNanos = System.nanoTime() - writeStarted
+                report("success", bitmap)
+                bitmap
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                report("error-${failure.javaClass.simpleName}")
+                null
+            }
         }
     }
 
-    private const val ARTWORK_ATTEMPTS = 3
-    private const val ARTWORK_RETRY_BASE_MS = 400L
 }
 
 /** Artwork, fetched at the size the surface drawing it actually needs. */
@@ -108,7 +199,7 @@ fun DesktopArtwork(
 ) {
     val sized = if (px != null) url.artworkAt(px) else url
     var attempt by remember(sized, url) { mutableIntStateOf(0) }
-    var bitmap by remember(sized, url) { mutableStateOf<ImageBitmap?>(null) }
+    var bitmap by remember(sized, url) { mutableStateOf(DesktopArtworkCache.peek(sized)) }
 
     LaunchedEffect(sized, url, attempt) {
         val target = if (attempt >= ARTWORK_UI_RETRIES && !url.isNullOrBlank() && url != sized) url else sized
@@ -159,5 +250,23 @@ fun DesktopArtwork(
     }
 }
 
-private const val ARTWORK_UI_RETRIES = 3
-private val ARTWORK_UI_RETRY_DELAYS_MS = longArrayOf(800L, 2_000L, 4_000L)
+private const val MAX_ENCODED_ARTWORK_BYTES = 12 * 1024 * 1024
+private const val ARTWORK_UI_RETRIES = 2
+private val ARTWORK_UI_RETRY_DELAYS_MS = longArrayOf(350L, 900L)
+
+/** A cancellable, size-bounded download of one encoded thumbnail. */
+internal suspend fun fetchEncodedArtwork(client: OkHttpClient, url: String): ByteArray? {
+    val request = Request.Builder().url(url).build()
+    return client.executeCancellable(request) { response ->
+        if (!response.isSuccessful) {
+            null
+        } else {
+            response.body?.byteStream()?.use { stream ->
+                // Bound the temporary compressed allocation even if a server returns an
+                // unexpectedly large body for a thumbnail URL.
+                stream.readNBytes(MAX_ENCODED_ARTWORK_BYTES + 1)
+                    .takeIf { it.isNotEmpty() && it.size <= MAX_ENCODED_ARTWORK_BYTES }
+            }
+        }
+    }
+}

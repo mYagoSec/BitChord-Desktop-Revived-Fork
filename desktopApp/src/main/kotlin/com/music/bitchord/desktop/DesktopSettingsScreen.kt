@@ -167,6 +167,7 @@ internal fun DesktopSettingsScreen(
         page == MAIN -> scroll.overview
         else -> scroll.forPage(page)
     }
+    RegisterDesktopGlobalScrollbar(listState)
     when (page) {
         AUDIO_QUALITY -> DesktopSettingsChoicePage(
             page.title, DesktopAudioQuality.entries, audioQuality, listState, { it.label }, { it.detail },
@@ -474,6 +475,33 @@ internal fun DesktopSettingsScreen(
                 DesktopTheme::updatePitchBlack,
             )
         }
+        val accentMode by DesktopAppearanceSettings.accentMode.collectAsState()
+        val accentTitle = DesktopStrings["d_accent_style", "Accent style"]
+        row(
+            accentTitle,
+            DesktopStrings[
+                "d_accent_style_subtitle",
+                "Choose Current or Apple Music Red. Red also highlights the currently playing playlist track.",
+            ],
+            "Current Apple Music Red",
+            icon = true,
+        ) {
+            DesktopSettingsControl(
+                accentTitle,
+                DesktopStrings[
+                    "d_accent_style_control_subtitle",
+                    "Apple Music Red colors the primary Play button and marks the active playlist track.",
+                ],
+                icon = DesktopIcons.Settings.Brightness,
+            ) {
+                DesktopSettingsSegmentedControl(
+                    DesktopAccentMode.entries,
+                    accentMode,
+                    { it.label },
+                    DesktopAppearanceSettings::setAccentMode,
+                )
+            }
+        }
         choice(
             FONT.title,
             fontLabel(DesktopFontSettings.mode),
@@ -500,7 +528,7 @@ internal fun DesktopSettingsScreen(
         row("Player theme", "Default Legacy Simple background mesh gradient blur", icon = true) {
             val description = when (playerTheme) {
                 PlayerTheme.DEFAULT -> "The cover's own colours carry on below it."
-                PlayerTheme.LEGACY -> "Animated colours from the cover drift behind the player."
+                PlayerTheme.LEGACY -> "The cover mesh drifts briefly on open and track changes; optional slow motion is available below."
                 PlayerTheme.SIMPLE -> "A soft blur of the cover fills the player."
             }
             DesktopSettingsControl("Player theme", description, icon = DesktopIcons.Settings.Brightness) {
@@ -510,6 +538,40 @@ internal fun DesktopSettingsScreen(
                 )
             }
         }
+        if (playerTheme == PlayerTheme.LEGACY) {
+            val continuousBackdropMotion by DesktopPlayerThemeSettings.continuousBackdropMotion.collectAsState()
+            toggle(
+                "Slow ambient colour motion",
+                "Very slowly moves the cover-colour mesh at a maximum of 25 fps while the expanded Legacy player is visible and focused. Pauses when the player is hidden or unfocused, while Lyrics or Queue is open or being dragged, during dock/panel transitions, or when Reduce animation is enabled.",
+                continuousBackdropMotion,
+                DesktopPlayerThemeSettings::setContinuousBackdropMotion,
+                icon = DesktopIcons.Settings.Animation,
+            )
+        }
+        val appWideAmbience by DesktopArtworkAmbienceSettings.appWideEnabled.collectAsState()
+        toggle(
+            "Playing-cover window tint",
+            "Adds a restrained colour tint from the currently playing cover across the app window. This is separate from album and playlist header lighting.",
+            appWideAmbience,
+            DesktopArtworkAmbienceSettings::setAppWideEnabled,
+            icon = DesktopIcons.Settings.Appearance,
+        )
+        val playlistHeaderAmbience by DesktopArtworkAmbienceSettings.playlistHeaderEnabled.collectAsState()
+        toggle(
+            "Album and playlist header colour wash",
+            "A broad, soft glow from the album or playlist cover fills the header and fades into the first tracks. Turn it off for a plain header.",
+            playlistHeaderAmbience,
+            DesktopArtworkAmbienceSettings::setPlaylistHeaderEnabled,
+            icon = DesktopIcons.Settings.Brightness,
+        )
+        val releaseCoverDepth by DesktopArtworkAmbienceSettings.releaseCoverDepthEnabled.collectAsState()
+        toggle(
+            "Album and playlist cover depth",
+            "Adds a subtle shadow around album and playlist artwork. This is independent of the header colour wash and can be disabled for flat covers.",
+            releaseCoverDepth,
+            DesktopArtworkAmbienceSettings::setReleaseCoverDepthEnabled,
+            icon = DesktopIcons.Settings.Appearance,
+        )
         val playerLayout by DesktopPlayerLayoutSettings.layout.collectAsState()
         row("Player layout", "Classic Centered split fullscreen expanded player", icon = true) {
             val description = when (playerLayout) {
@@ -670,6 +732,20 @@ internal fun DesktopSettingsScreen(
             disableBlendEffects,
             DesktopAppearanceSettings::setDisableBlendEffects,
         )
+        row(
+            "Live resource usage",
+            "Process CPU, RAM and image cache every 3 seconds; disk cache every 30 seconds",
+            "diagnostics system monitor memory cpu cache",
+            icon = true,
+        ) {
+            DesktopSettingsControl(
+                title = "Live resource usage",
+                subtitle = "Read-only metrics with separate 3-second and 30-second refresh intervals.",
+                icon = DesktopIcons.Settings.Performance,
+            ) {
+                DesktopResourceDiagnosticsPanel()
+            }
+        }
     }
 
     sections.section(WINDOW_SYSTEM) {
@@ -809,13 +885,27 @@ internal fun DesktopSettingsScreen(
             }
         }
         var imagesCleared by remember { mutableStateOf(false) }
+        var imagesClearing by remember { mutableStateOf(false) }
         iconRow(
             DesktopIcons.Actions.Delete,
             "Clear image cache",
-            if (imagesCleared) "Image cache cleared" else "Frees space used by album artwork",
+            when {
+                imagesClearing -> "Clearing image cache…"
+                imagesCleared -> "Image cache cleared"
+                else -> "Frees space used by album artwork"
+            },
         ) {
-            DesktopArtworkCache.clear()
-            imagesCleared = true
+            if (!imagesClearing) {
+                imagesClearing = true
+                imagesCleared = false
+                cacheScope.launch(Dispatchers.IO) {
+                    DesktopArtworkCache.clear()
+                    withContext(Dispatchers.Main) {
+                        imagesClearing = false
+                        imagesCleared = true
+                    }
+                }
+            }
         }
     }
 
@@ -1225,6 +1315,7 @@ private fun DesktopAboutHeaderCard(onLicenses: () -> Unit) {
 @Composable
 internal fun DesktopLicensesPage() {
     val licensesListState = rememberLazyListState()
+    RegisterDesktopGlobalScrollbar(licensesListState)
     DesktopSettingsPageFrame {
         DesktopSettingsPageTitle(LICENSES.title)
         Text(

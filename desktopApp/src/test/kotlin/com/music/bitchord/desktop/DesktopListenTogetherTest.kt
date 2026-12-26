@@ -3,6 +3,9 @@ package com.music.bitchord.desktop
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.test.assertSame
+import java.util.concurrent.CancellationException
+import kotlinx.coroutines.runBlocking
 
 class DesktopListenTogetherTest {
 
@@ -31,5 +34,30 @@ class DesktopListenTogetherTest {
                 "$address should not be accepted",
             )
         }
+    }
+    @Test
+    fun `suspending result wrapper returns successful values`() = runBlocking {
+        assertEquals("completed", runCatchingPreservingCancellation { "completed" }.getOrThrow())
+    }
+
+    @Test
+    fun `suspending result wrapper preserves ordinary failures as results`() = runBlocking {
+        val expected = IllegalStateException("request failed")
+        val result = runCatchingPreservingCancellation<String> { throw expected }
+        assertSame(expected, result.exceptionOrNull())
+    }
+
+    @Test
+    fun `suspending result wrapper rethrows the original cancellation`() = runBlocking {
+        val expected = CancellationException("request cancelled")
+        var observed: CancellationException? = null
+
+        try {
+            runCatchingPreservingCancellation<String> { throw expected }
+        } catch (cancelled: CancellationException) {
+            observed = cancelled
+        }
+
+        assertSame(expected, observed)
     }
 }

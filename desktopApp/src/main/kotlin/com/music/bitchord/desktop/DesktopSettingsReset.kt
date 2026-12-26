@@ -14,9 +14,9 @@ internal enum class DesktopResetMode {
  * Resets desktop configuration (or full app state) stored in Java [Preferences] and caches.
  */
 internal object DesktopSettingsReset {
-    internal const val MAIN_PREFERENCES_NODE = "com.music.bitchord.desktop"
-    internal const val PIP_PREFERENCES_NODE = "com.music.bitchord.desktop/pip-v2"
-    internal const val STATS_PREFERENCES_NODE = "com.music.bitchord.desktop.stats"
+    internal const val MAIN_PREFERENCES_NODE = DesktopAppIdentity.PREFERENCES_NODE
+    internal const val PIP_PREFERENCES_NODE = DesktopAppIdentity.PIP_PREFERENCES_NODE
+    internal const val STATS_PREFERENCES_NODE = DesktopAppIdentity.STATS_PREFERENCES_NODE
 
     private val PRESERVED_USER_DATA_KEYS = setOf(
         "google_accounts_v1",
@@ -33,6 +33,8 @@ internal object DesktopSettingsReset {
         "playlists",
         "playlist_downloads",
         "pinned_playlists",
+        "pinned_playlists_v2",
+        "pinned_playlists_migrated_v2",
     )
 
     private val PRESERVED_USER_DATA_PREFIXES = listOf(
@@ -77,7 +79,7 @@ internal object DesktopSettingsReset {
 
     /**
      * Clears all desktop preferences nodes (including accounts, library metadata, and listening
-     * stats) as well as media, audio, and artwork caches. Downloaded files in ~/Music/BitChord
+     * stats) as well as media, audio, and artwork caches. Downloaded files in ~/Music/BitChord Custom
      * are not deleted.
      */
     fun resetAllAppData(

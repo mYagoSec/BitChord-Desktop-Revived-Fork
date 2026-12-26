@@ -2,6 +2,7 @@ package com.music.bitchord.desktop
 
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -49,6 +50,46 @@ class DesktopDecodeAheadTest {
         measuredFormat = null,
         aheadSamples = aheadSamples,
     )
+
+    @Test
+    fun `decode underruns are recorded on their own playback trace`() {
+        val reads = AtomicInteger()
+        val resume = CountDownLatch(1)
+        val source = object : DesktopSampleSource {
+            override var sampleCount: Int = 0
+                private set
+
+            override fun readSamples(): FloatArray? {
+                if (reads.incrementAndGet() == 1) {
+                    sampleCount = 4
+                    return FloatArray(4)
+                }
+                resume.await()
+                sampleCount = 0
+                return null
+            }
+
+            override fun seek(micros: Long) = true
+            override fun close() { resume.countDown() }
+        }
+        val trace = DesktopPlaybackTrace(1, System.nanoTime())
+        val reader = DesktopDecodeAhead(
+            source = source,
+            outputFormat = DesktopPcmFormat(44_100, 2, 4, isFloat = true),
+            durationUs = null,
+            measuredFormat = null,
+            aheadSamples = 4,
+            diagnosticsBinding = DesktopPlaybackDiagnosticsBinding(trace),
+        )
+        try {
+            assertEquals(0f, reader.readSamples()!![0])
+            assertNull(reader.readSamples(50), "a stalled decoder should yield an underrun after playback started")
+            assertEquals(1L, trace.snapshotCounts().decodeUnderruns)
+        } finally {
+            resume.countDown()
+            reader.close()
+        }
+    }
 
     @Test
     fun `plays every block in order and then ends`() {
@@ -133,6 +174,50 @@ class DesktopDecodeAheadTest {
             assertEquals(0f, reader.readSamples(100)!![0],
                 "priming must not consume the audio the player will need")
         } finally {
+            reader.close()
+        }
+    }
+
+    @Test
+    fun `quality upgrade rejects a failed decoder even when stale PCM remains queued`() {
+        val secondReadStarted = CountDownLatch(1)
+        val allowFailure = CountDownLatch(1)
+        val source = object : DesktopSampleSource {
+            private var reads = 0
+            override var sampleCount: Int = 0
+                private set
+
+            override fun readSamples(): FloatArray? {
+                if (reads++ == 0) {
+                    sampleCount = 8
+                    return FloatArray(8) { 1f }
+                }
+                secondReadStarted.countDown()
+                allowFailure.await()
+                error("synthetic HTTP 403 after buffered audio")
+            }
+
+            override fun seek(micros: Long): Boolean = true
+            override fun close() {
+                allowFailure.countDown()
+            }
+        }
+        val reader = ahead(source, aheadSamples = 16)
+        try {
+            assertTrue(secondReadStarted.await(2, TimeUnit.SECONDS))
+            allowFailure.countDown()
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+            while (reader.state == DesktopDecodeState.RUNNING && System.nanoTime() < deadline) {
+                Thread.sleep(2)
+            }
+            assertEquals(DesktopDecodeState.FAILED, reader.state)
+            assertFalse(
+                reader.awaitBuffered(minSamples = 8, timeoutMillis = 100),
+                "queued PCM from a failed worker must never qualify as a prepared replacement",
+            )
+            assertEquals(8, reader.readSamples()!!.size, "the prior deck may still drain its already-buffered tail")
+        } finally {
+            allowFailure.countDown()
             reader.close()
         }
     }

@@ -34,9 +34,8 @@ class DesktopPageMemoryPolicyTest {
         DesktopPageMemoryPolicy.trimProcessMemory()
     }
 
-    @Test fun trimNativeHeapOnlyCompletesSafelyAtLowAndHighRss() {
-        DesktopPageMemoryPolicy.trimNativeHeapOnly(0L)
-        DesktopPageMemoryPolicy.trimNativeHeapOnly(DesktopPageMemoryPolicy.WINDOWS_WORKING_SET_TRIM_THRESHOLD_BYTES)
+    @Test fun trimNativeHeapOnlyCompletesWithoutEmptyingTheActiveWorkingSet() {
+        DesktopPageMemoryPolicy.trimNativeHeapOnly()
     }
 
     @Test fun trimIdleModulesDoesNotInitializeRuntimeWhenUnused() {

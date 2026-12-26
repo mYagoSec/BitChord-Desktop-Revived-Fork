@@ -25,6 +25,24 @@ internal enum class DesktopDecodeState {
     CLOSED,
 }
 
+internal data class DesktopDecodeAheadDiagnosticsSnapshot(
+    val state: DesktopDecodeState,
+    val queuedPcmMs: Long,
+    val underrunMs: Long,
+    val worker: Thread,
+    val failureType: String?,
+    val failureSummary: String?,
+)
+
+internal fun desktopDecoderFailureSummary(failure: Throwable?): String? {
+    failure ?: return null
+    return when (failure) {
+        is DesktopRangeRequestFailure ->
+            "range-http-${failure.statusCode}-source-${failure.requestSource.logName}-offset-${failure.offset}-attempt-${failure.attempt}"
+        else -> failure.javaClass.simpleName
+    }
+}
+
 /**
  * Decodes a track a few seconds ahead of the speakers, on a thread of its own.
  *
@@ -45,6 +63,7 @@ internal class DesktopDecodeAhead(
     /** How far ahead to decode, in samples across all channels. */
     private var aheadSamples: Int = outputFormat.sampleRate * outputFormat.channels * AHEAD_SECONDS,
     name: String = "BitChord-Decode",
+    private val diagnosticsBinding: DesktopPlaybackDiagnosticsBinding? = null,
 ) {
 
     private val lock = ReentrantLock()
@@ -97,7 +116,12 @@ internal class DesktopDecodeAhead(
         while (queuedSamples < minSamples && lifecycle == DesktopDecodeState.RUNNING && remaining > 0L) {
             remaining = ready.awaitNanos(remaining)
         }
-        queuedSamples >= minSamples
+        // A queue left behind by a dead network decoder is not a healthy replacement.
+        // It may play for a moment, then stop at the same refused range. EOF is distinct:
+        // already-decoded tail PCM is still valid, but FAILED/CLOSED sources cannot hand off.
+        queuedSamples >= minSamples &&
+            lifecycle != DesktopDecodeState.FAILED &&
+            lifecycle != DesktopDecodeState.CLOSED
     }
 
     /** The next decoded block, waiting for the decoder only if it has fallen behind. */
@@ -132,7 +156,7 @@ internal class DesktopDecodeAhead(
             if (lifecycle == DesktopDecodeState.RUNNING) {
                 if (underrunSinceNanos == 0L) {
                     underrunSinceNanos = System.nanoTime()
-                    if (started && DesktopPlaybackDiagnostics.enabled) DesktopPlaybackDiagnostics.underruns.incrementAndGet()
+                    if (started) diagnosticsBinding?.recordDecodeUnderrun()
                 }
             } else {
                 underrunSinceNanos = 0L
@@ -161,6 +185,20 @@ internal class DesktopDecodeAhead(
             if (underrunSinceNanos == 0L) 0L
             else (System.nanoTime() - underrunSinceNanos).coerceAtLeast(0L) / 1_000_000
         }
+
+    /** A compact thread-safe snapshot used only by the playback stall watchdog. */
+    fun diagnosticsSnapshot(): DesktopDecodeAheadDiagnosticsSnapshot = lock.withLock {
+        val samplesPerSecond = (outputFormat.sampleRate.toLong() * outputFormat.channels).coerceAtLeast(1L)
+        DesktopDecodeAheadDiagnosticsSnapshot(
+            state = lifecycle,
+            queuedPcmMs = queuedSamples.toLong() * 1_000L / samplesPerSecond,
+            underrunMs = if (underrunSinceNanos == 0L) 0L
+                else (System.nanoTime() - underrunSinceNanos).coerceAtLeast(0L) / 1_000_000L,
+            worker = worker,
+            failureType = failure?.javaClass?.simpleName,
+            failureSummary = desktopDecoderFailureSummary(failure),
+        )
+    }
 
     /** Compatibility for callers that only need terminal-vs-temporary-null semantics. */
     val isEnded: Boolean
@@ -266,8 +304,8 @@ internal class DesktopDecodeAhead(
                 wake.signalAll()
             }
             report?.let { failed ->
-                val message = failed.message?.takeIf { it.isNotBlank() } ?: failed.javaClass.simpleName
-                runCatching { DesktopTrackLog.log("decode-ahead worker failed: $message") }
+                val summary = desktopDecoderFailureSummary(failed) ?: "unknown"
+                runCatching { DesktopTrackLog.log("decode-ahead worker failed: $summary") }
             }
         }
     }

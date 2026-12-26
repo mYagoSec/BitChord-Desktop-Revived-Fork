@@ -7,6 +7,8 @@ import com.music.bitchord.data.settings.LibraryViewType
 import com.music.bitchord.ui.components.trackArtSize
 import com.music.bitchord.ui.components.VideoThumbnails
 import com.music.bitchord.ui.components.contextClick
+import com.music.bitchord.ui.components.LocalDesktopSongDragModifier
+import com.music.bitchord.ui.components.LocalDesktopSongSelectionHooks
 import com.music.bitchord.ui.AppUi
 import com.music.bitchord.sharedui.resources.*
 import org.jetbrains.compose.resources.painterResource
@@ -20,6 +22,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -102,6 +105,7 @@ import com.music.bitchord.ui.components.HERO_CARD_RATIO
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.ArtworkHover
+import com.music.bitchord.ui.components.DesktopSongDragHandle
 import com.music.bitchord.ui.components.ArtworkHoverMode
 import com.music.bitchord.ui.components.RowMoreButton
 import com.music.bitchord.ui.components.PullToRefresh
@@ -456,6 +460,20 @@ private fun RecentShelf(
     viewType: LibraryViewType,
     onViewTypeToggle: () -> Unit,
 ) {
+    val interactionSongs = remember(shelf.items) {
+        shelf.items.mapNotNull { item ->
+            item.videoId?.takeIf(String::isNotBlank)?.let { videoId ->
+                Song(
+                    videoId = videoId,
+                    title = item.title,
+                    artist = item.subtitle,
+                    thumbnailUrl = item.thumbnailUrl,
+                    isVideo = item.isVideo,
+                )
+            }
+        }
+    }
+    val interactionSongsById = remember(interactionSongs) { interactionSongs.associateBy(Song::videoId) }
     val desktop = LocalDesktopCompactHeadings.current
     val gutter = if (desktop) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
     val bottomPadding = if (desktop) DESKTOP_SECTION_BOTTOM_PADDING else 26.dp
@@ -484,6 +502,8 @@ private fun RecentShelf(
                                     isCurrent = item.matchesCurrentlyPlaying(currentSong),
                                     isPlaying = item.matchesCurrentlyPlaying(currentSong) && isPlaying,
                                     showDivider = desktop && idx < column.lastIndex,
+                                    song = item.videoId?.let(interactionSongsById::get),
+                                    selectionCandidates = interactionSongs,
                                 )
                             }
                         }
@@ -499,10 +519,14 @@ private fun RecentShelf(
                     horizontalArrangement = Arrangement.spacedBy(if (desktop) DESKTOP_SHELF_SPACING else 14.dp),
                 ) {
                     items(shelf.items) { item ->
-                        if (item.isVideo) VideoShelfCard(item, onClick = { onItemClick(item) },
+                        if (item.isVideo) VideoShelfCard(
+                            item = item,
+                            onClick = { onItemClick(item) },
                             onLongPress = onItemLongPress?.let { { it(item) } },
+                            modifier = Modifier.width(cardWidth * VIDEO_ASPECT),
                             isCurrent = item.matchesCurrentlyPlaying(currentSong),
-                            isPlaying = item.matchesCurrentlyPlaying(currentSong) && isPlaying)
+                            isPlaying = item.matchesCurrentlyPlaying(currentSong) && isPlaying,
+                        )
                         else HeroCard(
                             item = item,
                             onClick = { onItemClick(item) },
@@ -587,6 +611,8 @@ private fun RecentTrackRow(
     isCurrent: Boolean,
     isPlaying: Boolean,
     showDivider: Boolean = false,
+    song: Song? = null,
+    selectionCandidates: List<Song> = emptyList(),
 ) {
     CompactTrackRow(
         title = item.title,
@@ -598,6 +624,8 @@ private fun RecentTrackRow(
         isPlaying = isPlaying,
         isVideo = item.isVideo,
         showDivider = showDivider,
+        song = song,
+        selectionCandidates = selectionCandidates,
     )
 }
 
@@ -618,18 +646,49 @@ fun CompactTrackRow(
     /** A music video: its thumbnail at 16:9 rather than squared off. */
     isVideo: Boolean = false,
     showDivider: Boolean = false,
+    /** A real Song enables desktop drag and multi-selection without changing shelf-only rows. */
+    song: Song? = null,
+    selectionCandidates: List<Song> = emptyList(),
 ) {
     val desktop = LocalDesktopCompactHeadings.current
     val artSize = if (desktop) 42.dp else 48.dp
     val artCorner = if (desktop) 6.dp else 7.dp
     val rowHoverInteraction = remember { MutableInteractionSource() }
     val rowHovered by rowHoverInteraction.collectIsHoveredAsState()
+    val selectionHooks = if (song == null) null else LocalDesktopSongSelectionHooks.current
+    val selected = song?.let { selectionHooks?.isSelected?.invoke(it) } == true
+    val modifiedClick = song?.let { track ->
+        selectionHooks?.let { hooks ->
+            { control: Boolean, shift: Boolean ->
+                hooks.onSelect(track, selectionCandidates.ifEmpty { listOf(track) }, control, shift)
+            }
+        }
+    }
+    val selectionToggle = song?.let { track ->
+        selectionHooks?.let { hooks ->
+            { hooks.onSelect(track, selectionCandidates.ifEmpty { listOf(track) }, true, false) }
+        }
+    }
+    val dragModifier = song?.let { LocalDesktopSongDragModifier.current(it) } ?: Modifier
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .hoverable(rowHoverInteraction)
-                .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
+                .background(
+                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                    else Color.Transparent,
+                    RoundedCornerShape(7.dp),
+                )
+                .then(
+                    if (selected) Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.48f), RoundedCornerShape(7.dp))
+                    else Modifier,
+                )
+                .longPressMenuClickable(
+                    onClick = onClick,
+                    onLongClick = onLongPress,
+                    onModifiedClick = modifiedClick,
+                )
                 .contextClick(onLongPress)
                 .padding(vertical = if (desktop) 3.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -665,10 +724,36 @@ fun CompactTrackRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (onLongPress != null) {
-                // Compact rows are packed into 12dp-spaced columns on Home (and into
-                // multi-column lists on New). The button's 36dp hit/hover area
-                // must stay inside its own column instead of hanging 14dp into the next one.
+            if (rowHovered && song != null) {
+                DesktopSongDragHandle(song)
+            }
+            if (selectionToggle != null && (rowHovered || selected)) {
+                Box(
+                    Modifier.size(23.dp).clip(CircleShape)
+                        .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                        .clickable(onClick = selectionToggle),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (selected) {
+                        Icon(
+                            SfStyleIcons.CheckCircle,
+                            "Selected",
+                            tint = Color.White,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    } else {
+                        Box(
+                            Modifier.size(11.dp).border(
+                                width = 1.4.dp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                shape = CircleShape,
+                            ),
+                        )
+                    }
+                }
+            }
+            if (onLongPress != null && (rowHovered || selected)) {
+                // Keep the context menu visible even while the selection affordance is shown.
                 RowMoreButton(
                     onClick = onLongPress,
                     outset = 0.dp,
@@ -974,7 +1059,7 @@ private fun HeroShelf(
     isPlaying: Boolean = false,
     onShelfOpen: ((HomeShelf) -> Unit)? = null,
 ) {
-    val openShelf = onShelfOpen?.takeIf { shelf.moreBrowseId != null }?.let { callback -> { callback(shelf) } }
+    val openShelf = onShelfOpen?.takeIf { shelf.moreBrowseId != null || shelf.items.isNotEmpty() }?.let { callback -> { callback(shelf) } }
     val desktop = LocalDesktopCompactHeadings.current
     val gutter = if (desktop) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
     val spacing = if (desktop) DESKTOP_SHELF_SPACING else 14.dp
@@ -1094,7 +1179,7 @@ internal fun Shelf(
     isPlaying: Boolean = false,
     onShelfOpen: ((HomeShelf) -> Unit)? = null,
 ) {
-    val openShelf = onShelfOpen?.takeIf { shelf.moreBrowseId != null }?.let { callback -> { callback(shelf) } }
+    val openShelf = onShelfOpen?.takeIf { shelf.moreBrowseId != null || shelf.items.isNotEmpty() }?.let { callback -> { callback(shelf) } }
     val desktop = LocalDesktopCompactHeadings.current
     val gutter = if (desktop) DESKTOP_PAGE_GUTTER else PAGE_GUTTER
     val spacing = if (desktop) DESKTOP_SHELF_SPACING else 14.dp
@@ -1115,6 +1200,7 @@ internal fun Shelf(
                             item = item,
                             onClick = { onItemClick(item) },
                             onLongPress = onItemLongPress?.let { { it(item) } },
+                            modifier = Modifier.width(cardWidth * VIDEO_ASPECT),
                             isCurrent = item.matchesCurrentlyPlaying(currentSong),
                             isPlaying = item.matchesCurrentlyPlaying(currentSong) && isPlaying,
                         )
@@ -1170,7 +1256,7 @@ fun VideoShelfCard(
                 // Video stills are not resizable googleusercontent art; the
                 // largest the row listed is already about card size.
                 url = item.thumbnailUrl,
-                contentScale = ContentScale.Crop,
+                contentScale = if (VideoThumbnails.square) ContentScale.Crop else ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
             )
             if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
@@ -1330,6 +1416,7 @@ internal fun ShelfCard(
     val cardHovered by cardHoverInteraction.collectIsHoveredAsState()
     Column(
         modifier = modifier
+            .then(LocalDesktopPlaylistDropModifier.current(item))
             .hoverable(cardHoverInteraction)
             .longPressMenuClickable(
                 onClick = onClick,

@@ -221,12 +221,12 @@ private const val REVERT_CUE_MS = 2_600L
 internal const val SEEK_SETTLE_TOLERANCE_MS = 1_500L
 
 /**
- * How long that handle is held at the drop point regardless. A backstop, not a
- * schedule: a seek normally settles in a tick or two, and this only decides how
- * long a seek that never settles can freeze the bar for. Generous enough that a
- * slow buffer still hands over smoothly rather than snapping back.
+ * How long the separate destination marker remains for a seek that never settles.
+ * The actual progress fill always follows the audible playhead, so this backstop
+ * cannot make the bar claim that the new position is already playing.
  */
-internal const val SEEK_SETTLE_TIMEOUT_MS = 4_000L
+
+internal const val SEEK_TARGET_MARKER_TIMEOUT_MS = 30_000L
 
 private val THUMB_SIZE = 54.dp
 private val HEADER_HEIGHT = 60.dp
@@ -526,6 +526,12 @@ private const val SPOTIFY_CANVAS_CONTROLS_IDLE_MS = 5_000L
 /** One shared travel time keeps the deck, credits and stats moving as a unit. */
 private const val SPOTIFY_CANVAS_CONTROLS_ANIMATION_MS = 420
 /** The deck's fade back in on returning from lyrics or the queue. */
+private const val CONTINUOUS_LEGACY_MESH_DRIFT_MILLIS = 30_000
+private const val CONTINUOUS_LEGACY_MESH_DRIFT_AMPLITUDE = 0.045f
+
+internal fun shouldPauseLegacyBackdropMotion(playerVisible: Boolean, transitionActive: Boolean): Boolean =
+    !playerVisible || transitionActive
+
 private const val PLAYER_DECK_FADE_IN_MS = 700
 /** Shared top-only scrim transition for the Canvas lower deck. */
 private const val SPOTIFY_DECK_TOP_FADE_FRACTION = 0.28f
@@ -750,6 +756,14 @@ fun NowPlayingScreen(
     modifier: Modifier = Modifier,
     bestPartStartMs: Long? = null,
     onBestPartSeek: (Long) -> Unit = onSeek,
+    /** Desktop-only opt-in; existing callers retain the settled mesh by default. */
+    continuousLegacyBackdropMotionEnabled: Boolean = false,
+    /** False while the expanded player is hidden, the window is unfocused, or a modal covers it. */
+    legacyBackdropMotionVisible: Boolean = true,
+    /** Desktop opts out of the AutoPlay queue label without changing queue behavior. */
+    showAutoplayHeading: Boolean = true,
+    /** Keep a playlist's source caption visible even when generic song status is hidden. */
+    showPlaylistOrigin: Boolean = false,
 ) {
     val density = LocalDensity.current
     val haptics = rememberHaptics()
@@ -1837,7 +1851,9 @@ fun NowPlayingScreen(
             LandscapeTrackHeader(
                 compact = compact,
                 song = song,
-                caption = if (hideSongStatus) null else playbackOriginText(song, playedBy),
+                caption = if (hideSongStatus && !showPlaylistOrigin) null else playbackOriginText(
+                    song, playedBy, playlistTitleOnly = showPlaylistOrigin,
+                ),
                 onOpenCaption = openPlaybackOrigin,
                 onOpenAlbum = onOpenAlbum,
                 onOpenArtist = onOpenArtist,
@@ -1927,7 +1943,9 @@ fun NowPlayingScreen(
                 fullArtworkBlurContent(Modifier.fillMaxSize())
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .55f)))
                 DesktopMusicVideoLayout(
-                    caption = if (hideSongStatus) "" else playbackOriginText(song, playedBy),
+                    caption = if (hideSongStatus && !showPlaylistOrigin) "" else playbackOriginText(
+                        song, playedBy, playlistTitleOnly = showPlaylistOrigin,
+                    ),
                     onOpenCaption = openPlaybackOrigin,
                     video = {
                         if (!videoRendered) VideoLoadingBackdrop(Modifier.fillMaxSize())
@@ -1943,6 +1961,7 @@ fun NowPlayingScreen(
                     trackActions = { LandscapeTrackActions(song, signedIn, likeStatus, showRevertCue, onToggleLike, onOpenMenu) },
                     scrubber = {
                         PlayerScrubber(shown = shown, durationMs = durationMs,
+                            pendingSeekTarget = scrub.pendingSeek,
                             loading = audioVersionSwitching, mixing = mixing && !scrub.scrubbing,
                             transitionWindow = null, onScrub = onScrub, onScrubFinished = onScrubFinished) {}
                     },
@@ -1960,7 +1979,8 @@ fun NowPlayingScreen(
                         DesktopVideoQueue(queue, queueIndex, autoplayEnabled, controlsLocked,
                             onJumpTo, onRemoveFromQueue, onMoveInQueue, onClearQueue,
                             onDragActiveChange = onQueueDragActiveChange,
-                            modifier = Modifier.fillMaxSize())
+                            modifier = Modifier.fillMaxSize(),
+                            showAutoplayHeading = showAutoplayHeading)
                     },
                     panelActions = playerActions,
                 )
@@ -1986,6 +2006,7 @@ fun NowPlayingScreen(
                         PlayerScrubber(
                             shown = shown,
                             durationMs = durationMs,
+                            pendingSeekTarget = scrub.pendingSeek,
                             loading = versionAligning || audioVersionSwitching,
                             mixing = mixing && !scrub.scrubbing,
                             transitionWindow = transitionWindow
@@ -2101,6 +2122,14 @@ fun NowPlayingScreen(
                             PlayerTheme.LEGACY -> MeshGradientBackground(
                                 palette = rememberArtworkColors(remoteArt, canvasFrame),
                                 trackKey = song.videoId,
+                                driftMillis = if (continuousLegacyBackdropMotionEnabled) CONTINUOUS_LEGACY_MESH_DRIFT_MILLIS else 8_000,
+                                driftAmplitude = if (continuousLegacyBackdropMotionEnabled) CONTINUOUS_LEGACY_MESH_DRIFT_AMPLITUDE else 0.16f,
+                                continuous = continuousLegacyBackdropMotionEnabled,
+                                continuousFrameIntervalMillis = if (continuousLegacyBackdropMotionEnabled) 40L else 0L,
+                                paused = continuousLegacyBackdropMotionEnabled && shouldPauseLegacyBackdropMotion(
+                                    playerVisible = legacyBackdropMotionVisible,
+                                    transitionActive = dockMoving || lyricsOpen || queueOpen || queueDragging || collapsePastSettling,
+                                ),
                                 modifier = Modifier.matchParentSize(),
                             )
                             PlayerTheme.SIMPLE -> fullArtworkBlurContent(Modifier.matchParentSize())
@@ -2202,6 +2231,7 @@ fun NowPlayingScreen(
                     PlayerScrubber(
                         shown = shown,
                         durationMs = durationMs,
+                            pendingSeekTarget = scrub.pendingSeek,
                         loading = versionAligning || audioVersionSwitching,
                         mixing = mixing && !scrub.scrubbing,
                         transitionWindow = transitionWindow
@@ -2263,6 +2293,7 @@ fun NowPlayingScreen(
                         onClear = onClearQueue,
                         onDragActiveChange = onQueueDragActiveChange,
                         modifier = Modifier.fillMaxSize(),
+                        showAutoplayHeading = showAutoplayHeading,
                     )
                 }
 
@@ -2398,6 +2429,14 @@ fun NowPlayingScreen(
                     MeshGradientBackground(
                         palette = rememberArtworkColors(remoteArt, canvasFrame),
                         trackKey = song.videoId,
+                        driftMillis = if (continuousLegacyBackdropMotionEnabled) CONTINUOUS_LEGACY_MESH_DRIFT_MILLIS else 8_000,
+                        driftAmplitude = if (continuousLegacyBackdropMotionEnabled) CONTINUOUS_LEGACY_MESH_DRIFT_AMPLITUDE else 0.16f,
+                        continuous = continuousLegacyBackdropMotionEnabled,
+                        continuousFrameIntervalMillis = if (continuousLegacyBackdropMotionEnabled) 40L else 0L,
+                        paused = continuousLegacyBackdropMotionEnabled && shouldPauseLegacyBackdropMotion(
+                            playerVisible = legacyBackdropMotionVisible,
+                            transitionActive = dockMoving || lyricsOpen || queueOpen || queueDragging || collapsePastSettling,
+                        ),
                         modifier = Modifier.graphicsLayer { alpha = 1f - fullArtworkBackdropAlpha },
                     )
                 } else if (playerBackdropTheme == PlayerTheme.DEFAULT &&
@@ -2743,10 +2782,10 @@ fun NowPlayingScreen(
                         // composition until its final frame gives the caption a real
                         // fade on both entry and exit, but removes its click target
                         // entirely once lyrics or the queue owns the player.
-                        if (!hideSongStatus) {
+                        if (!hideSongStatus || showPlaylistOrigin) {
                             WhileShown({ !collapseAlmostDone }) {
                                 PlaybackOriginCaption(
-                                    text = playbackOriginText(song, playedBy),
+                                    text = playbackOriginText(song, playedBy, playlistTitleOnly = showPlaylistOrigin),
                                     onClick = openPlaybackOrigin,
                                     textAlign = TextAlign.Center,
                                     contentPadding = PaddingValues(start = PLAYER_GUTTER, end = PLAYER_GUTTER, bottom = 1.dp),
@@ -3098,7 +3137,7 @@ fun NowPlayingScreen(
                             // on the square's slot — the frame the sleeve flies
                             // to and from the mini player, and morphs from into
                             // the square header thumbnail as the player collapses.
-                            val height = boxWidthPx / videoAspectState.value.coerceIn(1f, 2.4f)
+                            val height = boxWidthPx / videoAspectState.value.coerceIn(16f / 9f, 2.4f)
                             val video = Rect(
                                 offset = Offset(0f, square.center.y - height / 2f),
                                 size = Size(boxWidthPx.toFloat(), height),
@@ -3394,9 +3433,9 @@ fun NowPlayingScreen(
                                 // with nothing to upscale between them.
                                 model = art.request,
                                 contentDescription = null,
-                                // Video thumbnails are 16:9; letterboxing them inside
-                                // the square sleeve looks like a broken frame.
-                                contentScale = ContentScale.Crop,
+                                // Keep the full 16:9 frame visible for music videos in
+                                // the existing square sleeve; ordinary album artwork still fills it.
+                                contentScale = if (song.isVideo) ContentScale.Fit else ContentScale.Crop,
                                 onState = art::onState,
                                 // TextureView-backed canvas frames can arrive
                                 // before Coil has decoded the sleeve. Alpha alone
@@ -3535,7 +3574,9 @@ fun NowPlayingScreen(
                             WhileShown({ !collapsePastHalf && !docking() }) {
                                 val videoAspect by PlayerPlatform.host.musicVideoAspect
                                     .collectAsStateWithLifecycle()
-                                val aspect = if (com.music.bitchord.ui.components.VideoThumbnails.square) 1f else videoAspect.coerceIn(1f, 2.4f)
+                                // The square-thumbnail preference is for browse cards, not the
+                                // expanded player: a music video keeps its horizontal 16:9 stage.
+                                val aspect = videoAspect.coerceIn(16f / 9f, 2.4f)
                                 Box(
                                     modifier = Modifier
                                         .offset {
@@ -3965,6 +4006,7 @@ fun NowPlayingScreen(
                                     onRevealPlayer = { queueControlsOpen = true },
                                     onHidePlayer = { queueControlsOpen = false },
                                     modifier = Modifier.weight(1f),
+                                    showAutoplayHeading = showAutoplayHeading,
                                 )
                             }
                         }
@@ -4067,6 +4109,7 @@ fun NowPlayingScreen(
                     PlayerScrubber(
                         shown = shown,
                         durationMs = durationMs,
+                            pendingSeekTarget = scrub.pendingSeek,
                         loading = versionSwitching,
                         mixing = mixing && !scrub.scrubbing,
                         // Hidden while scrubbing: the planner is still describing

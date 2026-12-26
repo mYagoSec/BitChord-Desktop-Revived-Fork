@@ -96,4 +96,8 @@
     <string name="d_off">बंद</string>
     <string name="d_ui_scale">इंटरफ़ेस का आकार</string>
     <string name="d_ui_scale_subtitle">BitChord में टेक्स्ट, कंट्रोल और पैनल का आकार बढ़ाएँ या घटाएँ।</string>
+    <string name="d_accent_style">हाइलाइट शैली</string>
+    <string name="d_accent_style_subtitle">वर्तमान शैली या Apple Music Red चुनें। लाल रंग प्लेलिस्ट में अभी चल रहे ट्रैक को भी हाइलाइट करता है।</string>
+    <string name="d_accent_style_control_subtitle">Apple Music Red मुख्य प्ले बटन को रंगता है और प्लेलिस्ट में सक्रिय ट्रैक को चिह्नित करता है।</string>
+    <string name="d_now_playing_track">अभी चल रहा है, ट्रैक %1$d</string>
 </resources>

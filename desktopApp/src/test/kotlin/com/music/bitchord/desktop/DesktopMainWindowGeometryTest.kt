@@ -48,7 +48,7 @@ class DesktopMainWindowGeometryTest {
         try {
             DesktopMainWindowSettings.update(DesktopMainWindowBounds(-500, 20, 1440, 900))
             DesktopMainWindowSettings.flush()
-            val prefs = java.util.prefs.Preferences.userRoot().node("com.music.bitchord.desktop/window")
+            val prefs = java.util.prefs.Preferences.userRoot().node(DesktopAppIdentity.WINDOW_PREFERENCES_NODE)
             assertEquals(
                 DesktopMainWindowBounds(-500, 20, 1440, 900),
                 DesktopMainWindowSettings.decodeBounds(prefs.get("bounds", "")),

@@ -35,7 +35,7 @@ internal data class DesktopQueue(
             playbackSource = expected.playbackSource,
             playbackSourceType = expected.playbackSourceType,
             playbackSourceId = expected.playbackSourceId,
-        )
+        ).withPlaylistEntryIdentityFrom(expected)
         return copy(songs = songs.toMutableList().apply { set(index, item) })
     }
 
@@ -65,7 +65,7 @@ internal data class DesktopQueue(
             rows[index] = replacement.copy(
                 queueEntryId = active.queueEntryId,
                 queueTier = active.queueTier,
-            )
+            ).withPlaylistEntryIdentityFrom(active)
         })
     }
 

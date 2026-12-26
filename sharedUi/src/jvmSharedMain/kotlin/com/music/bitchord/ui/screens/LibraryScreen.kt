@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -31,8 +32,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
 import com.music.bitchord.ui.components.ShelfRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -41,14 +44,20 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,6 +76,8 @@ import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.LibraryPage
 import com.music.bitchord.data.model.ShelfItem
+import com.music.bitchord.data.model.Song
+
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.settings.LibrarySort
 import com.music.bitchord.ui.AppUi
@@ -83,6 +94,10 @@ import com.music.bitchord.ui.components.SHELF_CARD_WIDTH
 import com.music.bitchord.ui.components.desktopShelfCardCount
 import com.music.bitchord.ui.components.libraryGrid
 import com.music.bitchord.ui.components.librarySkeleton
+
+
+/** Optional desktop-only target styling for playlist cards in Library. */
+val LocalDesktopPlaylistDropModifier = compositionLocalOf<@Composable (ShelfItem) -> Modifier> { { Modifier } }
 
 /**
  * The signed-in library: the saved collections, as shelves of cards.
@@ -109,6 +124,7 @@ fun LibraryScreen(
     onShelfItemLongPress: (ShelfItem) -> Unit,
     onNewPlaylist: () -> Unit,
     onImportSpotifyPlaylist: (() -> Unit)? = null,
+    onImportPlaylistJson: (() -> Unit)? = null,
     /**
      * A shelf's "Show all" opens the full grid. Playlists also scroll horizontally
      * after the initial four-card viewport, like shelves on Home.
@@ -140,6 +156,11 @@ fun LibraryScreen(
     /** The big "Library" heading; the desktop's pages carry none. */
     showTitle: Boolean = true,
     animateHover: Boolean = true,
+    /** Desktop song rows reuse the app's existing selection, menu and artwork behavior. */
+    librarySongRow: (@Composable (Song, List<Song>, (Song) -> Unit) -> Unit)? = null,
+    onPlayLibrarySongs: (List<Song>, Int) -> Unit = { _, _ -> },
+    onShuffleLibrarySongs: (List<Song>) -> Unit = {},
+    onRetryLibrarySongs: () -> Unit = onRetry,
 ) {
     val pinnedPlaylists by AppUi.host.pinnedPlaylists.collectAsStateWithLifecycle()
     val compactHeadings = LocalDesktopCompactHeadings.current
@@ -152,12 +173,18 @@ fun LibraryScreen(
             onShelfItemLongPress = onShelfItemLongPress,
             onNewPlaylist = onNewPlaylist,
             onImportSpotifyPlaylist = onImportSpotifyPlaylist,
+            onImportPlaylistJson = onImportPlaylistJson,
             replay = replay,
             onSignIn = onSignIn,
             onRetry = onRetry,
             contentPadding = contentPadding,
             pinnedPlaylists = pinnedPlaylists,
+            deviceItems = deviceItems,
             showTitle = showTitle,
+            librarySongRow = librarySongRow,
+            onPlayLibrarySongs = onPlayLibrarySongs,
+            onShuffleLibrarySongs = onShuffleLibrarySongs,
+            onRetryLibrarySongs = onRetryLibrarySongs,
             modifier = modifier,
         )
         return
@@ -214,6 +241,7 @@ fun LibraryScreen(
                         onItemLongPress = onShelfItemLongPress,
                         onNewPlaylist = onNewPlaylist,
                         onImportSpotifyPlaylist = onImportSpotifyPlaylist,
+                        onImportPlaylistJson = onImportPlaylistJson,
                         onShowAll = { onShowAll(emptyPlaylists) },
                     )
                 }
@@ -246,6 +274,7 @@ fun LibraryScreen(
                                 onItemLongPress = onShelfItemLongPress,
                                 onNewPlaylist = onNewPlaylist,
                                 onImportSpotifyPlaylist = onImportSpotifyPlaylist,
+                                onImportPlaylistJson = onImportPlaylistJson,
                                 onShowAll = { onShowAll(emptyPlaylists) },
                             )
                         }
@@ -260,6 +289,7 @@ fun LibraryScreen(
                                     onItemLongPress = onShelfItemLongPress,
                                     onNewPlaylist = onNewPlaylist,
                                     onImportSpotifyPlaylist = onImportSpotifyPlaylist,
+                                    onImportPlaylistJson = onImportPlaylistJson,
                                     onShowAll = { onShowAll(pinnedFirst) },
                                     pinnedPlaylists = pinnedPlaylists,
                                 )
@@ -368,6 +398,7 @@ private fun PlaylistShelf(
     onItemLongPress: (ShelfItem) -> Unit,
     onNewPlaylist: () -> Unit,
     onImportSpotifyPlaylist: (() -> Unit)? = null,
+    onImportPlaylistJson: (() -> Unit)? = null,
     onShowAll: () -> Unit,
     pinnedPlaylists: List<String> = emptyList(),
 ) {
@@ -393,6 +424,15 @@ private fun PlaylistShelf(
                         subtitle = stringResource(Res.string.import_spotify_subtitle),
                         onClick = onImportSpotifyPlaylist,
                         logo = Res.drawable.spotify_logo,
+                        modifier = Modifier.width(cardWidth),
+                    )
+                }
+                if (onImportPlaylistJson != null) {
+                    NewShelfCard(
+                        icon = BitChordIcons.Download,
+                        label = "Import JSON",
+                        subtitle = "Restore a BitChord playlist backup",
+                        onClick = onImportPlaylistJson,
                         modifier = Modifier.width(cardWidth),
                     )
                 }
@@ -575,10 +615,143 @@ private fun HomeShelf.sortedForLibrary(sort: LibrarySort): HomeShelf = when (sor
 private const val PLAYLISTS = YtMusicRepository.PLAYLISTS_SHELF
 
 private enum class DesktopLibraryTab(val label: String, val shelfTitle: String) {
+    SONGS("Songs", "Songs"),
     PLAYLISTS("Playlists", YtMusicRepository.PLAYLISTS_SHELF),
     ALBUMS("Albums", "Albums"),
     ARTISTS("Artists", "Artists"),
+    MUSIC_VIDEOS("Music Videos", "Music Videos"),
     SUBSCRIPTIONS("Subscriptions", "Subscriptions"),
+}
+
+/** The account library's explicitly added tracks, separated by the provider's track type. */
+internal data class DesktopLibraryTrackShelves(
+    val songs: List<ShelfItem>,
+    val musicVideos: List<ShelfItem>,
+)
+
+internal fun desktopLibraryTrackShelves(songs: List<Song>): DesktopLibraryTrackShelves {
+    val tracks = ArrayList<ShelfItem>(songs.size)
+    val videos = ArrayList<ShelfItem>()
+    for (song in songs) {
+        val item = ShelfItem(
+            title = song.title,
+            subtitle = song.artist,
+            thumbnailUrl = song.thumbnailUrl,
+            videoId = song.videoId,
+            browseId = null,
+            isVideo = song.isVideo,
+        )
+        if (song.isVideo) videos += item else tracks += item
+    }
+    return DesktopLibraryTrackShelves(songs = tracks, musicVideos = videos)
+}
+
+/** Filters/sorts the visible Songs tab without mutating the complete source collection. */
+internal fun desktopLibrarySongsForTab(
+    songs: List<Song>,
+    query: String,
+    sort: LibrarySort,
+): List<Song> {
+    val term = query.trim()
+    val matching = if (term.isEmpty()) songs else songs.filter {
+        it.title.contains(term, ignoreCase = true) || it.artist.contains(term, ignoreCase = true)
+    }
+    return when (sort) {
+        LibrarySort.DEFAULT -> matching
+        LibrarySort.TITLE_ASC -> matching.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+        LibrarySort.TITLE_DESC -> matching.sortedWith(compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.title })
+    }
+}
+
+@Composable
+private fun DesktopLibraryTabHeader(
+    showTitle: Boolean,
+    selectedTab: DesktopLibraryTab,
+    onTabSelected: (DesktopLibraryTab) -> Unit,
+    filterQuery: String,
+    onFilterQueryChange: (String) -> Unit,
+    activeSort: LibrarySort,
+    sortMenuOpen: Boolean,
+    onSortMenuOpenChange: (Boolean) -> Unit,
+    onSortSelected: (LibrarySort) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        if (showTitle) {
+            Text(text = stringResource(Res.string.library), style = MaterialTheme.typography.headlineLarge,
+                color = MaterialTheme.colorScheme.onBackground)
+        }
+        Row(
+            modifier = Modifier.widthIn(max = 560.dp).horizontalScroll(rememberScrollState()).clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
+                .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), CircleShape).padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            DesktopLibraryTab.entries.forEach { tab ->
+                val selected = tab == selectedTab
+                Box(
+                    modifier = Modifier.clip(CircleShape)
+                        .background(if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent)
+                        .clickable { onTabSelected(tab) }.padding(horizontal = 14.dp, vertical = 6.dp),
+                ) {
+                    Text(text = tab.label, style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1)
+                }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Row(
+            modifier = Modifier.width(180.dp).clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f))
+                .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Icon(BitChordIcons.Search, contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), modifier = Modifier.size(14.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (filterQuery.isEmpty()) Text("Search...", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f))
+                BasicTextField(value = filterQuery, onValueChange = onFilterQueryChange, singleLine = true,
+                    textStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onBackground),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), modifier = Modifier.fillMaxWidth())
+            }
+        }
+        Box {
+            Box(
+                modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f))
+                    .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
+                    .clickable { onSortMenuOpenChange(true) }.padding(horizontal = 12.dp, vertical = 7.dp),
+            ) {
+                val label = when (activeSort) {
+                    LibrarySort.DEFAULT -> "Sort: Default"
+                    LibrarySort.TITLE_ASC -> "Sort: A–Z"
+                    LibrarySort.TITLE_DESC -> "Sort: Z–A"
+                }
+                Text("$label  ▾", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
+            }
+            DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { onSortMenuOpenChange(false) }) {
+                LibrarySort.entries.forEach { option ->
+                    val label = when (option) {
+                        LibrarySort.DEFAULT -> "Default"
+                        LibrarySort.TITLE_ASC -> "A–Z"
+                        LibrarySort.TITLE_DESC -> "Z–A"
+                    }
+                    DropdownMenuItem(
+                        text = { Text(if (activeSort == option) "✓  $label" else label, color = MaterialTheme.colorScheme.onSurface) },
+                        onClick = { onSortSelected(option); onSortMenuOpenChange(false) },
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -589,24 +762,46 @@ private fun DesktopTabbedLibrary(
     onShelfItemLongPress: (ShelfItem) -> Unit,
     onNewPlaylist: () -> Unit,
     onImportSpotifyPlaylist: (() -> Unit)?,
+    onImportPlaylistJson: (() -> Unit)?,
     replay: @Composable () -> Unit,
     onSignIn: () -> Unit,
     onRetry: () -> Unit,
     contentPadding: PaddingValues,
     pinnedPlaylists: List<String>,
+    deviceItems: List<ShelfItem>,
     showTitle: Boolean,
+    librarySongRow: (@Composable (Song, List<Song>, (Song) -> Unit) -> Unit)?,
+    onPlayLibrarySongs: (List<Song>, Int) -> Unit,
+    onShuffleLibrarySongs: (List<Song>) -> Unit,
+    onRetryLibrarySongs: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(DesktopLibraryTab.PLAYLISTS) }
     var filterQuery by rememberSaveable { mutableStateOf("") }
     val globalSort by AppUi.host.librarySort.collectAsStateWithLifecycle()
     var localSort by rememberSaveable { mutableStateOf<LibrarySort?>(null) }
+    var sortMenuOpen by rememberSaveable { mutableStateOf(false) }
     val activeSort = localSort ?: globalSort
     val gridState = rememberLazyGridState()
 
+    val librarySongs = (state as? UiState.Success)?.data?.librarySongs.orEmpty()
+    val trackShelves = remember(librarySongs) { desktopLibraryTrackShelves(librarySongs) }
+    val visibleSongs = remember(librarySongs, filterQuery, activeSort) {
+        desktopLibrarySongsForTab(librarySongs, filterQuery, activeSort)
+    }
+    val filteredDeviceItems = remember(deviceItems, filterQuery) {
+        val query = filterQuery.trim()
+        if (query.isEmpty()) deviceItems else deviceItems.filter {
+            it.title.contains(query, ignoreCase = true) || it.subtitle.contains(query, ignoreCase = true)
+        }
+    }
     val shelves = (state as? UiState.Success)?.data?.shelves.orEmpty()
-    val rawShelf = shelves.firstOrNull { it.title.equals(selectedTab.shelfTitle, ignoreCase = true) }
-        ?: HomeShelf(selectedTab.shelfTitle, emptyList())
+    val rawShelf = when (selectedTab) {
+        DesktopLibraryTab.SONGS -> HomeShelf(selectedTab.shelfTitle, trackShelves.songs)
+        DesktopLibraryTab.MUSIC_VIDEOS -> HomeShelf(selectedTab.shelfTitle, trackShelves.musicVideos)
+        else -> shelves.firstOrNull { it.title.equals(selectedTab.shelfTitle, ignoreCase = true) }
+            ?: HomeShelf(selectedTab.shelfTitle, emptyList())
+    }
     val preparedShelf = rawShelf
         .let { if (selectedTab == DesktopLibraryTab.PLAYLISTS) it.pinnedFirst(pinnedPlaylists) else it }
         .sortedForLibrary(activeSort)
@@ -618,9 +813,141 @@ private fun DesktopTabbedLibrary(
         }
     }
 
+    val songsListState = rememberLazyListState()
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val columns = desktopShelfCardCount(maxWidth)
-        LazyVerticalGrid(
+        if (selectedTab == DesktopLibraryTab.SONGS) {
+            LazyColumn(
+                state = songsListState,
+                modifier = Modifier.fillMaxSize().padding(horizontal = DESKTOP_PAGE_GUTTER)
+                    .desktopTopScrollFade(songsListState),
+                contentPadding = PaddingValues(
+                    top = if (LocalDesktopIntegratedTitleBar.current) 0.dp else 8.dp,
+                    bottom = contentPadding.calculateBottomPadding() + 24.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item(key = "desktop-lib-header") {
+                    DesktopLibraryTabHeader(
+                        showTitle = showTitle,
+                        selectedTab = selectedTab,
+                        onTabSelected = { selectedTab = it },
+                        filterQuery = filterQuery,
+                        onFilterQueryChange = { filterQuery = it },
+                        activeSort = activeSort,
+                        sortMenuOpen = sortMenuOpen,
+                        onSortMenuOpenChange = { sortMenuOpen = it },
+                        onSortSelected = { localSort = it },
+                    )
+                }
+                item(key = "desktop-lib-replay") { Box(Modifier.padding(bottom = 2.dp)) { replay() } }
+                if (!signedIn) {
+                    item(key = "desktop-lib-signin") {
+                        MessageState(
+                            message = stringResource(Res.string.library_sign_in_description),
+                            actionLabel = stringResource(Res.string.sign_in),
+                            onAction = onSignIn,
+                        )
+                    }
+                } else {
+                    when (state) {
+                        is UiState.Loading -> item(key = "desktop-lib-loading") { MessageState("Loading songs...") }
+                        is UiState.Error -> item(key = "desktop-lib-error") {
+                            MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
+                        }
+                        is UiState.Success -> {
+                            if (visibleSongs.isNotEmpty()) {
+                                item(key = "desktop-lib-song-actions") {
+                                    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Button(onClick = { onPlayLibrarySongs(visibleSongs, 0) }) { Text("Play") }
+                                        TextButton(onClick = { onShuffleLibrarySongs(visibleSongs) }) { Text("Shuffle") }
+                                        Spacer(Modifier.weight(1f))
+                                        Text("${visibleSongs.size} songs", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                                items(visibleSongs, key = Song::videoId) { song ->
+                                    val playThis: (Song) -> Unit = { selectedSong ->
+                                        val index = visibleSongs.indexOfFirst { it.videoId == selectedSong.videoId }
+                                        onPlayLibrarySongs(visibleSongs, index.coerceAtLeast(0))
+                                    }
+                                    if (librarySongRow != null) {
+                                        librarySongRow(song, visibleSongs, playThis)
+                                    } else {
+                                        Row(
+                                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f))
+                                                .clickable { playThis(song) }.padding(horizontal = 14.dp, vertical = 12.dp),
+                                        ) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(song.artist, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    style = MaterialTheme.typography.bodySmall)
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                when {
+                                    state.data.librarySongsLoading -> item(key = "desktop-lib-songs-loading") {
+                                        Text(
+                                            "Loading songs…",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                    state.data.librarySongsError != null -> item(key = "desktop-lib-songs-error") {
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Text(
+                                                state.data.librarySongsError.orEmpty(),
+                                                color = MaterialTheme.colorScheme.error,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            TextButton(onClick = onRetryLibrarySongs) { Text("Retry") }
+                                        }
+                                    }
+                                    else -> item(key = "desktop-lib-empty") { MessageState("No songs found.") }
+                                }
+                            }
+                            if (visibleSongs.isNotEmpty()) {
+                                if (state.data.librarySongsLoading) {
+                                    item(key = "desktop-lib-songs-loading") {
+                                        Text(
+                                            "Loading more songs…",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                } else if (state.data.librarySongsError != null) {
+                                    item(key = "desktop-lib-songs-error") {
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Text(
+                                                state.data.librarySongsError.orEmpty(),
+                                                color = MaterialTheme.colorScheme.error,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            TextButton(onClick = onRetryLibrarySongs) { Text("Retry") }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            val columns = desktopShelfCardCount(maxWidth)
+            LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             state = gridState,
             contentPadding = PaddingValues(
@@ -635,109 +962,17 @@ private fun DesktopTabbedLibrary(
                 .desktopTopScrollFade(gridState),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "desktop-lib-header") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    if (showTitle) {
-                        Text(
-                            text = stringResource(Res.string.library),
-                            style = MaterialTheme.typography.headlineLarge,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
-                            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), CircleShape)
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        DesktopLibraryTab.entries.forEach { tab ->
-                            val selected = tab == selectedTab
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent)
-                                    .clickable { selectedTab = tab }
-                                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                            ) {
-                                Text(
-                                    text = tab.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Row(
-                        modifier = Modifier
-                            .width(180.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f))
-                            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        Icon(
-                            imageVector = BitChordIcons.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                            if (filterQuery.isEmpty()) {
-                                Text(
-                                    text = "Search...",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                                )
-                            }
-                            BasicTextField(
-                                value = filterQuery,
-                                onValueChange = { filterQuery = it },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onBackground),
-                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f))
-                            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
-                            .clickable {
-                                localSort = when (activeSort) {
-                                    LibrarySort.DEFAULT -> LibrarySort.TITLE_ASC
-                                    LibrarySort.TITLE_ASC -> LibrarySort.TITLE_DESC
-                                    LibrarySort.TITLE_DESC -> LibrarySort.DEFAULT
-                                }
-                            }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                    ) {
-                        val sortLabel = when (activeSort) {
-                            LibrarySort.DEFAULT -> "Sort: Default"
-                            LibrarySort.TITLE_ASC -> "Sort: A–Z"
-                            LibrarySort.TITLE_DESC -> "Sort: Z–A"
-                        }
-                        Text(
-                            text = sortLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                        )
-                    }
-                }
+                DesktopLibraryTabHeader(
+                    showTitle = showTitle,
+                    selectedTab = selectedTab,
+                    onTabSelected = { selectedTab = it },
+                    filterQuery = filterQuery,
+                    onFilterQueryChange = { filterQuery = it },
+                    activeSort = activeSort,
+                    sortMenuOpen = sortMenuOpen,
+                    onSortMenuOpenChange = { sortMenuOpen = it },
+                    onSortSelected = { localSort = it },
+                )
             }
 
             item(span = { GridItemSpan(maxLineSpan) }, key = "desktop-lib-replay") {
@@ -746,30 +981,36 @@ private fun DesktopTabbedLibrary(
                 }
             }
 
-            if (!signedIn) {
-                if (selectedTab == DesktopLibraryTab.PLAYLISTS) {
-                    item(key = "desktop-leading-new") {
-                        NewShelfCard(
-                            icon = BitChordIcons.Plus,
-                            label = stringResource(Res.string.new_playlist),
-                            subtitle = stringResource(Res.string.saved_to_youtube_music),
-                            onClick = onNewPlaylist,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+            // Device playlists are available without a YouTube account or a completed remote fetch.
+            if (selectedTab == DesktopLibraryTab.PLAYLISTS) {
+                item(key = "desktop-leading-new") {
+                    NewShelfCard(icon = BitChordIcons.Plus, label = stringResource(Res.string.new_playlist),
+                        subtitle = stringResource(Res.string.saved_to_youtube_music), onClick = onNewPlaylist,
+                        modifier = Modifier.fillMaxWidth())
+                }
+                if (onImportSpotifyPlaylist != null) item(key = "desktop-leading-spotify") {
+                    NewShelfCard(icon = BitChordIcons.Download, label = stringResource(Res.string.import_spotify),
+                        subtitle = stringResource(Res.string.import_spotify_subtitle), onClick = onImportSpotifyPlaylist,
+                        logo = Res.drawable.spotify_logo, modifier = Modifier.fillMaxWidth())
+                }
+                if (onImportPlaylistJson != null) item(key = "desktop-leading-json") {
+                    NewShelfCard(icon = BitChordIcons.Download, label = "Import JSON",
+                        subtitle = "Restore a BitChord playlist backup", onClick = onImportPlaylistJson,
+                        modifier = Modifier.fillMaxWidth())
+                }
+                if (filteredDeviceItems.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "desktop-lib-device-heading") {
+                        Text("On this device", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
                     }
-                    if (onImportSpotifyPlaylist != null) {
-                        item(key = "desktop-leading-spotify") {
-                            NewShelfCard(
-                                icon = BitChordIcons.Download,
-                                label = stringResource(Res.string.import_spotify),
-                                subtitle = stringResource(Res.string.import_spotify_subtitle),
-                                onClick = onImportSpotifyPlaylist,
-                                logo = Res.drawable.spotify_logo,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
+                    items(filteredDeviceItems, key = { "device:${it.browseId ?: it.title}" }) { item ->
+                        ShelfCard(item = item, onClick = { onShelfItemClick(item) },
+                            onLongPress = { onShelfItemLongPress(item) }, modifier = Modifier.fillMaxWidth())
                     }
                 }
+            }
+
+            if (!signedIn) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "desktop-lib-signin") {
                     MessageState(
                         message = stringResource(Res.string.library_sign_in_description),
@@ -788,27 +1029,10 @@ private fun DesktopTabbedLibrary(
                     MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
                 }
                 is UiState.Success -> {
-                    if (selectedTab == DesktopLibraryTab.PLAYLISTS) {
-                        item(key = "desktop-leading-new") {
-                            NewShelfCard(
-                                icon = BitChordIcons.Plus,
-                                label = stringResource(Res.string.new_playlist),
-                                subtitle = stringResource(Res.string.saved_to_youtube_music),
-                                onClick = onNewPlaylist,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                        if (onImportSpotifyPlaylist != null) {
-                            item(key = "desktop-leading-spotify") {
-                                NewShelfCard(
-                                    icon = BitChordIcons.Download,
-                                    label = stringResource(Res.string.import_spotify),
-                                    subtitle = stringResource(Res.string.import_spotify_subtitle),
-                                    onClick = onImportSpotifyPlaylist,
-                                    logo = Res.drawable.spotify_logo,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
+                    if (selectedTab == DesktopLibraryTab.PLAYLISTS && filteredDeviceItems.isNotEmpty() && filteredItems.isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "desktop-lib-account-heading") {
+                            Text("YouTube Music", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
                         }
                     }
                     if (filteredItems.isEmpty() && selectedTab != DesktopLibraryTab.PLAYLISTS) {
@@ -828,6 +1052,7 @@ private fun DesktopTabbedLibrary(
                     }
                 }
             }
+        }
         }
     }
 }

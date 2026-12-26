@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - feature/mobile-spotify-stability
+      - test/integrated-windows-build
     paths:
       - "app/**"
       - "shared/**"

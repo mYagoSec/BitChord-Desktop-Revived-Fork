@@ -16,12 +16,12 @@ import okio.Path.Companion.toOkioPath
  * in-memory bitmap cache and disabling weak references (which prevent GC from
  * reclaiming Skia image buffers under native memory pressure).
  *
- * Evicted bitmaps fall back to a 100 MiB local disk cache on SSD, ensuring
- * that re-visiting screens does not require network re-fetches.
+ * Evicted bitmaps fall back to a bounded 192 MiB local disk cache, reducing
+ * repeated network fetches when moving between playlists, artists and albums.
  */
 internal object DesktopImageLoader {
-    const val MAX_MEMORY_CACHE_BYTES = 12L * 1024 * 1024 // 12 MiB
-    const val MAX_DISK_CACHE_BYTES = 64L * 1024 * 1024    // 64 MiB
+    const val MAX_MEMORY_CACHE_BYTES = 32L * 1024 * 1024 // 32 MiB
+    const val MAX_DISK_CACHE_BYTES = 192L * 1024 * 1024  // 192 MiB
 
     fun install() {
         SingletonImageLoader.setSafe { context ->
@@ -50,6 +50,10 @@ internal object DesktopImageLoader {
             }
             .build()
     }
+
+    fun memoryCacheUsedBytes(): Long? = runCatching {
+        SingletonImageLoader.get(PlatformContext.INSTANCE).memoryCache?.size
+    }.getOrNull()
 
     fun trimMemory() {
         runCatching {

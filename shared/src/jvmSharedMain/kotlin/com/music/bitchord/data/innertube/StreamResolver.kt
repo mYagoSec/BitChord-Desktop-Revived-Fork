@@ -9,14 +9,20 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.ConnectionPool
+import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.MediaFormat
@@ -40,6 +46,7 @@ import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamType
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.TimeUnit
 
 /**
@@ -263,23 +270,53 @@ object StreamResolver {
     suspend fun resolve(videoId: String, clientWalkTimeoutMs: Long? = null): String {
         init
 
-        recent[videoId]
-            ?.takeIf { MonotonicClock.nowMs() - it.at < URL_TTL_MS }
-            ?.let { return it.url }
-
         // A verdict, not a failure: asking again cannot change the answer, so
         // every caller after the first is told so without a request being sent.
         // See [rememberUnplayable] for why this is the fix for "stuck loading".
         unplayableReason(videoId)?.let { throw PermanentlyUnplayableException(it) }
 
-        val stream = coalescedResolve(videoId, clientWalkTimeoutMs)
+        // A CDN refusal advances this track's resolution epoch. A resolve that
+        // started before that refusal may still finish afterwards; never let its
+        // URL repopulate the cache or satisfy a caller that arrived after the
+        // refusal. Such callers join only a flight from the current epoch.
+        while (true) {
+            val epoch = resolutionEpochs.current(videoId)
+            val cached = recent[videoId]
+            if (cached != null && cached.epoch == epoch &&
+                MonotonicClock.nowMs() - cached.at < URL_TTL_MS
+            ) {
+                if (resolutionEpochs.isCurrent(videoId, epoch)) return cached.url
+                continue
+            }
 
-        // The container carries no bitrate field, so this is the only place the
-        // real figure is ever known.
-        NerdStats.onStreamPicked(videoId, stream.kbps)
-        stream.loudnessDb?.let { loudness[videoId] = it }
-        remember(videoId, stream.url)
-        return stream.url
+            val stream = try {
+                coalescedResolve(videoId, clientWalkTimeoutMs, epoch)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (!resolutionEpochs.isCurrent(videoId, epoch)) continue
+                throw failure
+            }
+
+            if (!resolutionEpochs.isCurrent(videoId, epoch)) {
+                TrackLog.d(TAG, "discarding a superseded stream resolution for $videoId")
+                continue
+            }
+
+            // Remember only within the epoch that requested this stream. Check once more after
+            // the cache write: a refusal can land between the first post-flight check and here.
+            remember(videoId, stream.url, epoch)
+            if (!resolutionEpochs.isCurrent(videoId, epoch)) {
+                TrackLog.d(TAG, "discarding a stream superseded during cache publication for $videoId")
+                continue
+            }
+
+            // The container carries no bitrate field, so this is the only place the
+            // real figure is ever known.
+            NerdStats.onStreamPicked(videoId, stream.kbps)
+            stream.loudnessDb?.let { loudness[videoId] = it }
+            return stream.url
+        }
     }
 
     /** Per-track loudness, read once and kept for as long as the process runs. */
@@ -360,6 +397,7 @@ object StreamResolver {
      * hearing now that there is a session to send.
      */
     fun onSessionChanged() {
+        refusedPlaybackWarmups.cancelAll()
         InnerTubeXResolver.onSessionChanged()
         unplayable.clear()
     }
@@ -370,39 +408,60 @@ object StreamResolver {
      * Playback and read-ahead share an active walk. Cancel it after the last
      * caller leaves so obsolete tracks stop queuing for NewPipe extraction.
      */
-    private suspend fun coalescedResolve(videoId: String, clientWalkTimeoutMs: Long?): Stream {
+    private suspend fun coalescedResolve(
+        videoId: String,
+        clientWalkTimeoutMs: Long?,
+        epoch: Long,
+    ): Stream {
         val flight = synchronized(inFlight) {
-            val current = inFlight.getOrPut(videoId) {
-                ResolveFlight(resolverScope.async(TrackLog.about(videoId), start = CoroutineStart.LAZY) {
+            val current = inFlight[videoId]?.takeIf { it.epoch == epoch }
+            (current ?: ResolveFlight(
+                epoch = epoch,
+                walk = resolverScope.async(TrackLog.about(videoId), start = CoroutineStart.LAZY) {
                     resolveUncached(videoId, clientWalkTimeoutMs)
-                })
-            }
-            current.waiters++
-            current
+                },
+            ).also { inFlight[videoId] = it }).also { it.waiters++ }
         }
         try {
             return flight.walk.await()
         } finally {
             synchronized(inFlight) {
                 if (--flight.waiters == 0) {
-                    inFlight.remove(videoId)
+                    // A newer refusal may already have installed a newer flight for
+                    // this video. An old waiter must never remove that replacement.
+                    if (inFlight[videoId] === flight) inFlight.remove(videoId)
                     flight.walk.cancel()
                 }
             }
         }
     }
 
-    private class ResolveFlight(val walk: Deferred<Stream>, var waiters: Int = 0)
+    private class ResolveFlight(
+        val epoch: Long,
+        val walk: Deferred<Stream>,
+        var waiters: Int = 0,
+    )
     private val inFlight = mutableMapOf<String, ResolveFlight>()
 
     private val resolverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val refusedPlaybackWarmups = PlaybackRefusalWarmup(
+        scope = resolverScope,
+        resolve = { videoId, timeoutMs -> resolve(videoId, clientWalkTimeoutMs = timeoutMs) },
+        onSuccess = { videoId -> TrackLog.d(TAG, "recovery stream prepared after CDN refusal for $videoId") },
+        onFailure = { videoId, error ->
+            TrackLog.w(TAG, "recovery stream preparation failed for $videoId: ${error.javaClass.simpleName}: ${error.message}")
+        },
+    )
 
     private suspend fun resolveUncached(videoId: String, clientWalkTimeoutMs: Long?): Stream {
         val resolveStart = MonotonicClock.nowMs()
         val stream = try {
+            val desktopPlayback = clientWalkTimeoutMs != null
             val primary = timed("$videoId InnerTubeX") {
                 if (clientWalkTimeoutMs == null) innerTubeXStream(videoId)
-                else withTimeoutOrNull(clientWalkTimeoutMs) { innerTubeXStream(videoId) }
+                else withTimeoutOrNull(clientWalkTimeoutMs) {
+                    innerTubeXStream(videoId, desktopPlayback = true)
+                }
             }
             primary?.let { found ->
                 // An adaptive broadcast URL covers one window; the HLS playlist keeps growing.
@@ -410,7 +469,44 @@ object StreamResolver {
                 else timed("$videoId live HLS") { liveHlsStream(videoId) } ?: found
             } ?: run {
                 TrackLog.w(TAG, "InnerTubeX found no usable stream for $videoId; falling back to extraction")
-                timed("$videoId newPipeStream") { newPipeStream(videoId, ::pickForQuality) }
+                val retryPolicy = extractionRetryPolicy(desktopPlayback)
+                val extracted = timed("$videoId newPipeStream attempts=${retryPolicy.maxAttempts}") {
+                    newPipeStream(videoId, retryPolicy = retryPolicy, select = ::pickForQuality)
+                }
+                if (!desktopPlayback) {
+                    extracted
+                } else {
+                    val verdict = timed("$videoId desktop NewPipe range probe") {
+                        probeDesktop(extracted.url)
+                    }
+                    if (verdict == Probe.OK) {
+                        extracted
+                    } else {
+                        val mintedClient = PlayerClient.forStreamUrl(extracted.url)
+                        TrackLog.w(
+                            TAG,
+                            "NewPipe ${mintedClient.clientName} stream for $videoId failed desktop range preflight: $verdict",
+                        )
+                        if (verdict == Probe.REFUSED &&
+                            extracted.url.toHttpUrlOrNull()?.host?.endsWith(".googlevideo.com") == true
+                        ) {
+                            InnerTubeXResolver.exclude(videoId, mintedClient.clientName)
+                            if (mintedClient.clientName == VisionOsClient.CLIENT_NAME) {
+                                VisionOsClient.clearCache(videoId)
+                            }
+                        }
+                        val recovered = withTimeoutOrNull(DESKTOP_FINAL_CLIENT_RETRY_TIMEOUT_MS) {
+                            innerTubeXStream(
+                                videoId,
+                                desktopPlayback = true,
+                                maxAttempts = 1,
+                            )
+                        }
+                        recovered ?: throw IOException(
+                            "YouTube did not provide a verified desktop audio stream ($verdict)",
+                        )
+                    }
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -461,6 +557,10 @@ object StreamResolver {
         return stream
     }
 
+    /** VISIONOS keeps the zero-extra-request path on Android; desktop validates every client. */
+    internal fun shouldPreflightProbe(clientName: String, desktopPlayback: Boolean = false): Boolean =
+        desktopPlayback || clientName != VisionOsClient.CLIENT_NAME
+
     /**
      * A probed stream from [InnerTubeXResolver], or null to fall through to extraction.
      *
@@ -471,9 +571,11 @@ object StreamResolver {
         videoId: String,
         maxKbps: Int = maxKbps(),
         requireM4a: Boolean = false,
+        desktopPlayback: Boolean = false,
+        maxAttempts: Int = INNERTUBEX_ATTEMPTS,
     ): Stream? {
         val skip = mutableSetOf<String>()
-        repeat(INNERTUBEX_ATTEMPTS) {
+        repeat(maxAttempts.coerceIn(1, INNERTUBEX_ATTEMPTS)) {
             val found = try {
                 InnerTubeXResolver.extract(videoId, maxKbps, skip, requireM4a)
             } catch (e: CancellationException) {
@@ -482,18 +584,40 @@ object StreamResolver {
                 TrackLog.w(TAG, "InnerTubeX failed for $videoId: ${e.javaClass.simpleName}: ${e.message}")
                 return null
             } ?: return null
-            // Direct VISIONOS streams bypass the blocking 1 MiB pre-probe so playback opens
-            // immediately like the web player; any mid-stream 403 triggers onPlaybackRefused.
-            if (found.clientName == VisionOsClient.CLIENT_NAME) {
-                TrackLog.d(TAG, "resolved $videoId via ${found.profileId} @ ${found.kbps}kbps (fast-path)")
+            // Live broadcasts are replaced by their growing HLS manifest one layer above this
+            // resolver; a finite byte-range probe does not apply to the adaptive live URL.
+            if (isLiveUrl(found.url)) {
                 return Stream(found.url, found.kbps, found.mimeType, found.loudnessDb)
             }
-            val verdict = timed("$videoId InnerTubeX ${found.profileId} probe") { probe(found.url) }
+            // Android retains VISIONOS's immediate path. Desktop must validate the same complete
+            // 512 KiB windows that its FFmpeg AVIO reader will request, including VISIONOS.
+            if (!shouldPreflightProbe(found.clientName, desktopPlayback)) {
+                TrackLog.d(
+                    TAG,
+                    "resolved $videoId via ${found.profileId} @ ${found.kbps}kbps (fast-path)",
+                )
+                return Stream(found.url, found.kbps, found.mimeType, found.loudnessDb)
+            }
+
+            val verdict = timed("$videoId InnerTubeX ${found.profileId} probe") {
+                if (desktopPlayback) probeDesktop(found.url) else probe(found.url)
+            }
             if (verdict == Probe.OK) {
-                TrackLog.d(TAG, "resolved $videoId via InnerTubeX ${found.profileId} @ ${found.kbps}kbps")
+                TrackLog.d(
+                    TAG,
+                    "resolved $videoId via InnerTubeX ${found.profileId} @ ${found.kbps}kbps",
+                )
                 return Stream(found.url, found.kbps, found.mimeType, found.loudnessDb)
             }
             TrackLog.w(TAG, "InnerTubeX ${found.profileId} minted an unusable URL for $videoId: $verdict")
+            if (verdict == Probe.REFUSED) {
+                // Remember an actual CDN refusal across resolves, not only inside this local walk.
+                // This also clears VISIONOS's short-lived response cache when it was the source.
+                if (InnerTubeXResolver.onRefused(found.url) == null) {
+                    InnerTubeXResolver.exclude(videoId, found.profileId)
+                    if (found.profileId == VisionOsClient.PROFILE_ID) VisionOsClient.clearCache(videoId)
+                }
+            }
             skip += found.profileId
         }
         return null
@@ -723,7 +847,7 @@ object StreamResolver {
 
     // ---- Validation ---------------------------------------------------------
 
-    private enum class Probe {
+    internal enum class Probe {
         /** Served media bytes; safe to play and to cache. */
         OK,
 
@@ -756,7 +880,7 @@ object StreamResolver {
      * [PlayerClient.forStreamUrl] — so this tests the request that matters
      * rather than a more favourable version of it.
      */
-    private fun probe(url: String): Probe {
+    internal suspend fun probe(url: String, client: OkHttpClient = prober): Probe {
         val length = url.toHttpUrlOrNull()?.queryParameter("clen")?.toLongOrNull()
         val start = if (length != null && length > AUTH_BOUNDARY_BYTES + PROBE_READ_BYTES) AUTH_BOUNDARY_BYTES else 0L
         val end = minOf(start + PlayerClient.rangeBytesFor(url), length ?: Long.MAX_VALUE) - 1
@@ -764,7 +888,7 @@ object StreamResolver {
             .header("Range", "bytes=$start-$end")
         mediaHeadersFor(url).forEach { (name, value) -> builder.header(name, value) }
         return try {
-            prober.newCall(builder.build()).execute().use { response ->
+            client.executeCancellable(builder.build()) { response ->
                 when {
                     response.code in REFUSAL_CODES -> Probe.REFUSED
                     response.code !in 200..299 && response.code != 416 -> Probe.UNREACHABLE
@@ -779,8 +903,150 @@ object StreamResolver {
                     else -> Probe.OK
                 }
             }
-        } catch (e: Exception) {
-            TrackLog.w(TAG, "probe failed: ${e.message}")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            TrackLog.w(TAG, "probe failed: ${failure.message}")
+            Probe.UNREACHABLE
+        }
+    }
+
+
+    /**
+     * Windows uses its own bounded AVIO reader, so validation must match its requests exactly.
+     *
+     * The earlier generic probe read only 16 KiB from a 1 MiB range. It could therefore bless a
+     * URL whose first bytes arrived but whose actual 512 KiB playback windows were refused later.
+     * Probe the first three windows at their real size and read every byte before accepting a URL.
+     */
+    internal suspend fun probeDesktop(url: String, client: OkHttpClient = prober): Probe {
+        val parsed = url.toHttpUrlOrNull() ?: return Probe.UNREACHABLE
+        if (!parsed.host.endsWith(".googlevideo.com")) return probe(url, client)
+
+        val length = parsed.queryParameter("clen")?.toLongOrNull()?.takeIf { it > 0L }
+        // Keep the offsets that previously produced CDN refusals, but never download five full
+        // playback windows before a track can start. The actual reader still verifies each full
+        // 512 KiB window and performs its existing background URL recovery when needed.
+        val offsets = listOf(
+            0L,
+            DESKTOP_RANGE_WINDOW_BYTES,
+            DESKTOP_RANGE_WINDOW_BYTES * 2,
+            DESKTOP_RANGE_WINDOW_BYTES * 7,
+            DESKTOP_RANGE_WINDOW_BYTES * 8,
+        ).filter { length == null || it < length }
+        val firstOffset = offsets.firstOrNull() ?: return Probe.OK
+        val first = withTimeoutOrNull(DESKTOP_INITIAL_PROBE_BUDGET_MS) {
+            probeDesktopRange(
+                url = url,
+                start = firstOffset,
+                knownLength = length,
+                client = client,
+                requestedBytes = DESKTOP_RANGE_WINDOW_BYTES,
+            )
+        } ?: Probe.UNREACHABLE
+        if (first != Probe.OK) {
+            TrackLog.w(TAG, "desktop initial range preflight did not pass: $first")
+            return first
+        }
+
+        val laterOffsets = offsets.drop(1)
+        if (laterOffsets.isEmpty()) return Probe.OK
+
+        // The later windows are independent. Sample them concurrently under one shared budget;
+        // slow or transient misses are inconclusive, not a reason to delay a valid first window.
+        // A definitive CDN refusal still rejects the client immediately.
+        val laterResults = try {
+            withTimeoutOrNull(DESKTOP_LATE_PROBE_BUDGET_MS) {
+                coroutineScope {
+                    laterOffsets.map { start ->
+                        async {
+                            probeDesktopRange(
+                                url = url,
+                                start = start,
+                                knownLength = length,
+                                client = client,
+                                requestedBytes = DESKTOP_RANGE_WINDOW_BYTES,
+                            ).also { verdict ->
+                                if (verdict == Probe.REFUSED) throw DesktopRangeRefusedException()
+                            }
+                        }
+                    }.awaitAll()
+                }
+            }
+        } catch (_: DesktopRangeRefusedException) {
+            return Probe.REFUSED
+        }
+
+        if (laterResults == null) {
+            TrackLog.w(TAG, "desktop later range preflight exceeded its budget; runtime range recovery remains enabled")
+        } else if (laterResults.any { it == Probe.UNREACHABLE }) {
+            TrackLog.w(TAG, "desktop later range preflight was inconclusive; runtime range recovery remains enabled")
+        }
+        return Probe.OK
+    }
+
+    private class DesktopRangeRefusedException : Exception()
+
+    private suspend fun probeDesktopRange(
+        url: String,
+        start: Long,
+        knownLength: Long?,
+        client: OkHttpClient,
+        requestedBytes: Long = DESKTOP_RANGE_WINDOW_BYTES,
+    ): Probe {
+        val expectedBytes = knownLength
+            ?.let { minOf(requestedBytes, it - start) }
+            ?: requestedBytes
+        if (expectedBytes <= 0L) return Probe.OK
+        val end = start + expectedBytes - 1L
+        val builder = okhttp3.Request.Builder()
+            .url(url)
+            .header("Range", "bytes=$start-$end")
+            .header("Accept-Encoding", "identity")
+        mediaHeadersFor(url).forEach { (name, value) -> builder.header(name, value) }
+
+        return try {
+            client.executeCancellable(builder.build()) { response ->
+                when {
+                    response.code in REFUSAL_CODES -> Probe.REFUSED
+                    response.code == 416 -> {
+                        val total = Regex("bytes \\*/(\\d+)")
+                            .matchEntire(response.header("Content-Range").orEmpty())
+                            ?.groupValues?.get(1)?.toLongOrNull()
+                        if (knownLength == null && total != null && start >= total) {
+                            Probe.OK
+                        } else {
+                            Probe.UNREACHABLE
+                        }
+                    }
+                    response.code != 206 -> Probe.UNREACHABLE
+                    response.header("Content-Type")?.substringBefore(';')?.trim()?.startsWith("audio/") != true ->
+                        Probe.REFUSED
+                    else -> {
+                        val range = Regex("bytes (\\d+)-(\\d+)/(\\d+)")
+                            .matchEntire(response.header("Content-Range").orEmpty())
+                        val from = range?.groupValues?.get(1)?.toLongOrNull()
+                        val to = range?.groupValues?.get(2)?.toLongOrNull()
+                        val total = range?.groupValues?.get(3)?.toLongOrNull()
+                        val body = response.body
+                        when {
+                            from != start || to != end || total == null || total <= end ->
+                                Probe.REFUSED
+                            knownLength != null && total != knownLength ->
+                                Probe.REFUSED
+                            body == null -> Probe.UNREACHABLE
+                            body.contentLength() >= 0L && body.contentLength() != expectedBytes ->
+                                Probe.REFUSED
+                            body.source().request(expectedBytes) -> Probe.OK
+                            else -> Probe.UNREACHABLE
+                        }
+                    }
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            TrackLog.w(TAG, "desktop range probe failed at offset=$start: ${failure.javaClass.simpleName}")
             Probe.UNREACHABLE
         }
     }
@@ -804,6 +1070,20 @@ object StreamResolver {
 
     private const val PROBE_TIMEOUT_SECONDS = 6L
 
+    /** First-byte preflight budget; a slow client is skipped instead of holding the queue. */
+    private const val DESKTOP_INITIAL_PROBE_BUDGET_MS = 2_000L
+
+    /** Shared budget for the remaining observed byte-range offsets. */
+    private const val DESKTOP_LATE_PROBE_BUDGET_MS = 1_200L
+
+    /** Match the exact window size requested by DesktopRangeStream. */
+
+    /** Must match DesktopRangeStream.DEFAULT_WINDOW for actual playback reads. */
+    private const val DESKTOP_RANGE_WINDOW_BYTES = 512L * 1024L
+
+    /** Same client-walk budget as DesktopStreamClient; NewPipe remains the fallback. */
+    private const val DESKTOP_RECOVERY_CLIENT_WALK_TIMEOUT_MS = 12_000L
+
     /** Where googlevideo stops authorising some clients' URLs (InnerTubeX: "CDN 403 after 1 MiB"). */
     private const val AUTH_BOUNDARY_BYTES = 1024L * 1024
 
@@ -811,28 +1091,73 @@ object StreamResolver {
     private const val PROBE_READ_BYTES = 16L * 1024
 
     /**
-     * A URL that [probe] cleared has been refused while actually playing.
+     * An InnerTubeX URL returned to playback (after preflight or through the VISIONOS fast path)
+     * has been refused while the track is playing.
      *
-     * [probe] runs before playback and not again, so without this [recent]
-     * would keep handing back the same dead URL for the rest of its TTL and
-     * every replay would fail the same way. So the refusal is fed back: forget
-     * the URL, and when InnerTubeX minted it, skip that client for the track.
+     * Clients that require [probe] are checked before playback, but VISIONOS intentionally skips
+     * that extra request. Without feeding a later refusal back into [recent], the resolver could
+     * keep returning the same dead URL for the rest of its TTL and every replay would fail again.
+     * Forget the URL and, when InnerTubeX minted it, skip that client for the track.
      *
-     * Called from the playback path — see
-     * [ChunkedDataSource][com.music.bitchord.playback.ChunkedDataSource].
+     * Called from the Android playback range reader. Desktop uses the proactive companion below.
      */
-    fun onPlaybackRefused(url: String, responseCode: Int) {
+    fun onPlaybackRefused(url: String, responseCode: Int) =
+        handlePlaybackRefusal(
+            url = url,
+            responseCode = responseCode,
+            knownVideoId = null,
+            recoveryClientWalkTimeoutMs = null,
+        )
+
+    /**
+     * Desktop's range reader can see a refused prefetched range before the current audio window
+     * runs out. Prime the next URL in the background while that current window is still audible.
+     */
+    fun onDesktopPlaybackRefused(url: String, responseCode: Int) =
+        handlePlaybackRefusal(
+            url = url,
+            responseCode = responseCode,
+            knownVideoId = null,
+            recoveryClientWalkTimeoutMs = DESKTOP_RECOVERY_CLIENT_WALK_TIMEOUT_MS,
+        )
+
+    /** Desktop already knows the track identity, including when a concurrent fresh resolve
+     * replaced the URL entry before this older deck's refusal arrived. */
+    fun onDesktopPlaybackRefused(videoId: String, url: String, responseCode: Int) =
+        handlePlaybackRefusal(
+            url = url,
+            responseCode = responseCode,
+            knownVideoId = videoId,
+            recoveryClientWalkTimeoutMs = DESKTOP_RECOVERY_CLIENT_WALK_TIMEOUT_MS,
+        )
+
+    private fun handlePlaybackRefusal(
+        url: String,
+        responseCode: Int,
+        knownVideoId: String?,
+        recoveryClientWalkTimeoutMs: Long?,
+    ) {
         if (responseCode !in REFUSAL_CODES) return
         // Only googlevideo's URLs say anything about the client that minted
         // them. A module's stream URL answering 404 is that server's business,
         // and must not bench a YouTube client.
         if (url.toHttpUrlOrNull()?.host?.endsWith("googlevideo.com") != true) return
-        val videoId = InnerTubeXResolver.onRefused(url)
-            // The map is a latency cache of a few dozen entries, so finding the
-            // way back from a URL costs nothing worth measuring.
-            ?: recent.entries.firstOrNull { it.value.url == url }?.key
-            ?: return
+        val videoId = if (knownVideoId != null) {
+            InnerTubeXResolver.onRefused(knownVideoId, url)
+        } else {
+            InnerTubeXResolver.onRefused(url)
+                ?: recent.entries.firstOrNull { it.value.url == url }?.key
+        } ?: return
+
+        // Invalidate the identity even if a newer URL is already cached. The
+        // newer-looking entry may have been produced by a flight that began
+        // before this refusal and therefore used the same rejected client.
+        resolutionEpochs.invalidate(videoId)
         recent.remove(videoId)
+        TrackLog.w(TAG, "desktop CDN refused a stream for $videoId (HTTP $responseCode); resolution epoch advanced")
+        if (recoveryClientWalkTimeoutMs != null) {
+            refusedPlaybackWarmups.schedule(videoId, recoveryClientWalkTimeoutMs)
+        }
     }
 
     // ---- Failsafe -----------------------------------------------------------
@@ -858,56 +1183,44 @@ object StreamResolver {
      * pays that transform four or five times instead: measured on-device at
      * 49.8s against 2.3s for the same track over the same connection.
      */
+    internal data class ExtractionRetryPolicy(
+        val maxAttempts: Int,
+        val retryDelayMs: Long,
+    )
+
+    /** Desktop retries one transient NewPipe failure; Android/download paths keep three attempts. */
+    internal fun extractionRetryPolicy(desktopPlayback: Boolean): ExtractionRetryPolicy =
+        if (desktopPlayback) {
+            ExtractionRetryPolicy(DESKTOP_EXTRACTION_ATTEMPTS, DESKTOP_EXTRACTION_RETRY_MS)
+        } else {
+            ExtractionRetryPolicy(EXTRACTION_ATTEMPTS, EXTRACTION_RETRY_MS)
+        }
+
     private suspend fun newPipeStream(
         videoId: String,
+        retryPolicy: ExtractionRetryPolicy = extractionRetryPolicy(desktopPlayback = false),
         select: (List<Pair<Int, AudioStream>>) -> AudioStream?,
     ): Stream {
+        require(retryPolicy.maxAttempts in 1..EXTRACTION_ATTEMPTS)
         var failure: Exception? = null
-        repeat(EXTRACTION_ATTEMPTS) { attempt ->
-            if (attempt > 0) delay(EXTRACTION_RETRY_MS * attempt)
+        repeat(retryPolicy.maxAttempts) { attempt ->
+            if (attempt > 0) delay(retryPolicy.retryDelayMs * attempt)
             try {
                 return extractStream(videoId, select)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: LinkageError) {
-                // Not a failed extraction — a method or class the extractor was
-                // compiled against that this OS version does not have, which is
-                // the same answer every time and so is not worth the remaining
-                // attempts. It reaches here as an Error rather than an Exception,
-                // and an Error let past this point does not fail the track: it
-                // unwinds through ExoPlayer's loader thread, where nothing is
-                // catching it, and takes the process with it. That is what a
-                // NoSuchMethodError out of NewPipe's URL codec did on every
-                // Android below 13 — see the note in the vendored
-                // `org.schabi.newpipe.extractor.utils.Utils`. Reported as an
-                // Exception so the layers above treat it as the load failure it
-                // is, with the type name kept because the message alone ("No
-                // static method ...") reads like nothing.
+                // A missing runtime method is deterministic; repeating the same extractor cannot fix it.
                 throw IOException("Extractor cannot run on this device: $e", e)
             } catch (e: Exception) {
-                // A verdict about the content, not about this minute. There was
-                // no classification here at all, so the most expensive retry in
-                // the app was spent on the one class of failure that cannot
-                // benefit from it: an age-restricted track threw
-                // AgeRestrictedContentException, which extends
-                // ContentNotAvailableException extends ParsingException extends
-                // Exception, landed in this clause, and was granted all three
-                // attempts with 1s and 2s backoffs — each one re-fetching the
-                // watch page and holding [extractionGate] against every other
-                // resolve in the process while it did. Three identical refusals
-                // per walk, and the walk itself repeated. Named and rethrown on
-                // the first one instead.
                 permanentReason(e)?.let { reason ->
                     TrackLog.w(TAG, "extraction will not succeed for $videoId: $reason")
                     throw e
                 }
-                // Worth another go rather than worth giving up on: the common
-                // failure here is a shaped or cut-off watch page, which is a
-                // fact about this minute rather than about the track, and this
-                // is the last thing standing between the listener and silence.
                 TrackLog.w(
                     TAG,
-                    "extraction attempt ${attempt + 1} of $EXTRACTION_ATTEMPTS failed for $videoId: ${e.message}",
+                    "extraction attempt ${attempt + 1} of ${retryPolicy.maxAttempts} failed for $videoId: " +
+                        "${e.javaClass.simpleName}: ${e.message}",
                 )
                 failure = e
             }
@@ -992,7 +1305,12 @@ object StreamResolver {
     /** How many times the watch page is worth asking for before giving up. */
     private const val EXTRACTION_ATTEMPTS = 3
 
-    /** Multiplied by the attempt number, so the wait grows if the first retry doesn't take. */
+    /** Desktop still retries one transient extractor failure without a third full watch-page scrape. */
+    private const val DESKTOP_EXTRACTION_ATTEMPTS = 2
+    private const val DESKTOP_EXTRACTION_RETRY_MS = 250L
+    private const val DESKTOP_FINAL_CLIENT_RETRY_TIMEOUT_MS = 4_000L
+
+    /** Multiplied by the attempt number, so the wait grows if the shared retry doesn't take. */
     private const val EXTRACTION_RETRY_MS = 1000L
 
     /**
@@ -1094,7 +1412,7 @@ object StreamResolver {
     suspend fun contentLength(videoId: String): Long? =
         resolve(videoId).toHttpUrlOrNull()?.queryParameter("clen")?.toLongOrNull()
 
-    private class Resolved(val url: String, val at: Long)
+    private class Resolved(val url: String, val at: Long, val epoch: Long)
 
     /**
      * Stream URLs already resolved, by videoId — and, since [resolve] only ever
@@ -1108,18 +1426,73 @@ object StreamResolver {
      * around it while staying well inside the window where the URL is good.
      */
     private val recent = ConcurrentHashMap<String, Resolved>()
+    private val resolutionEpochs = PlaybackResolveEpochs()
 
     private const val URL_TTL_MS = 20 * 60 * 1000L
 
     /** Enough for the queue in hand; this is a latency cache, not a store. */
     private const val MAX_REMEMBERED = 32
 
-    private fun remember(videoId: String, url: String) {
+    private fun remember(videoId: String, url: String, epoch: Long) {
         if (recent.size >= MAX_REMEMBERED) {
             val cutoff = MonotonicClock.nowMs() - URL_TTL_MS
             recent.entries.removeAll { it.value.at < cutoff }
             if (recent.size >= MAX_REMEMBERED) recent.clear()
         }
-        recent[videoId] = Resolved(url, MonotonicClock.nowMs())
+        // Another refusal can race the final few instructions before this write.
+        // A superseded result is never allowed back into the shared URL cache.
+        if (resolutionEpochs.isCurrent(videoId, epoch)) {
+            recent[videoId] = Resolved(url, MonotonicClock.nowMs(), epoch)
+        }
+    }
+}
+
+
+/** Per-track generations that keep a rejected media URL out of racing resolve flights. */
+internal class PlaybackResolveEpochs {
+    private val epochs = ConcurrentHashMap<String, AtomicLong>()
+
+    fun current(videoId: String): Long = epochs[videoId]?.get() ?: 0L
+
+    fun invalidate(videoId: String): Long =
+        epochs.computeIfAbsent(videoId) { AtomicLong() }.incrementAndGet()
+
+    fun isCurrent(videoId: String, epoch: Long): Boolean = current(videoId) == epoch
+}
+
+
+/**
+ * Coalesces a background URL re-resolution after a desktop CDN refusal.
+ *
+ * It never blocks the current audio thread; the resulting URL is held in StreamResolver's normal
+ * recent cache so the engine's later playhead-preserving recovery can open it immediately.
+ */
+internal class PlaybackRefusalWarmup(
+    private val scope: CoroutineScope,
+    private val resolve: suspend (String, Long?) -> Unit,
+    private val onSuccess: (String) -> Unit = {},
+    private val onFailure: (String, Exception) -> Unit = { _, _ -> },
+) {
+    private val jobs = ConcurrentHashMap<String, Job>()
+
+    fun schedule(videoId: String, clientWalkTimeoutMs: Long?) {
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                resolve(videoId, clientWalkTimeoutMs)
+                onSuccess(videoId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                onFailure(videoId, failure)
+            } finally {
+                currentCoroutineContext()[Job]?.let { jobs.remove(videoId, it) }
+            }
+        }
+        if (jobs.putIfAbsent(videoId, job) == null) job.start() else job.cancel()
+    }
+
+    fun cancelAll() {
+        jobs.values.forEach { it.cancel() }
+        jobs.clear()
     }
 }

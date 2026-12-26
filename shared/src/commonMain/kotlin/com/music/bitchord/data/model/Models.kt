@@ -125,6 +125,10 @@ data class Song(
      * non-history rows (e.g. search results, library).
      */
     val feedbackToken: String? = null,
+    /** False when YouTube Music explicitly greys out this playlist entry as unavailable. */
+    val isAvailable: Boolean = true,
+    /** A view count supplied by YouTube Music for chart/artist track rows, when present. */
+    val viewCountText: String? = null,
 ) {
     /** Legacy derived property: true if and only if [queueTier] is [QueueTier.AUTOPLAY]. */
     val fromAutoplay: Boolean get() = queueTier == QueueTier.AUTOPLAY
@@ -155,6 +159,8 @@ data class Song(
         playbackSource: String? = null,
         playbackSourceType: PlaybackSourceType? = null,
         playbackSourceId: String? = null,
+        /** Availability is newer than this legacy constructor; retain it for mixed old/new callers. */
+        isAvailable: Boolean = true,
     ) : this(
         videoId = videoId,
         title = title,
@@ -181,6 +187,7 @@ data class Song(
         playbackSource = playbackSource,
         playbackSourceType = playbackSourceType,
         playbackSourceId = playbackSourceId,
+        isAvailable = isAvailable,
     )
 }
 
@@ -504,9 +511,40 @@ data class LibraryPage(
      * [com.music.bitchord.data.LikeState]; never stored as page state.
      */
     val likedContinuation: String? = null,
+    /** The next page of explicitly added tracks; null only when that feed is complete. */
+    val librarySongsContinuation: String? = null,
+    /** True while the owning app scope is fetching [librarySongsContinuation]. */
+    val librarySongsLoading: Boolean = false,
+    /** A failed continuation remains available for retry without dropping earlier pages. */
+    val librarySongsError: String? = null,
 ) {
     val isEmpty: Boolean
-        get() = likedSongs.isEmpty() && librarySongs.isEmpty() && shelves.isEmpty()
+        get() = likedSongs.isEmpty() && librarySongs.isEmpty() && shelves.isEmpty() &&
+            likedContinuation == null && librarySongsContinuation == null
+}
+
+/**
+ * Appends Library Songs pages in provider order, keeping the first occurrence
+ * of a track and excluding anything already present in Liked Music.
+ *
+ * Unlike playlist rows, the Library Songs tab is a collection of tracks, not
+ * editable playlist occurrences, so its stable identity is the video id.
+ */
+fun mergeLibrarySongPages(
+    existing: List<Song>,
+    incoming: List<Song>,
+    likedIds: Set<String>,
+): List<Song> {
+    val seen = HashSet<String>()
+    val merged = ArrayList<Song>(existing.size + incoming.size)
+    fun append(page: List<Song>) {
+        page.forEach { song ->
+            if (song.videoId !in likedIds && seen.add(song.videoId)) merged += song
+        }
+    }
+    append(existing)
+    append(incoming)
+    return merged
 }
 
 /** A browsed album / artist / playlist page. */

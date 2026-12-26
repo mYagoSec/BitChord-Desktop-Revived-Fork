@@ -330,4 +330,33 @@ class DesktopQueueTest {
 
         assertEquals(queue.next().current?.videoId, following?.videoId)
     }
+
+    @Test
+    fun mediaVersionReplacementRetainsThePlaylistEntryIdentity() {
+        val original = Song(
+            videoId = "music-video",
+            title = "Repeated track",
+            artist = "Artist",
+            thumbnailUrl = null,
+            isVideo = true,
+            setVideoId = "playlist-entry-2",
+            queueEntryId = "queue-entry-2",
+        )
+        val replacement = Song(
+            videoId = "audio-version",
+            title = "Repeated track",
+            artist = "Artist",
+            thumbnailUrl = null,
+            isVideo = false,
+        )
+
+        val switched = DesktopQueue(listOf(original)).withMediaVersion(original, replacement)?.current
+        val replaced = DesktopQueue(listOf(original)).replaceCurrentVersion(original.videoId, replacement).current
+
+        listOf(switched, replaced).forEach { current ->
+            assertEquals("audio-version", current?.videoId)
+            assertEquals("playlist-entry-2", current?.setVideoId)
+            assertEquals("queue-entry-2", current?.queueEntryId)
+        }
+    }
 }

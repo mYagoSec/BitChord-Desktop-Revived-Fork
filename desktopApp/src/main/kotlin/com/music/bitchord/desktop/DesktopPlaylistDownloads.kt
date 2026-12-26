@@ -6,6 +6,7 @@ import com.music.bitchord.data.model.Song
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.CancellationException
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 import java.util.prefs.Preferences
@@ -42,7 +43,7 @@ data class DesktopPlaylistDownload(
  */
 object DesktopPlaylistDownloads {
 
-    private val preferences = Preferences.userRoot().node("com.music.bitchord.desktop")
+    private val preferences = Preferences.userRoot().node(DesktopAppIdentity.PREFERENCES_NODE)
     private val lock = Any()
 
     /** Everything the store keeps, in the order it was asked for. */
@@ -169,6 +170,95 @@ object DesktopPlaylistDownloads {
     }
 }
 
+
+/** A YouTube session identity that must remain stable while a paginated playlist is refreshed. */
+internal data class DesktopPlaylistAccountContext(
+    val accountId: String?,
+    val profileId: String?,
+    val signedIn: Boolean,
+)
+
+internal fun desktopPlaylistAccountContextMatches(
+    expected: DesktopPlaylistAccountContext,
+    current: DesktopPlaylistAccountContext,
+): Boolean = expected == current
+
+
+/**
+ * Defers an offline playlist snapshot until the local library is restored, then validates the
+ * captured account/profile context immediately before committing. The verifier must run here,
+ * not only before queuing the callback: the selected account can change while restoration waits.
+ */
+internal fun commitPlaylistDownloadWhenReady(
+    deferUntilLibraryRestored: (() -> Unit) -> Boolean,
+    verifyContext: () -> Unit,
+    onContextRejected: (Exception) -> Unit,
+    commit: () -> Unit,
+) {
+    if (deferUntilLibraryRestored {
+            commitPlaylistDownloadWhenReady(
+                deferUntilLibraryRestored = deferUntilLibraryRestored,
+                verifyContext = verifyContext,
+                onContextRejected = onContextRejected,
+                commit = commit,
+            )
+        }
+    ) return
+
+    try {
+        verifyContext()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        onContextRejected(failure)
+        return
+    }
+    commit()
+}
+
+/**
+ * Follows every continuation before a collection is committed as a playlist-download snapshot.
+ *
+ * A failed page or repeated token is an error, not a shorter successful listing: callers must
+ * leave the prior record alone rather than quietly replacing it with a partial collection.
+ */
+internal suspend fun loadCompleteCollectionListing(
+    initial: DesktopCollection,
+    verifyContext: () -> Unit = {},
+    fetchPage: suspend (token: String, artistFallback: String?) -> Result<Pair<List<Song>, String?>>,
+): DesktopCollection {
+    verifyContext()
+    var listing = initial
+    val seenContinuations = HashSet<String>()
+    while (true) {
+        val token = listing.continuation ?: run {
+            verifyContext()
+            return listing
+        }
+        check(seenContinuations.add(token)) {
+            "Playlist pagination repeated a continuation; refusing an incomplete download."
+        }
+        verifyContext()
+        val (songs, next) = fetchPage(token, listing.songs.firstOrNull()?.artist).getOrThrow()
+        verifyContext()
+        listing = listing.copy(
+            songs = (listing.songs + songs).distinctBy { it.setVideoId ?: it.videoId },
+            continuation = next,
+        )
+    }
+}
+
+/**
+ * A refreshed offline collection deliberately keeps removed tracks as a suffix, so those files
+ * remain accessible until the listener removes the collection record. The live listing is in
+ * sync when it matches the beginning of that snapshot; only missing or reordered live tracks
+ * should make the record stale again.
+ */
+internal fun playlistDownloadMatchesLiveListing(
+    liveSongIds: List<String>,
+    snapshot: List<Song>,
+): Boolean = liveSongIds == snapshot.take(liveSongIds.size).map(Song::videoId)
+
 /**
  * The refreshed listing leads and the old snapshot's stragglers follow: a
  * re-download re-orders the record to how the page lists them now, and keeps
@@ -191,7 +281,7 @@ internal fun tracksMissingOffline(
     downloadedIds: Set<String>,
     activeIds: Set<String>,
 ): List<Song> = snapshot.filter { song ->
-    song.localUri == null && song.localPath == null &&
+    song.isAvailable && song.localUri == null && song.localPath == null &&
         song.videoId !in downloadedIds && song.videoId !in activeIds
 }
 
@@ -230,7 +320,7 @@ data class DesktopPlaylistDownloadProgress(
     val active: Int,
 ) {
     /** Nothing left to ask for: every song the record holds is on disk. */
-    val complete: Boolean get() = done >= total
+    val complete: Boolean get() = total > 0 && done >= total
     /** Asked for and not finished — the row shows its progress, not a still state. */
     val downloading: Boolean get() = active > 0 && !complete
 }
@@ -240,12 +330,13 @@ internal fun offlineProgress(
     downloadedIds: Set<String>,
     activeIds: Set<String>,
 ): DesktopPlaylistDownloadProgress {
-    val done = snapshot.count { song ->
+    val available = snapshot.filter(Song::isAvailable)
+    val done = available.count { song ->
         song.localUri != null || song.localPath != null || song.videoId in downloadedIds
     }
-    val active = snapshot.count { it.videoId in activeIds && it.localUri == null && it.localPath == null }
+    val active = available.count { it.videoId in activeIds && it.localUri == null && it.localPath == null }
     return DesktopPlaylistDownloadProgress(
-        total = snapshot.size,
+        total = available.size,
         done = done,
         active = active,
     )
@@ -309,6 +400,7 @@ private fun encodeSongLine(song: Song): String = listOf(
     song.localDateModifiedSeconds?.toString().orEmpty(),
     song.sourceQuality.orEmpty(),
     song.isExplicit?.toString().orEmpty(),
+    song.isAvailable.toString(),
 ).joinToString("|", transform = ::encode)
 
 private fun decodeSongLine(value: String): Song? {
@@ -334,6 +426,7 @@ private fun decodeSongLine(value: String): Song? {
         localDateModifiedSeconds = fields.getOrNull(15)?.toLongOrNull(),
         sourceQuality = fields.getOrNull(16)?.ifBlank { null },
         isExplicit = fields.getOrNull(17)?.toBooleanStrictOrNull(),
+        isAvailable = fields.getOrNull(18)?.toBooleanStrictOrNull() ?: true,
     )
 }
 

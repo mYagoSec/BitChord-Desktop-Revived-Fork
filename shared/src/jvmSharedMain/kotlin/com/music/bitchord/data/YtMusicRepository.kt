@@ -18,6 +18,7 @@ import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.MoodGenreSection
 import com.music.bitchord.data.model.playlistMoves
 import com.music.bitchord.data.model.PlaylistPrivacy
+import com.music.bitchord.data.model.PlaylistVideoOrder
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.ShelfItem
@@ -33,10 +34,98 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonObject
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * A playlist's ownership is not always stated by its library card. Keep the three
+ * possible answers distinct so an unreadable header is never mistaken for a subscription.
+ */
+data class PlaylistOwnershipSnapshot(
+    val owned: Set<String>,
+    val saved: Set<String>,
+    val unknown: Set<String>,
+)
+
+/** The verified result of explicitly seeding a Manual playlist with newest-added order. */
+data class PlaylistManualOrderResult(
+    val previousOrder: List<String>,
+    val songs: List<Song>,
+)
+
+/** Classifies only what the playlist page actually confirms. */
+internal fun classifyPlaylistOwnership(
+    rows: List<Pair<String, Boolean?>>,
+): PlaylistOwnershipSnapshot {
+    val unique = rows.distinctBy { it.first }
+    return PlaylistOwnershipSnapshot(
+        owned = unique.filter { it.second == true }.mapTo(linkedSetOf()) { it.first },
+        saved = unique.filter { it.second == false }.mapTo(linkedSetOf()) { it.first },
+        unknown = unique.filter { it.second == null }.mapTo(linkedSetOf()) { it.first },
+    )
+}
+
+
+/**
+ * The Home recap stays a shelf rather than duplicating the full History page.
+ * Keep more of the account's recent listening visible while preserving newest-first order.
+ */
+internal const val HOME_RECENTLY_PLAYED_SHELF_LIMIT = 72
+
+internal fun homeRecentlyPlayedShelfItems(songs: List<Song>): List<ShelfItem> =
+    songs.distinctBy(Song::videoId)
+        .take(HOME_RECENTLY_PLAYED_SHELF_LIMIT)
+        .map { song ->
+            ShelfItem(
+                title = song.title,
+                subtitle = song.artist,
+                thumbnailUrl = song.thumbnailUrl,
+                videoId = song.videoId,
+                browseId = null,
+            )
+        }
+
+/**
+ * Artist cards from the active account's actual YouTube Music subscriptions.
+ * The UC channel-id check matches the desktop's artist browse-id classification.
+ */
+internal const val NEW_FOLLOWED_ARTISTS_SHELF_LIMIT = 18
+
+internal fun homeFollowedArtistShelfItems(items: List<ShelfItem>): List<ShelfItem> =
+    items.asSequence()
+        .filter { item ->
+            item.videoId == null &&
+                !item.isVideo &&
+                item.title.isNotBlank() &&
+                item.browseId?.startsWith("UC") == true
+        }
+        .distinctBy(ShelfItem::browseId)
+        .take(NEW_FOLLOWED_ARTISTS_SHELF_LIMIT)
+        .toList()
+
+/**
+ * Appends the optional followed-artists shelf after the primary feed is visible.
+ * Browse IDs provide the stable identity shared by provider cards.
+ */
+fun appendFollowedArtistsShelf(
+    existing: List<HomeShelf>,
+    followed: HomeShelf?,
+): List<HomeShelf> {
+    if (followed == null || followed.items.isEmpty()) return existing
+
+    val seenBrowseIds = existing.asSequence()
+        .flatMap { it.items.asSequence() }
+        .mapNotNullTo(HashSet()) { it.browseId }
+    val uniqueItems = followed.items.filter { item ->
+        val browseId = item.browseId
+        browseId == null || seenBrowseIds.add(browseId)
+    }
+    return if (uniqueItems.isEmpty()) existing else existing + followed.copy(items = uniqueItems)
+}
 
 /** Suspend API over Innertube. Every call returns a Result so the UI can show a real error. */
 object YtMusicRepository {
@@ -77,6 +166,17 @@ object YtMusicRepository {
         shelvesOf(browseId)
     }
 
+    /** Only the first provider page is needed for a compact New-page artist row. */
+    suspend fun followedArtistsForNew(): Result<HomeShelf?> = call("new:followed-artists") {
+        if (Innertube.cookie == null) return@call null
+        val artists = homeFollowedArtistShelfItems(
+            InnertubeParser.parseLibraryItems(Innertube.browse(SUBSCRIPTIONS_BROWSE_ID)),
+        )
+        artists.takeIf { it.isNotEmpty() }?.let { items ->
+            HomeShelf(title = "Artists you follow", items = items)
+        }
+    }
+
     val HOME_SUPPLEMENT_BROWSE_IDS = listOf(
         "FEmusic_new_releases",
         "FEmusic_explore",
@@ -115,19 +215,11 @@ object YtMusicRepository {
             emptyList()
         }
 
-        val allSongs = ytSongs.distinctBy { it.videoId }.take(RECENT_LIMIT)
-        if (allSongs.isEmpty()) return null
+        val recentItems = homeRecentlyPlayedShelfItems(ytSongs)
+        if (recentItems.isEmpty()) return null
         return HomeShelf(
             title = RECENT_TITLE,
-            items = allSongs.map {
-                ShelfItem(
-                    title = it.title,
-                    subtitle = it.artist,
-                    thumbnailUrl = it.thumbnailUrl,
-                    videoId = it.videoId,
-                    browseId = null,
-                )
-            },
+            items = recentItems,
         )
     }
 
@@ -278,7 +370,6 @@ object YtMusicRepository {
     private const val RECENT_TITLE = "Recents"
 
     /** Enough to scroll through, short of turning the shelf into the history page. */
-    private const val RECENT_LIMIT = 48
 
     private suspend fun shelvesOf(browseId: String): List<HomeShelf> =
         InnertubeParser.parseHome(Innertube.browse(browseId))
@@ -518,7 +609,10 @@ object YtMusicRepository {
             // liked without holding this page open behind the whole list —
             // see [syncLikedMusic] and MainViewModel's fetchLibrary.
             val liked = async { browseSongs(LIKED_MUSIC).getOrNull() }
-            val added = async { runCatching { songsPaged(LIBRARY_SONGS) }.getOrDefault(emptyList()) }
+            // Publish the first visible chunk immediately. The owning UI scope
+            // follows this feed's continuation after the other library sections
+            // have already appeared.
+            val added = async { browseSongs(LIBRARY_SONGS).getOrNull() }
             val shelves = LIBRARY_FEEDS
                 .map { (title, browseId) ->
                     async {
@@ -529,6 +623,7 @@ object YtMusicRepository {
                 .filter { it.items.isNotEmpty() }
 
             val likedPage = liked.await()
+            val addedPage = added.await()
             val likedSongs = likedPage?.songs.orEmpty()
             val likedIds = likedSongs.mapTo(HashSet()) { it.videoId }
             LikeState.seedLiked(likedIds)
@@ -536,10 +631,13 @@ object YtMusicRepository {
                 likedSongs = likedSongs,
                 // Thumbs-up'd tracks are also in the library feed; only what
                 // the "Liked Music" list doesn't already cover is worth a
-                // second section.
-                librarySongs = added.await().filterNot { it.videoId in likedIds },
+                // second section. Later pages are filtered after the liked-id
+                // sync completes in the owning UI scope.
+                librarySongs = addedPage?.songs.orEmpty().filterNot { it.videoId in likedIds },
                 shelves = shelves,
                 likedContinuation = likedPage?.continuation,
+                librarySongsContinuation = addedPage?.continuation,
+                librarySongsLoading = addedPage?.continuation != null,
             )
         }
     }
@@ -548,7 +646,7 @@ object YtMusicRepository {
      * Finishes syncing the liked collection into [LikeState], following
      * [firstToken] page by page until the feed runs dry.
      *
-     * Unlike [songsPaged]'s [MAX_PAGES], this is deliberately unbounded: it
+     * Unlike [itemsPaged]'s [MAX_PAGES], this is deliberately unbounded: it
      * seeds only video ids (not the full [Song]s), so syncing a long Liked
      * Music library stays cheap, and stopping at a page cap would leave every
      * liked track past that page reading as "not liked" — the very symptom
@@ -725,6 +823,36 @@ object YtMusicRepository {
         InnertubeParser.parsePlaylistOwned(Innertube.browse(browseId))
     }
 
+    /**
+     * An exact playlist total. Prefer the provider's header count; when a saved
+     * playlist omits it, count the actual playlist shelf across every continuation.
+     * Suggestions are excluded by parsePlaylistShelf and unavailable entries remain
+     * included because the count is about playlist membership, not playability.
+     */
+    suspend fun playlistTrackCount(browseId: String): Result<Int?> =
+        call("playlist-count:$browseId") {
+            if (!browseId.startsWith("VL")) return@call null
+            val first = Innertube.browse(browseId)
+            InnertubeParser.parseBrowseHeader(first)?.trackCount?.let { return@call it }
+
+            val firstPage = InnertubeParser.parsePlaylistShelf(first)
+                ?: return@call null
+            var total = firstPage.songs.size
+            var token = firstPage.continuation
+            val seenTokens = HashSet<String>()
+            while (token != null) {
+                if (!seenTokens.add(token)) {
+                    error("Playlist track-count continuation repeated; refusing to report an incomplete total.")
+                }
+                val response = Innertube.browseContinuation(token)
+                val page = InnertubeParser.parsePlaylistShelf(response)
+                    ?: error("Playlist track-count continuation did not contain a playlist page.")
+                total += page.songs.size
+                token = page.continuation
+            }
+            total
+        }
+
     private fun pageOf(response: JsonObject): SongPage {
         val library = InnertubeParser.parseLibraryState(response)
         val header = InnertubeParser.parseBrowseHeader(response)
@@ -770,9 +898,9 @@ object YtMusicRepository {
      * Every track behind a browse id, following continuations.
      *
      * A playlist page returns its first ~100 rows and a token for the rest, so
-     * a long list otherwise arrives silently truncated. Capped at
-     * [MAX_PAGES] so a runaway feed can't hold the UI open forever, and a
-     * failed page keeps whatever was already collected.
+     * a long list otherwise arrives silently truncated. Follow continuations until
+     * the server reports that the listing is complete. A repeated token or failed
+     * page fails the operation rather than returning a misleading partial list.
      *
      * Holds its caller until the last page lands, so it belongs behind things
      * nobody is watching — the library sync, an artist's back catalogue. For
@@ -786,16 +914,25 @@ object YtMusicRepository {
                 response = Innertube.browse("VL${playlistId.removePrefix("VL")}")
             }
         }
-        var page = 1
+        // Follow the server's continuation until it is exhausted. Do not cap playlists
+        // at an arbitrary page count: large personal libraries can legitimately contain
+        // thousands of entries. A repeated token indicates a looping response and must fail
+        // rather than silently presenting a truncated playlist as complete.
+        val seenTokens = HashSet<String>()
         while (true) {
             // Same shelf-scoping as pageOf: a playlist (Liked Music and the
             // Library Songs auto-playlist included) is read from its own
             // shelf so a trailing "Suggested tracks" shelf never joins in.
             val shelf = InnertubeParser.parsePlaylistShelf(response)
-            (shelf?.songs ?: InnertubeParser.collectSongsDeep(response)).forEach { out[it.videoId] = it }
+            (shelf?.songs ?: InnertubeParser.collectSongsDeep(response)).forEach {
+                out[it.setVideoId ?: it.videoId] = it
+            }
             val token = shelf?.continuation ?: InnertubeParser.continuationToken(response)
-            if (token == null || page++ >= MAX_PAGES) break
-            response = runCatching { Innertube.browseContinuation(token) }.getOrNull() ?: break
+            if (token == null) break
+            if (!seenTokens.add(token)) error("playlist continuation repeated; refusing to report an incomplete listing")
+            // Let the request fail. Returning a partial list here would make callers believe
+            // the entire collection had loaded and could lead to destructive bulk operations.
+            response = Innertube.browseContinuation(token)
         }
         return out.values.toList()
     }
@@ -842,6 +979,7 @@ object YtMusicRepository {
 
     /** Saved and own playlists; also what the "add to playlist" picker lists. */
     private const val LIBRARY_PLAYLISTS = "FEmusic_liked_playlists"
+    private const val SUBSCRIPTIONS_BROWSE_ID = "FEmusic_library_corpus_artists"
 
     /**
      * What the playlists shelf is called in a [LibraryPage].
@@ -859,7 +997,7 @@ object YtMusicRepository {
         PLAYLISTS_SHELF to LIBRARY_PLAYLISTS,
         "Albums" to "FEmusic_liked_albums",
         "Artists" to "FEmusic_library_corpus_track_artists",
-        "Subscriptions" to "FEmusic_library_corpus_artists",
+        "Subscriptions" to SUBSCRIPTIONS_BROWSE_ID,
         "Podcasts" to "FEmusic_library_non_music_audio_list",
     )
 
@@ -926,6 +1064,27 @@ object YtMusicRepository {
         InnertubeParser.parseLibraryItems(Innertube.browse(LIBRARY_PLAYLISTS))
     }
 
+    /**
+     * Resolves which library playlists are actually owned by the active account.
+     * The library feed combines created and saved playlists; the playlist's own header
+     * is the reliable ownership signal. Requests are bounded to avoid flooding Innertube.
+     */
+    suspend fun playlistOwnership(browseIds: List<String>): Result<PlaylistOwnershipSnapshot> =
+        call("playlist-ownership") {
+            val candidates = browseIds.filter { it.startsWith("VL") }.distinct()
+            val semaphore = Semaphore(3)
+            val results = coroutineScope {
+                candidates.map { browseId ->
+                    async {
+                        semaphore.withPermit {
+                            browseId to InnertubeParser.parsePlaylistOwned(Innertube.browse(browseId))
+                        }
+                    }
+                }.awaitAll()
+            }
+            classifyPlaylistOwnership(results)
+        }
+
     /** Creates a playlist, optionally seeded with [videoIds]; returns its id. */
     suspend fun createPlaylist(
         title: String,
@@ -947,6 +1106,13 @@ object YtMusicRepository {
     ): Result<Map<String, String>> =
         call("playlist:add") { Innertube.addToPlaylist(playlistId, videoIds) }
 
+    /** Per-occurrence form for undo/history; repeated video IDs retain separate set-video IDs. */
+    suspend fun addToPlaylistEntries(
+        playlistId: String,
+        videoIds: List<String>,
+    ): Result<List<Pair<String, String>>> =
+        call("playlist:add:entries") { Innertube.addToPlaylistEntries(playlistId, videoIds) }
+
     /** [entries] are (setVideoId, videoId) pairs — see [Song.setVideoId]. */
     suspend fun removeFromPlaylist(
         playlistId: String,
@@ -967,22 +1133,35 @@ object YtMusicRepository {
      * name, rather than offering to reorder something it can't.
      */
     suspend fun playlistEntries(browseId: String): Result<List<Song>> = call("entries:$browseId") {
+        val startedAtNanos = System.nanoTime()
         val out = LinkedHashMap<String, Song>()
+        val seenTokens = HashSet<String>()
+        var pageCount = 0
         var response = Innertube.browse(browseId)
-        var page = 1
         while (true) {
             val shelf = InnertubeParser.parsePlaylistShelf(response) ?: break
+            pageCount++
             shelf.songs.forEach { song ->
                 val setVideoId = song.setVideoId ?: error("playlist entry without an id")
-                out.putIfAbsent(setVideoId, song)
+                if (out.putIfAbsent(setVideoId, song) != null) {
+                    error("duplicate playlist entry id; refusing to reorder an ambiguous listing")
+                }
+            }
+            if (pageCount == 1 || pageCount % 5 == 0) {
+                Log.d(TAG, "playlist entries paging: pages=$pageCount tracks=${out.size}")
             }
             val token = shelf.continuation ?: break
-            // Same cap as [songsPaged] — a playlist past it can't be listed
-            // whole, and a partial list can't be reordered safely.
-            if (page++ >= MAX_PAGES) error("playlist too long to reorder")
+            // No fixed page cap: a playlist must be read completely before we offer to reorder
+            // it. Detect a repeated continuation so a server loop fails safely instead.
+            if (!seenTokens.add(token)) error("playlist continuation repeated; refusing to reorder an incomplete listing")
             response = Innertube.browseContinuation(token)
         }
-        out.values.toList()
+        val entries = out.values.toList()
+        Log.d(
+            TAG,
+            "playlist entries complete: pages=$pageCount tracks=${entries.size} elapsedMs=${(System.nanoTime() - startedAtNanos) / 1_000_000L}",
+        )
+        entries
     }
 
     /**
@@ -997,6 +1176,161 @@ object YtMusicRepository {
     ): Result<Unit> = call("playlist:reorder") {
         playlistMoves(current, target).chunked(MOVE_BATCH).forEach { batch ->
             Innertube.movePlaylistItems(playlistId, batch)
+        }
+    }
+
+    /** Updates the server-side sort preference for an owned YouTube Music playlist. */
+    suspend fun setPlaylistVideoOrder(playlistId: String, order: PlaylistVideoOrder): Result<Unit> =
+        call("playlist:sort") { Innertube.setPlaylistVideoOrder(playlistId, order) }
+
+    /**
+     * Seeds a Manual arrangement from the provider's added-date order. YouTube does not expose
+     * an add timestamp per row, so NEWEST_FIRST and NEWEST_LAST are the authoritative sequences.
+     * Every phase verifies identical stable entry IDs; failures attempt a verified rollback.
+     */
+    suspend fun setManualPlaylistOrderFromNewestFirst(
+        playlistId: String,
+        browseId: String,
+    ): Result<PlaylistManualOrderResult> =
+        setManualPlaylistOrderFromSeed(playlistId, browseId, PlaylistVideoOrder.NEWEST_FIRST, "newest-first")
+
+    suspend fun setManualPlaylistOrderFromOldestFirst(
+        playlistId: String,
+        browseId: String,
+    ): Result<PlaylistManualOrderResult> =
+        setManualPlaylistOrderFromSeed(playlistId, browseId, PlaylistVideoOrder.NEWEST_LAST, "oldest-first")
+
+    private suspend fun setManualPlaylistOrderFromSeed(
+        playlistId: String,
+        browseId: String,
+        seedOrder: PlaylistVideoOrder,
+        directionLabel: String,
+    ): Result<PlaylistManualOrderResult> = call("playlist:manual-$directionLabel") {
+        require(playlistId.isNotBlank() && browseId.isNotBlank()) {
+            "A playlist ID is required to initialize Manual order."
+        }
+        require(seedOrder == PlaylistVideoOrder.NEWEST_FIRST || seedOrder == PlaylistVideoOrder.NEWEST_LAST) {
+            "Manual order must be seeded from newest-first or oldest-first."
+        }
+        val migrationKey = "manual-$directionLabel"
+        val migrationStartedAtNanos = System.nanoTime()
+
+        fun entryIds(entries: List<Song>): List<String> {
+            val ids = entries.map { song ->
+                song.setVideoId?.takeIf(String::isNotBlank)
+                    ?: error("A playlist entry has no stable ID; Manual order was not changed.")
+            }
+            require(ids.isNotEmpty()) { "The playlist is empty; there is no order to initialize." }
+            require(ids.size == ids.distinct().size) {
+                "The playlist contains ambiguous entry IDs; Manual order was not changed."
+            }
+            return ids
+        }
+
+        fun sameEntries(first: List<String>, second: List<String>): Boolean =
+            first.size == second.size &&
+                first.distinct().size == first.size &&
+                second.distinct().size == second.size &&
+                first.toSet() == second.toSet()
+
+        suspend fun readEntries(stage: String): List<Song> {
+            val stageStartedAtNanos = System.nanoTime()
+            val entries = playlistEntries(browseId).getOrThrow()
+            Log.d(
+                TAG,
+                "$migrationKey stage=$stage tracks=${entries.size} elapsedMs=${(System.nanoTime() - stageStartedAtNanos) / 1_000_000L}",
+            )
+            return entries
+        }
+
+        suspend fun applyServerOrder(order: PlaylistVideoOrder, stage: String) {
+            val stageStartedAtNanos = System.nanoTime()
+            Innertube.setPlaylistVideoOrder(playlistId, order)
+            Log.d(
+                TAG,
+                "$migrationKey server-sort=$stage order=$order elapsedMs=${(System.nanoTime() - stageStartedAtNanos) / 1_000_000L}",
+            )
+        }
+
+        val originalEntries = readEntries("snapshot")
+        val originalIds = entryIds(originalEntries)
+        var providerSortChanged = false
+        try {
+            // Treat the provider call as possibly applied even if its response is lost.
+            // The rollback is safe because it re-reads and verifies the exact entry set.
+            providerSortChanged = true
+            applyServerOrder(seedOrder, directionLabel)
+            val seededIds = entryIds(readEntries(directionLabel))
+            require(sameEntries(originalIds, seededIds)) {
+                "The playlist changed while its $directionLabel order was being read. No tracks were moved."
+            }
+
+            applyServerOrder(PlaylistVideoOrder.MANUAL, "manual")
+            val manualIds = entryIds(readEntries("manual-before-moves"))
+            require(sameEntries(originalIds, manualIds)) {
+                "The playlist changed while Manual order was being enabled. No tracks were moved."
+            }
+
+            val movePlan = playlistMoves(manualIds, seededIds)
+            val batches = movePlan.chunked(MOVE_BATCH)
+            Log.d(
+                TAG,
+                "$migrationKey plan: tracks=${seededIds.size} moveEntries=${movePlan.size} batches=${batches.size}",
+            )
+            batches.forEachIndexed { index, batch ->
+                val batchStartedAtNanos = System.nanoTime()
+                Innertube.movePlaylistItems(playlistId, batch)
+                Log.d(
+                    TAG,
+                    "$migrationKey batch=${index + 1}/${batches.size} entries=${batch.size} elapsedMs=${(System.nanoTime() - batchStartedAtNanos) / 1_000_000L}",
+                )
+            }
+
+            val verified = readEntries("verify")
+            check(entryIds(verified) == seededIds) {
+                "YouTube did not confirm the complete $directionLabel Manual order."
+            }
+            Log.d(
+                TAG,
+                "$migrationKey verified: tracks=${verified.size} elapsedMs=${(System.nanoTime() - migrationStartedAtNanos) / 1_000_000L}",
+            )
+            PlaylistManualOrderResult(previousOrder = originalIds, songs = verified)
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            Log.w(
+                TAG,
+                "$migrationKey failed after ${(System.nanoTime() - migrationStartedAtNanos) / 1_000_000L}ms: ${failure.javaClass.simpleName}",
+            )
+            if (providerSortChanged) {
+                runCatching {
+                    applyServerOrder(PlaylistVideoOrder.MANUAL, "rollback")
+                    val currentIds = entryIds(readEntries("rollback-snapshot"))
+                    if (!sameEntries(originalIds, currentIds)) {
+                        error("The playlist membership changed; rollback was skipped to avoid moving the wrong entries.")
+                    }
+                    val rollbackBatches = playlistMoves(currentIds, originalIds).chunked(MOVE_BATCH)
+                    rollbackBatches.forEachIndexed { index, batch ->
+                        val batchStartedAtNanos = System.nanoTime()
+                        Innertube.movePlaylistItems(playlistId, batch)
+                        Log.w(
+                            TAG,
+                            "$migrationKey rollback batch=${index + 1}/${rollbackBatches.size} entries=${batch.size} elapsedMs=${(System.nanoTime() - batchStartedAtNanos) / 1_000_000L}",
+                        )
+                    }
+                    check(entryIds(readEntries("rollback-verify")) == originalIds) {
+                        "The previous playlist order could not be verified after rollback."
+                    }
+                    Log.w(TAG, "$migrationKey rollback verified")
+                }.onFailure { rollbackFailure ->
+                    Log.w(
+                        TAG,
+                        "$migrationKey rollback failed: ${rollbackFailure.javaClass.simpleName}",
+                    )
+                    failure.addSuppressed(rollbackFailure)
+                }
+            }
+            throw failure
         }
     }
 
